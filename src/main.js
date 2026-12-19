@@ -16,7 +16,7 @@ import {
   ARROW_BINDINGS,
 } from './controls.js';
 import { createChaseCamera } from './camera.js';
-import { createHud, formatMs } from './hud.js';
+import { createHud, formatMs, formatDelta } from './hud.js';
 import { createAIDriver } from './ai.js';
 import { createRacingLine } from './racingLine.js';
 import { idealLineFor, hasIdealLine, adoptIdealLine } from './idealLine.js';
@@ -24,6 +24,9 @@ import { CAR_SPECS } from './carSpecs.js';
 import { createAudio } from './audio.js';
 import { STATIC_CHASSIS_HEIGHT } from './stance.js';
 import { wheelSurfaces, nearestFrameIndex } from './surfaces.js';
+import {
+  createGhostRecorder, loadGhost, saveGhost, createGhostCar, crossedSplit, GHOST_SECTORS,
+} from './ghost.js';
 
 const RACE_LAPS = 3;
 const MAX_KMH = 320;
@@ -140,6 +143,9 @@ async function bootstrap() {
     pausedAt: null,
     // Created on the first mode start (a click, so the browser lets it play).
     audio: null,
+    // Time trial only: the stored best lap for this circuit and car, its
+    // see-through car, and the lap being recorded against it (see ghost.js).
+    ghost: null,
   };
   warmIdealLines(ctx);
   // Dev hooks for headless screenshot/test harnesses (harmless in production).
@@ -456,6 +462,7 @@ function warmShowroom(ctx) {
 function startMode(ctx, mode) {
   // Tear down anything from a previous run.
   setPaused(ctx, false);
+  disposeGhost(ctx);
   destroyCars(ctx);
 
   ctx.mode = mode;
@@ -470,6 +477,10 @@ function startMode(ctx, mode) {
   if (mode === 'time-trial') {
     addPlayerCar(ctx, SINGLE_PLAYER_BINDINGS, playerCar.color, 0, playerCar.id);
     ctx.hud.hidePosition();
+    ctx.ghost = {
+      trackId: ctx.selectedTrackId, carId: playerCar.id, color: playerCar.color,
+      visual: null, state: null,
+    };
   } else if (mode === 'quick-race') {
     const grid = createStartingGrid(mode, 4);
     // Draw before constructing any meshes, whose UUIDs also use randomness.
@@ -499,6 +510,8 @@ function startMode(ctx, mode) {
   ctx.hud.setLapTime(0);
   ctx.hud.clearAnnouncements();
   ctx.hud.setHint(true);
+  if (ctx.ghost) restartGhost(ctx, ctx.cars[0]);
+  else ctx.hud.hideSplits();
   hideFinish();
   ctx.track.startLights.set(0);
 
@@ -514,6 +527,8 @@ function startMode(ctx, mode) {
 function stopMode(ctx) {
   setPaused(ctx, false);
   if (ctx.audio) ctx.audio.setCars([]);
+  disposeGhost(ctx);
+  ctx.hud.hideSplits();
   destroyCars(ctx);
   ctx.mode = null;
   ctx.state = null;
@@ -543,8 +558,16 @@ function showFinish(ctx) {
   let winner = false;
   if (ctx.mode === 'time-trial') {
     title = 'LAP COMPLETE';
+    const r = ctx.ghost?.result;
     detail = 'Flying lap, empty track.';
     stats = [['LAP TIME', formatMs(st.bestMs)]];
+    if (r?.previousMs != null) {
+      stats.push(['GHOST', formatMs(r.previousMs)], ['GAP', formatDelta(r.lapMs - r.previousMs)]);
+      detail = r.isBest
+        ? `New best by ${((r.previousMs - r.lapMs) / 1000).toFixed(3)} s.`
+        : `${((r.lapMs - r.previousMs) / 1000).toFixed(3)} s off your ghost.`;
+    }
+    if (r?.saved) detail += ' Saved as your ghost for this car here.';
     winner = true;
   } else if (ctx.mode === 'quick-race') {
     const place = racePlace(ctx, primary);
@@ -773,6 +796,67 @@ function destroyCars(ctx) {
   ctx.cars = [];
 }
 
+// ---------- Time-trial ghost ----------
+
+// Called on every (re)start of a time trial, including the R-key reset, which
+// hands the player a fresh state object: reload the best lap (it may be the
+// one just driven), put its car back on the grid and start a new recording.
+function restartGhost(ctx, entry) {
+  const g = ctx.ghost;
+  g.state = entry.state;
+  g.best = loadGhost(g.trackId, g.carId);
+  if (g.best && !g.visual) g.visual = createGhostCar(ctx.scene, g.carId, g.color);
+  g.visual?.setGhost(g.best);
+  g.recorder = createGhostRecorder();
+  g.splits = [];
+  g.nextSplit = 1;
+  g.prevFrac = null;
+  g.result = null;
+  g.done = false;
+  ctx.hud.showSplits(g.best ? [...g.best.splits, g.best.lapMs] : null);
+}
+
+// After the player's lap timing for the frame. The lap clock (now − lapStart)
+// is the ghost's clock too: zero until the green, then pushed on by a pause
+// or a hidden tab exactly as the player's is.
+function updateGhost(ctx, entry, now) {
+  const g = ctx.ghost;
+  if (g.state !== entry.state) restartGhost(ctx, entry);
+  const st = entry.state;
+  const tMs = Math.max(0, now - st.lapStart);
+  if (ctx.state.started && !g.done) {
+    g.recorder.sample(tMs, entry.car.pose.position, entry.car.pose.quaternion);
+    const frac = st.lastT;
+    if (g.prevFrac !== null && crossedSplit(g.prevFrac, frac, g.nextSplit)) {
+      const i = g.nextSplit - 1;
+      g.splits[i] = tMs;
+      const target = g.best?.splits[i];
+      ctx.hud.setSplit(i, tMs, target == null ? null : tMs - target);
+      g.nextSplit++;
+    }
+    g.prevFrac = frac;
+  }
+  if (st.finished && !g.done) {
+    // A time trial is one lap, so the lap just finished is the best of the run.
+    g.done = true;
+    const lapMs = st.bestMs;
+    const previousMs = g.best?.lapMs ?? null;
+    ctx.hud.setSplit(GHOST_SECTORS - 1, lapMs, previousMs == null ? null : lapMs - previousMs);
+    const isBest = previousMs == null || lapMs < previousMs;
+    // A lap timed without the lights going out (a probe's teleport) has no
+    // recording to keep.
+    const lap = isBest && ctx.state.started ? g.recorder.finish(lapMs, g.splits) : null;
+    const saved = lap ? saveGhost(g.trackId, g.carId, lap) : false;
+    g.result = { lapMs, previousMs, isBest, saved };
+  }
+  g.visual?.update(tMs, entry.car.pose.position);
+}
+
+function disposeGhost(ctx) {
+  ctx.ghost?.visual?.dispose();
+  ctx.ghost = null;
+}
+
 // ---------- Loop ----------
 
 const fixedDt = 1 / 120;
@@ -929,6 +1013,7 @@ function tick(ctx, dt, now) {
     const t = primary.car.telemetry;
     ctx.hud.setSpeed(t.speedKmh, t.gearLabel, t.rpmFrac);
     updateLapTiming(primary, ctx.track, ctx.hud, ctx.state, now);
+    if (ctx.ghost) updateGhost(ctx, primary, now);
     ctx.hud.setWrongWay(!primary.state.finished && isWrongWay(ctx.track, primary.car));
 
     // Perfect-line aid: recolour the line against the player's current speed

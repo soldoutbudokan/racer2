@@ -96,6 +96,9 @@ layout and grip balance as well as power, weight, aero, tyres and brakes.
 `node scripts/car-balance-test.mjs` prints the measured differences.
 
 - **Time trial** — a single flying lap against the clock on an empty track.
+  Your best lap for each circuit and car is saved in the browser and replayed
+  as a see-through ghost on your next attempt with that pairing, with splits at
+  a third and two thirds of the lap and at the line showing the gap to it.
 - **Quick race** — you vs. three AI over 3 laps. Each new race and finish-screen
   restart draws three different opponent cars from the other five models, each
   in its garage color. The

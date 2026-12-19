@@ -49,6 +49,7 @@ export function createHud(maxSpeed = 320, engine = null) {
   const startLights = document.getElementById('start-lights');
   const lamps = [...startLights.querySelectorAll('i')];
   const standings = document.getElementById('standings');
+  const splits = document.getElementById('splits');
   const hint = document.getElementById('controls-hint');
   const ui = document.getElementById('ui');
   let bannerTimer = null;
@@ -189,6 +190,34 @@ export function createHud(maxSpeed = 320, engine = null) {
       li.querySelector('span').textContent = e.name;
       return li;
     }));
+  }
+
+  // Time-trial splits, under the clock: a row per sector boundary and one
+  // for the line. Before a split is reached its row shows the ghost's time
+  // there, faint; once crossed it shows the gap to the ghost (red when
+  // slower, inverted ink when quicker), or the player's own time when there
+  // is no ghost yet. Gaps are cumulative, as on a timing screen.
+  const SPLIT_LABELS = ['S1', 'S2', 'LAP'];
+  function showSplits(targets) {
+    splits.classList.remove('hidden');
+    splits.replaceChildren(...SPLIT_LABELS.map((label, i) => {
+      const li = document.createElement('li');
+      li.innerHTML = '<b></b><span></span>';
+      li.querySelector('b').textContent = label;
+      const target = targets?.[i];
+      li.querySelector('span').textContent = target == null ? '--:--.---' : formatMs(target);
+      return li;
+    }));
+  }
+  function setSplit(i, ms, deltaMs = null) {
+    const li = splits.children[i];
+    if (!li) return;
+    li.className = deltaMs == null ? 'done' : (deltaMs < 0 ? 'done faster' : 'done slower');
+    li.querySelector('span').textContent = deltaMs == null ? formatMs(ms) : formatDelta(deltaMs);
+  }
+  function hideSplits() {
+    splits.classList.add('hidden');
+    splits.replaceChildren();
   }
 
   // Big transient headline (lap changes, FINAL LAP, FINISH).
@@ -376,6 +405,7 @@ export function createHud(maxSpeed = 320, engine = null) {
     setEngine,
     setSpeed, setLap, setLapTime, setBest,
     setPosition, hidePosition, setStandings,
+    showSplits, setSplit, hideSplits,
     setPace, hidePace,
     flashBanner, setWrongWay, setStartLights, setHint, clearAnnouncements,
     show, hide,
@@ -403,5 +433,10 @@ export function formatMs(ms) {
   const s = Math.floor((total % 60000) / 1000);
   const mss = total % 1000;
   return `${pad(m, 2)}:${pad(s, 2)}.${pad(mss, 3)}`;
+}
+// Signed seconds for a gap: +0.214 behind, −0.214 ahead.
+export function formatDelta(ms) {
+  const sign = ms < 0 ? '\u2212' : '+';
+  return `${sign}${(Math.abs(ms) / 1000).toFixed(3)}`;
 }
 function pad(n, w) { return n.toString().padStart(w, '0'); }

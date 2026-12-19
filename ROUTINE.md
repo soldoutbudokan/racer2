@@ -463,6 +463,27 @@ typeface on."
 
 ## Changelog (accepted to `main`)
 
+- **2026-12-19** (preview, pending review; branch `claude/ghost-car`, draft
+  PR; owner-directed tracker item "Ghost car in time trial", not a routine
+  run) — **Time-trial ghost and splits.** The best time-trial lap for each
+  circuit and car is kept in `localStorage` (`racer2.ghost.v1.<track>.<car>`)
+  as the drawn chassis pose every 100 ms of lap time from the green (float32
+  position, int16 orientation, base64 in JSON: about 27 KB for a 100 s lap)
+  and replayed on the next attempt with that pairing as a see-through car
+  (`src/ghost.js`: the car's own model, a depth-only pass then an
+  equal-depth tinted veil, no shadow, out of GTAO's prepass, fading out
+  within 4 m of the player, wheels spun by distance). Its clock is the
+  player's lap clock, so pause, hidden tabs and R restarts need nothing
+  extra. Under the lap clock a splits strip (S1 and S2 at a third and two
+  thirds of the lap by track frame, then the line) shows the ghost's times
+  faint before each split and the cumulative gap after it (red slower, ink
+  quicker), or the player's own times with no ghost. The finish card adds
+  the ghost's time and the gap, and says when the lap was saved. Checks run
+  locally: `ai-test`, `smoke-car`, build, and a Node round-trip of record,
+  store, reload and playback for all six cars. `physics-test` was not run
+  here (no Chromium in this environment); it runs in CI. Not looked at in a
+  browser.
+
 - **2026-10-27** (accepted → `main` 2026-10-27, owner: "2 is the best by far.
   just swap the dial and the map ... when done push to main"; was branch
   `claude/stoic-hypatia-3blwb3`, 95a708f..1aa69f0; owner-directed, not a
@@ -2468,3 +2489,9 @@ New findings from the 2026-08-29 sound run (not acted on — one change per run)
   `body.angularVelocity` be missing and crash the suite once. If the shape
   `audio.js` reads grows, that stand-in must grow with it — or the render
   should drive a real `createCar` on a throwaway world.
+- **Time-trial ghost: open ends** (feature, low — new 2026-12-19): the ghost
+  is not on the minimap; its front wheels never steer (only the chassis pose
+  is stored); a lap that uses B (back to track) is kept like any other, as
+  the lap timing already counts it; nothing clears a stored ghost but the
+  browser's own site-data reset. The ghost adds one depth and one colour
+  draw per car mesh (60-92 draws) while it is on screen.
