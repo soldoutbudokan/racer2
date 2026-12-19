@@ -545,6 +545,17 @@ button:disabled { opacity: 0.45; cursor: wait; }
 #standings li.me { color: #fff; background: var(--spot); }
 #standings li b { font-weight: 600; }
 #standings li i { width: 5px; height: 14px; }
+/* Time-trial splits against the ghost. */
+#splits { width: 150px; margin: 0; padding: 0; list-style: none; background: var(--paper); font-family: var(--mono); font-size: 14px; font-variant-numeric: tabular-nums; }
+#splits.hidden { display: none; }
+#splits li { display: grid; grid-template-columns: 34px 1fr; align-items: baseline; padding: 4px 10px; }
+#splits li + li { border-top: 1px solid var(--rule); }
+#splits li b { font-weight: 600; }
+#splits li span { text-align: right; color: var(--ink-faint); }
+#splits li.done span { font-weight: 600; color: var(--ink); }
+#splits li.slower span { color: var(--spot); }
+#splits li.faster { color: var(--paper); background: var(--ink); }
+#splits li.faster span { color: var(--paper); }
 
 /* The speed dial, bottom left. */
 #hud-bottom { position: absolute; left: 0; right: 0; bottom: 0; }
