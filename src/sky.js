@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { storm, STORM_SKY_GLSL } from './rain/shared.js';
+import { GROUND_ORDER, storm, STORM_SKY_GLSL } from './rain/shared.js';
+import { CLOUD_LOOKUP_GLSL } from './scenery/clouds.js';
 
 /**
  * Art-directed clear-afternoon sky, with a rain cloud to swap in (`uStorm`).
@@ -15,6 +16,7 @@ import { storm, STORM_SKY_GLSL } from './rain/shared.js';
  *     melts into the sky instead of meeting it at an edge,
  *   - forward scattering round the sun (two lobes and a disc) and a warm
  *     wash along the horizon under it,
+ *   - the circuit's clouds, from a picture painted once (scenery/clouds.js),
  *   - a dark ground hemisphere below the horizon, in the PMREM environment
  *     only, so car paint reflects a horizon line instead of bright sky on its
  *     flanks.
@@ -44,8 +46,11 @@ const fragmentShader = /* glsl */`
   uniform float uSaturation;
   uniform float uGroundMix;
   uniform float uStorm;
+  uniform sampler2D tClouds;
+  uniform float uClouds;
   varying vec3 vWorldPosition;
   ${STORM_SKY_GLSL}
+  ${CLOUD_LOOKUP_GLSL}
 
   float hash(vec2 p) {
     return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
@@ -77,6 +82,11 @@ const fragmentShader = /* glsl */`
     // disc read as an oversized white spotlight in the driving view.
     col += uSunColor * smoothstep(0.999975, 0.999989, cosT) * uDisc;
 
+    if (uClouds > 0.0) {
+      vec4 cloud = cloudsAt(tClouds, dir);
+      col = col * (1.0 - cloud.a) + cloud.rgb * uClouds;
+    }
+
     if (uStorm > 0.5) col = stormSky(dir, 1.0);
 
     // Below the horizon: ground bounce, reached quickly so reflections get a
@@ -104,6 +114,10 @@ export const SKY_DEFAULTS = {
   sun: 0xffe2bd,
 };
 
+// Drawn when all that can hide it has been. A wet road is the exception: it
+// mirrors what is in the frame, and that has to hold the sky.
+export const SKY_LAST = GROUND_ORDER + 1, SKY_BEFORE_ROAD = GROUND_ORDER - 2;
+
 export function createSky(sunDir) {
   const col = (hex) => new THREE.Color(hex);
   const uniforms = {
@@ -118,6 +132,8 @@ export function createSky(sunDir) {
     uSaturation: { value: 1 },
     uGroundMix: { value: 0 },
     uStorm: { value: 0 },
+    tClouds: { value: null },
+    uClouds: { value: 0 },          // how bright the clouds are; 0 for none
     ...storm,
   };
   const material = new THREE.ShaderMaterial({
@@ -131,7 +147,7 @@ export function createSky(sunDir) {
   mesh.name = 'sky';
   mesh.scale.setScalar(5000);
   mesh.frustumCulled = false;
-  mesh.renderOrder = -10;
+  mesh.renderOrder = SKY_LAST;
 
   // Per-circuit look: the horizon follows the fog so the two always match,
   // and a theme can shift the blue overhead (dustier desert, crisper alps).

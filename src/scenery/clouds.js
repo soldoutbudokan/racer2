@@ -1,749 +1,255 @@
 /**
- * Golden-hour cloudscape.
+ * The clouds of a dry day, painted once into a picture of the whole sky.
  *
- * The old sky was 16 copies of ONE faint sprite at opacity 0.22-0.44 — in
- * practice an empty gradient, and an empty gradient is the single loudest
- * "computer graphics" tell the game had: every real golden-hour photograph is
- * half cloud. This module replaces it with a hand-authored sky per circuit:
+ * A layer of cumulus is marched through on the GPU the way a renderer for film
+ * would do it: lumps of vapour with flat bases at one height, lit by a sun that
+ * has to get through the cloud to reach the far side of it, fading into the haze
+ * with distance. That is far too slow to do every frame and does not need doing
+ * twice, for nobody at a race sees the clouds move. The sky dome (sky.js) then
+ * reads the picture with a single lookup.
  *
- *   - CUMULUS with the two signatures that make a cloud read as a cloud:
- *     a FLAT shadowed base (the condensation level — every cumulus in a scene
- *     shares one base altitude, exactly like a real sky) and a cauliflower
- *     top that is lit on the sun side and blue-grey on the other. The lit
- *     side is baked into the texture with the sun on the LEFT; at placement
- *     the quad's U axis is mirrored when the sun actually appears to the
- *     RIGHT of that cloud from inside the circuit, so every cloud on the ring
- *     shades correctly against the real sun azimuth.
- *   - CIRRUS streaks high up — thin, fibrous, translucent.
- *   - Long low HORIZON BANKS that sit just above the ridgelines and knit the
- *     mountain haze into the sky (distant weather always pools low).
- *
- * Sun-aware tinting per instance: clouds near the sun azimuth are backlit —
- * luminous, warm, silver-lined; clouds opposite catch the low light front-on
- * and stay neutral; low-elevation clouds wash toward the circuit's haze
- * colour so they sink INTO the atmosphere instead of pasting onto it.
- *
- * Batching: every quad of one texture is merged into a single mesh with
- * RGBA vertex colours carrying tint and opacity — 5 draw calls for the whole
- * sky (3 cumulus variants + cirrus + banks) where the old scatter paid 16.
- * All meshes render with depthWrite OFF and negative renderOrder so they draw
- * FIRST among transparents: the sky is the farthest translucent thing in the
- * scene, so painting it before fences/glass is always depth-correct.
- *
- * Scenes are hand-authored per circuit (cluster azimuths deliberately uneven,
- * a different weather story per venue) — see SCENES below.
+ * The picture runs once round the horizon across and from the horizon to
+ * overhead up, stretched toward the horizon where the clouds crowd together.
  */
 import * as THREE from 'three';
-import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
-import { hideFromOverridePasses } from './noise.js';
+import { SUN_DIR } from '../sun.js';
+import { brush, canvasFor, paint } from './paint.js';
+import { makeRandom } from './rng.js';
 
-// Must match the sun placed in scene.js (azimuth 128 deg, elevation 23 deg).
-const SUN_AZIM = THREE.MathUtils.degToRad(128);
-
-// Deterministic RNG — the same circuit builds the same sky every session, and
-// texture tuning stays reproducible across screenshot iterations.
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return function () {
-    a |= 0; a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+/** Where a direction falls in the picture, and how its colours are packed. */
+export const CLOUD_LOOKUP_GLSL = /* glsl */`
+vec4 cloudsAt( const in sampler2D picture, const in vec3 dir ) {
+	vec4 c = texture2D( picture, vec2( atan( dir.x, dir.z ) * 0.15915494, sqrt( max( dir.y, 0.0 ) ) ) );
+	return vec4( c.rgb * c.rgb * 4.0, c.a );
 }
-
-// ---------------------------------------------------------------------------
-// Textures
-// ---------------------------------------------------------------------------
-
-// The cloud canvases are read back (getImageData) to feather and warp them.
-// willReadFrequently keeps them in CPU memory: on a GPU-backed canvas each
-// readback waited on the GPU process, the slowest part of a circuit switch.
-function canvasTex(c) {
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
-}
+`;
 
 /**
- * One cumulus, sun on the LEFT.
- *
- * The first cut of this drew the cloud as loose radial-gradient puffs and it
- * read as a string of popcorn beads — the soft gradients never merged into a
- * mass, so the bright caps were all the eye could find. A cumulus is the
- * opposite: ONE cohesive opaque body whose silhouette is scalloped. So the
- * body is now a single union FILL of many overlapping circles (bumps, their
- * cauliflower florets, and a base slab joining them), and every bit of
- * shading happens 'source-atop' INSIDE that silhouette: a vertical ambient
- * ramp, a warm sun-side wash, a cool far-side wash, then per-bump caps and
- * shadow pockets for the billowing interior. The flat base is CUT
- * (destination-out) so it stays dead level however the bumps landed.
+ * Per circuit. Heights and lengths in metres.
+ *   base, tall  the height the cumulus forms at and how far it can rise
+ *   cover       how much of the sky it fills: 0.1 a few, 0.3 scattered, 0.6 broken
+ *   size        breadth of the clouds, 1 is about two kilometres
+ *   cirrus      strength of the high streaks
+ *   haze        how far off the clouds are half lost in the haze
  */
-function makeCumulusTexture(rng) {
-  const w = 512, h = 256;
-  const yB = h * 0.84;                       // condensation level
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const ctx = c.getContext('2d', { willReadFrequently: true });
-
-  // Scalloped silhouette: bumps along the base under a dome envelope, larger
-  // and taller mid-cloud, squat at the ends. Two or three of them tower into
-  // proper heads.
-  const nBump = 9 + ((rng() * 5) | 0);
-  const x0 = w * 0.10, x1 = w * 0.90;
-  const heads = new Set();
-  while (heads.size < 2 + (rng() * 2 | 0)) {
-    heads.add(1 + ((rng() * (nBump - 2)) | 0));
-  }
-  const bumps = [];
-  for (let i = 0; i < nBump; i++) {
-    const f = i / (nBump - 1);
-    const x = x0 + (x1 - x0) * f + (rng() - 0.5) * (w * 0.5 / nBump);
-    const dome = 0.30 + 0.70 * Math.sin(Math.PI * f);
-    const tower = heads.has(i) ? 1.55 + rng() * 0.5 : 1;
-    const r = h * (0.10 + 0.13 * dome) * (0.8 + rng() * 0.4);
-    const y = yB - r * (0.55 + 0.75 * dome * tower * (0.8 + rng() * 0.4));
-    bumps.push({ x, y: Math.max(y, r * 0.55 + 2), r });
-  }
-  // Florets: small circles hugging each bump's upper arc — part of the union
-  // fill, so they scallop the silhouette instead of floating as beads.
-  const florets = [];
-  for (const b of bumps) {
-    const n = 3 + ((rng() * 4) | 0);
-    for (let k = 0; k < n; k++) {
-      const a = Math.PI * (0.15 + rng() * 0.8);           // upper arc
-      const f = {
-        x: b.x + Math.cos(a) * b.r * 0.92,
-        y: b.y - Math.sin(a) * b.r * 0.88,
-        r: b.r * (0.18 + rng() * 0.2),
-      };
-      florets.push(f);
-      // Second octave: tiny florets on the florets. This is what keeps the
-      // silhouette from reading as clip-art-smooth arcs.
-      const m = 1 + ((rng() * 3) | 0);
-      for (let j = 0; j < m; j++) {
-        const a2 = Math.PI * (0.1 + rng() * 0.85);
-        florets.push({
-          x: f.x + Math.cos(a2) * f.r * 0.9,
-          y: f.y - Math.sin(a2) * f.r * 0.85,
-          r: f.r * (0.35 + rng() * 0.3),
-        });
-      }
-    }
-  }
-
-  // Union fill of the whole body, opaque, softly blurred so the silhouette
-  // has a 1-2 px translucent rim instead of an aliased cut.
-  ctx.filter = 'blur(2px)';
-  ctx.fillStyle = 'rgb(220,225,232)';
-  ctx.beginPath();
-  for (const p of [...bumps, ...florets]) {
-    ctx.moveTo(p.x + p.r, p.y);
-    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-  }
-  // Base slab knitting the bumps together down at the condensation level.
-  ctx.rect(x0 - w * 0.02, yB - h * 0.13, (x1 - x0) + w * 0.04, h * 0.13 + 4);
-  ctx.fill();
-  ctx.filter = 'none';
-
-  // ---- All shading below lands only on the body ----
-  ctx.globalCompositeOperation = 'source-atop';
-
-  // Ambient ramp: bright crowns, dimmer flanks toward the base.
-  const amb = ctx.createLinearGradient(0, 0, 0, yB);
-  amb.addColorStop(0, 'rgba(255,251,242,0.42)');
-  amb.addColorStop(0.55, 'rgba(214,217,228,0)');
-  amb.addColorStop(1, 'rgba(143,157,177,0.44)');
-  ctx.fillStyle = amb;
-  ctx.fillRect(0, 0, w, h);
-
-  // Sun-side wash (left) and shade-side wash (right).
-  const lit = ctx.createLinearGradient(x0, 0, x1, 0);
-  lit.addColorStop(0, 'rgba(255,244,222,0.5)');
-  lit.addColorStop(0.55, 'rgba(255,244,222,0)');
-  ctx.fillStyle = lit;
-  ctx.fillRect(0, 0, w, h);
-  const shd = ctx.createLinearGradient(x0, 0, x1, 0);
-  shd.addColorStop(0.5, 'rgba(112,126,158,0)');
-  shd.addColorStop(1, 'rgba(127,146,171,0.34)');
-  ctx.fillStyle = shd;
-  ctx.fillRect(0, 0, w, h);
-
-  // Per-bump relief: a warm cap on the upper-left of every bump, a cool
-  // pocket under its lower-right — the billowing interior structure.
-  for (const b of bumps) {
-    const lx = b.x - b.r * 0.34, ly = b.y - b.r * 0.42;
-    let g = ctx.createRadialGradient(lx, ly, b.r * 0.06, lx, ly, b.r * 0.85);
-    g.addColorStop(0, 'rgba(255,247,230,0.55)');
-    g.addColorStop(1, 'rgba(255,247,230,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(lx, ly, b.r * 0.85, 0, Math.PI * 2); ctx.fill();
-    const sx = b.x + b.r * 0.38, sy = b.y + b.r * 0.30;
-    g = ctx.createRadialGradient(sx, sy, b.r * 0.08, sx, sy, b.r * 0.9);
-    g.addColorStop(0, 'rgba(118,132,162,0.34)');
-    g.addColorStop(1, 'rgba(118,132,162,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(sx, sy, b.r * 0.9, 0, Math.PI * 2); ctx.fill();
-  }
-
-  // Dark underbelly just above the base — that face sees no sky and no sun.
-  const belly = ctx.createLinearGradient(0, yB - h * 0.15, 0, yB);
-  belly.addColorStop(0, 'rgba(108,120,150,0)');
-  belly.addColorStop(1, 'rgba(125,142,165,0.46)');
-  ctx.fillStyle = belly;
-  ctx.fillRect(0, yB - h * 0.15, w, h * 0.15);
-  ctx.globalCompositeOperation = 'source-over';
-
-  // Flat base: erase everything below the condensation level, with a few soft
-  // bites straddling the line so it is level but not ruled.
-  ctx.globalCompositeOperation = 'destination-out';
-  const cut = ctx.createLinearGradient(0, yB - 3, 0, yB + 8);
-  cut.addColorStop(0, 'rgba(0,0,0,0)');
-  cut.addColorStop(1, 'rgba(0,0,0,1)');
-  ctx.fillStyle = cut;
-  ctx.fillRect(0, yB - 3, w, h - yB + 3);
-  ctx.fillStyle = 'rgba(0,0,0,1)';
-  ctx.fillRect(0, yB + 6, w, h - yB);
-  for (let i = 0; i < 5; i++) {
-    const bx = w * (0.1 + rng() * 0.8), br = 8 + rng() * 16;
-    const g = ctx.createRadialGradient(bx, yB + br * 0.3, 1, bx, yB + br * 0.3, br);
-    g.addColorStop(0, 'rgba(0,0,0,0.45)');
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(bx, yB + br * 0.3, br, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.globalCompositeOperation = 'source-over';
-
-  // Feather the sides and top so the quad edge can never print. The base is
-  // already the hardest edge in the image and must stay that way.
-  const img = ctx.getImageData(0, 0, w, h);
-  const d = img.data;
-  const source = new Uint8ClampedArray(d);
-  const turbulence = new SimplexNoise({ random: rng });
-  for (let y = 0; y < h; y++) {
-    const fy = Math.min(1, y / (h * 0.08));
-    for (let x = 0; x < w; x++) {
-      const i = (y * w + x) * 4;
-      // Gentle domain warping breaks the perfect arcs of the authored cloud
-      // silhouette. Two noise scales also give its body soft billowing relief
-      // without another texture, material or per-frame shader lookup.
-      const broad = turbulence.noise(x * 0.024, y * 0.024);
-      const fine = turbulence.noise(x * 0.095 + 71, y * 0.095 + 29);
-      const sx = Math.max(0, Math.min(w - 1, Math.round(x + broad * 3.5)));
-      const sy = Math.max(0, Math.min(h - 1, Math.round(y + fine * 2.0)));
-      const sample = (sy * w + sx) * 4;
-      const relief = 1 + broad * 0.05 + fine * 0.018;
-      d[i] = source[sample] * relief;
-      d[i + 1] = source[sample + 1] * relief;
-      d[i + 2] = source[sample + 2] * relief;
-      const fx = Math.min(1, Math.min(x, w - 1 - x) / (w * 0.07));
-      const f = fx * fx * (3 - 2 * fx) * (fy * fy * (3 - 2 * fy));
-      d[i + 3] = source[sample + 3] * f;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  return canvasTex(c);
-}
-
-/**
- * Long low stratocumulus bank for the horizon: a single row of flattened
- * lumps, hazier and flatter-lit than the cumulus because at that distance
- * aerial perspective has eaten most of the contrast.
- */
-function makeBankTexture(rng) {
-  const w = 1024, h = 192;
-  const yB = h * 0.80;
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const ctx = c.getContext('2d', { willReadFrequently: true });
-
-  // Union fill (same reasoning as the cumulus): one cohesive row of flattened
-  // lumps, then all shading inside the silhouette.
-  const lumps = [];
-  const n = 12 + ((rng() * 5) | 0);
-  for (let i = 0; i < n; i++) {
-    const x = w * (0.05 + 0.90 * (i / (n - 1))) + (rng() - 0.5) * w * 0.05;
-    const r = h * (0.24 + rng() * 0.26);
-    lumps.push({ x, y: yB - r * (0.30 + rng() * 0.45), r });
-  }
-  ctx.filter = 'blur(1.5px)';
-  ctx.fillStyle = 'rgb(206,210,222)';
-  ctx.beginPath();
-  for (const p of lumps) {
-    ctx.moveTo(p.x + p.r, p.y);
-    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-  }
-  ctx.rect(w * 0.04, yB - h * 0.12, w * 0.92, h * 0.12 + 3);
-  ctx.fill();
-  ctx.filter = 'none';
-
-  ctx.globalCompositeOperation = 'source-atop';
-  const amb = ctx.createLinearGradient(0, h * 0.15, 0, yB);
-  amb.addColorStop(0, 'rgba(250,246,238,0.40)');
-  amb.addColorStop(0.5, 'rgba(206,210,222,0)');
-  amb.addColorStop(1, 'rgba(128,140,164,0.5)');
-  ctx.fillStyle = amb;
-  ctx.fillRect(0, 0, w, h);
-  const lit = ctx.createLinearGradient(0, 0, w, 0);
-  lit.addColorStop(0, 'rgba(252,242,224,0.34)');
-  lit.addColorStop(0.5, 'rgba(252,242,224,0)');
-  lit.addColorStop(1, 'rgba(118,132,160,0.30)');
-  ctx.fillStyle = lit;
-  ctx.fillRect(0, 0, w, h);
-  for (const p of lumps) {
-    const lx = p.x - p.r * 0.3, ly = p.y - p.r * 0.5;
-    const g = ctx.createRadialGradient(lx, ly, p.r * 0.05, lx, ly, p.r * 0.7);
-    g.addColorStop(0, 'rgba(250,243,229,0.4)');
-    g.addColorStop(1, 'rgba(247,240,226,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(lx, ly, p.r * 0.7, 0, Math.PI * 2); ctx.fill();
-    const sx = p.x + p.r * 0.3, sy = p.y + p.r * 0.4;
-    const g2 = ctx.createRadialGradient(sx, sy, p.r * 0.08, sx, sy, p.r * 0.8);
-    g2.addColorStop(0, 'rgba(126,138,162,0.28)');
-    g2.addColorStop(1, 'rgba(132,144,166,0)');
-    ctx.fillStyle = g2;
-    ctx.beginPath(); ctx.arc(sx, sy, p.r * 0.8, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.globalCompositeOperation = 'source-over';
-
-  ctx.globalCompositeOperation = 'destination-out';
-  const cut = ctx.createLinearGradient(0, yB - 3, 0, yB + 8);
-  cut.addColorStop(0, 'rgba(0,0,0,0)');
-  cut.addColorStop(1, 'rgba(0,0,0,1)');
-  ctx.fillStyle = cut;
-  ctx.fillRect(0, yB - 3, w, h - yB + 3);
-  ctx.fillStyle = 'rgba(0,0,0,1)';
-  ctx.fillRect(0, yB + 6, w, h - yB);
-  ctx.globalCompositeOperation = 'source-over';
-
-  const img = ctx.getImageData(0, 0, w, h);
-  const d = img.data;
-  for (let y = 0; y < h; y++) {
-    const fy = Math.min(1, y / (h * 0.10));
-    for (let x = 0; x < w; x++) {
-      const fx = Math.min(1, Math.min(x, w - 1 - x) / (w * 0.12));
-      const f = fx * fx * (3 - 2 * fx) * (fy * fy * (3 - 2 * fy));
-      d[(y * w + x) * 4 + 3] *= f;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  return canvasTex(c);
-}
-
-/** Fibrous cirrus streaks — chains of faint dabs along drooping arcs. */
-function makeCirrusTexture(rng) {
-  const w = 1024, h = 384;
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const ctx = c.getContext('2d', { willReadFrequently: true });
-
-  // Few, distinct wisps rather than many merged ones: a sheet of overlapping
-  // faint streaks fuses into one grey smear that prints the quad's rectangle.
-  const nStreak = 5 + ((rng() * 3) | 0);
-  for (let i = 0; i < nStreak; i++) {
-    const y0 = h * (0.10 + 0.75 * rng());
-    const x0 = w * rng() * 0.5;
-    const len = w * (0.22 + rng() * 0.5);
-    const droop = (rng() - 0.35) * h * 0.3;
-    const amp = 0.14 + rng() * 0.18;             // peak alpha of this streak
-    // Each streak is a bundle of fine sub-strands a few px apart — cirrus is
-    // fibrous, and fat soft dabs read as an airbrush smear.
-    const strands = 3 + ((rng() * 3) | 0);
-    for (let s = 0; s < strands; s++) {
-      const oy = (rng() - 0.5) * 10;
-      const olen = len * (0.55 + rng() * 0.5);
-      const steps = 70;
-      for (let t = 0; t <= steps; t++) {
-        const f = t / steps;
-        const x = x0 + olen * f;
-        if (x > w) break;
-        const y = y0 + oy + droop * f * f + Math.sin(f * 11 + i + s * 2.2) * 2.5;
-        // Alpha swells mid-streak and tails off both ends (virga-like wisp).
-        const a = amp * Math.sin(Math.PI * Math.min(1, f * 1.1)) * (0.4 + rng() * 0.6);
-        const r = 1.4 + 2.6 * Math.sin(Math.PI * f) + rng() * 1.2;
-        const g = ctx.createRadialGradient(x, y, 0.3, x, y, r);
-        g.addColorStop(0, `rgba(255,250,240,${a.toFixed(3)})`);
-        g.addColorStop(1, 'rgba(255,250,240,0)');
-        ctx.fillStyle = g;
-        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-      }
-    }
-  }
-
-  const img = ctx.getImageData(0, 0, w, h);
-  const d = img.data;
-  for (let y = 0; y < h; y++) {
-    const fy = Math.min(1, Math.min(y, h - 1 - y) / (h * 0.12));
-    for (let x = 0; x < w; x++) {
-      const fx = Math.min(1, Math.min(x, w - 1 - x) / (w * 0.10));
-      const f = fx * fx * (3 - 2 * fx) * (fy * fy * (3 - 2 * fy));
-      d[(y * w + x) * 4 + 3] *= f;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  return canvasTex(c);
-}
-
-// ---------------------------------------------------------------------------
-// Hand-authored weather scenes
-// ---------------------------------------------------------------------------
-// az is in TURNS (0..1, 0 = +z, increasing toward +x — same convention the
-// spherical sun uses, so the sun sits at az 128/360 = 0.356). Cluster spacing
-// is deliberately uneven: the eye must not find a rhythm around the ring.
-//
-//   cumulus: { az, r, n, size, spread }  n quads scattered about az
-//   banks:   { az, r, w }                one long low quad on the horizon
-//   cirrus:  { az, r, y, w }             one high translucent streak sheet
-//
-// Every cumulus in a scene shares `base` (the condensation level) — one flat
-// base line across the whole sky is the strongest single realism cue the sky
-// can give — while banks sit lower and cirrus far higher.
-
-const SCENES = {
-  // GP parkland: classic fair-weather afternoon. A broken bank in the north,
-  // scattered singles elsewhere, one backlit puff riding near the sun.
-  gp: {
-    base: 570, bankY: 420, seed: 11,
-    cumulus: [
-      { az: 0.60, r: 1750, n: 4, size: 430, spread: 0.075 },
-      { az: 0.71, r: 1950, n: 3, size: 360, spread: 0.05 },
-      { az: 0.055, r: 1850, n: 2, size: 390, spread: 0.045 },
-      { az: 0.175, r: 2050, n: 2, size: 340, spread: 0.04 },
-      { az: 0.44, r: 2150, n: 1, size: 300, spread: 0.02 },
-      { az: 0.335, r: 2250, n: 1, size: 330, spread: 0.02 },   // backlit, near sun
-      { az: 0.875, r: 1800, n: 2, size: 410, spread: 0.05 },
-      // Near ring — bigger, riding higher in the frame, so the sky above the
-      // circuit itself is never a bare gradient.
-      { az: 0.005, r: 1250, n: 2, size: 620, spread: 0.05 },
-      { az: 0.255, r: 1350, n: 1, size: 560, spread: 0.02 },
-      { az: 0.50, r: 1300, n: 1, size: 580, spread: 0.02 },
-      { az: 0.665, r: 1200, n: 1, size: 640, spread: 0.02 },
-      { az: 0.80, r: 1400, n: 1, size: 540, spread: 0.02 },
-    ],
-    banks: [
-      { az: 0.14, r: 2350, w: 1250 },
-      { az: 0.52, r: 2400, w: 1100 },
-      { az: 0.79, r: 2350, w: 1350 },
-    ],
-    cirrus: [
-      { az: 0.30, r: 1700, y: 1010, w: 950 },
-      { az: 0.41, r: 1850, y: 1120, w: 820 },
-      { az: 0.66, r: 1800, y: 1060, w: 900 },
-      { az: 0.93, r: 1900, y: 980, w: 780 },
-    ],
-  },
-  // Sunset speedway, farmland: the big-sky venue. A long broken cumulus
-  // street marches away to the north-east, and the sunward sky is streaked
-  // with high cirrus catching the light.
-  sprint: {
-    base: 560, bankY: 400, seed: 23,
-    cumulus: [
-      { az: 0.575, r: 1500, n: 3, size: 470, spread: 0.055 },
-      { az: 0.645, r: 1800, n: 3, size: 400, spread: 0.045 },
-      { az: 0.705, r: 2150, n: 3, size: 330, spread: 0.035 },  // the street recedes
-      { az: 0.10, r: 1900, n: 2, size: 380, spread: 0.05 },
-      { az: 0.235, r: 2100, n: 1, size: 320, spread: 0.02 },
-      { az: 0.385, r: 2200, n: 1, size: 340, spread: 0.02 },
-      { az: 0.86, r: 1750, n: 2, size: 430, spread: 0.055 },
-      { az: 0.03, r: 1300, n: 1, size: 600, spread: 0.02 },
-      { az: 0.175, r: 1250, n: 1, size: 620, spread: 0.02 },
-      { az: 0.46, r: 1350, n: 1, size: 560, spread: 0.02 },
-      { az: 0.775, r: 1250, n: 2, size: 590, spread: 0.05 },
-      { az: 0.935, r: 1400, n: 1, size: 540, spread: 0.02 },
-    ],
-    banks: [
-      { az: 0.30, r: 2400, w: 1400 },
-      { az: 0.475, r: 2350, w: 1150 },
-      { az: 0.93, r: 2400, w: 1300 },
-    ],
-    cirrus: [
-      { az: 0.27, r: 1650, y: 1050, w: 1050 },
-      { az: 0.36, r: 1800, y: 1160, w: 900 },
-      { az: 0.445, r: 1750, y: 1010, w: 960 },
-      { az: 0.75, r: 1900, y: 1080, w: 800 },
-    ],
-  },
-  // Street circuit: an urban evening — the cumulus is mostly out over the
-  // water (the marina side), high thin cirrus elsewhere, haze everywhere.
-  downtown: {
-    base: 620, bankY: 500, seed: 37,
-    cumulus: [
-      { az: 0.48, r: 1900, n: 3, size: 400, spread: 0.06 },
-      { az: 0.585, r: 2100, n: 2, size: 350, spread: 0.04 },
-      { az: 0.13, r: 2050, n: 2, size: 360, spread: 0.045 },
-      { az: 0.82, r: 2200, n: 1, size: 310, spread: 0.02 },
-      { az: 0.29, r: 1350, n: 1, size: 560, spread: 0.02 },
-      { az: 0.69, r: 1300, n: 1, size: 580, spread: 0.02 },
-    ],
-    banks: [
-      { az: 0.245, r: 2350, w: 1300 },
-      { az: 0.70, r: 2400, w: 1200 },
-    ],
-    cirrus: [
-      { az: 0.33, r: 1750, y: 1080, w: 1000 },
-      { az: 0.52, r: 1850, y: 1150, w: 850 },
-      { az: 0.90, r: 1800, y: 1020, w: 900 },
-    ],
-  },
-  // Alpine pass: the dramatic sky. Big convective towers crowding the peaks
-  // down-sun, banks of valley cloud low in the cols.
-  alpine: {
-    base: 640, bankY: 470, seed: 41,
-    cumulus: [
-      { az: 0.535, r: 1550, n: 4, size: 500, spread: 0.07 },
-      { az: 0.655, r: 1750, n: 3, size: 430, spread: 0.05 },
-      { az: 0.055, r: 1800, n: 3, size: 460, spread: 0.06 },
-      { az: 0.20, r: 2050, n: 2, size: 370, spread: 0.04 },
-      { az: 0.345, r: 2250, n: 1, size: 340, spread: 0.02 },
-      { az: 0.875, r: 1900, n: 2, size: 400, spread: 0.045 },
-      { az: 0.125, r: 1300, n: 1, size: 600, spread: 0.02 },
-      { az: 0.44, r: 1350, n: 1, size: 560, spread: 0.02 },
-      { az: 0.755, r: 1250, n: 1, size: 620, spread: 0.02 },
-    ],
-    banks: [
-      { az: 0.115, r: 2300, w: 1250 },
-      { az: 0.44, r: 2350, w: 1100 },
-      { az: 0.76, r: 2300, w: 1400 },
-    ],
-    cirrus: [
-      { az: 0.29, r: 1700, y: 1100, w: 900 },
-      { az: 0.60, r: 1800, y: 1180, w: 850 },
-    ],
-  },
-  // Desert: an almost-empty sky — that emptiness IS the desert — with one
-  // fair-weather cluster, one remote bank, and big sweeping cirrus.
-  dunes: {
-    base: 620, bankY: 430, seed: 53,
-    cumulus: [
-      { az: 0.615, r: 2000, n: 2, size: 330, spread: 0.045 },
-      { az: 0.10, r: 2150, n: 1, size: 300, spread: 0.02 },
-      { az: 0.78, r: 2250, n: 1, size: 290, spread: 0.02 },
-      { az: 0.475, r: 1400, n: 1, size: 520, spread: 0.02 },
-    ],
-    banks: [
-      { az: 0.47, r: 2400, w: 1200 },
-    ],
-    cirrus: [
-      { az: 0.28, r: 1650, y: 1060, w: 1100 },
-      { az: 0.40, r: 1800, y: 1170, w: 950 },
-      { az: 0.68, r: 1750, y: 1090, w: 1000 },
-      { az: 0.92, r: 1850, y: 1000, w: 850 },
-    ],
-  },
-  // Parco: broken parkland cloud on a soft green evening — the busiest
-  // cumulus sky of the set, no mountains to carry the horizon so the clouds
-  // must do it.
-  parco: {
-    base: 555, bankY: 400, seed: 67,
-    cumulus: [
-      { az: 0.52, r: 1650, n: 3, size: 440, spread: 0.06 },
-      { az: 0.615, r: 1900, n: 3, size: 380, spread: 0.05 },
-      { az: 0.06, r: 1750, n: 3, size: 420, spread: 0.06 },
-      { az: 0.18, r: 2000, n: 2, size: 350, spread: 0.04 },
-      { az: 0.30, r: 2200, n: 1, size: 320, spread: 0.02 },
-      { az: 0.415, r: 2150, n: 1, size: 330, spread: 0.02 },
-      { az: 0.755, r: 1800, n: 2, size: 400, spread: 0.05 },
-      { az: 0.90, r: 2050, n: 2, size: 350, spread: 0.045 },
-      { az: 0.115, r: 1300, n: 1, size: 590, spread: 0.02 },
-      { az: 0.35, r: 1250, n: 1, size: 610, spread: 0.02 },
-      { az: 0.575, r: 1350, n: 1, size: 570, spread: 0.02 },
-      { az: 0.845, r: 1300, n: 1, size: 580, spread: 0.02 },
-    ],
-    banks: [
-      { az: 0.24, r: 2350, w: 1300 },
-      { az: 0.475, r: 2400, w: 1150 },
-      { az: 0.685, r: 2350, w: 1250 },
-      { az: 0.945, r: 2400, w: 1200 },
-    ],
-    cirrus: [
-      { az: 0.35, r: 1750, y: 1040, w: 900 },
-      { az: 0.80, r: 1850, y: 1100, w: 850 },
-    ],
-  },
+export const CLOUDS = {
+  gp: { seed: 8, base: 1150, tall: 850, cover: 0.28, size: 0.72, cirrus: 0.45, wind: 0.6, haze: 30000 },
+  sprint: { seed: 11, base: 1400, tall: 600, cover: 0.14, size: 0.9, cirrus: 0.9, wind: 1.9, haze: 26000 },
+  downtown: { seed: 17, base: 1300, tall: 600, cover: 0.2, size: 0.65, cirrus: 0.7, wind: 2.6, haze: 20000 },
+  alpine: { seed: 29, base: 1700, tall: 1200, cover: 0.34, size: 0.95, cirrus: 0.3, wind: 0.2, haze: 36000 },
+  dunes: { seed: 41, base: 2600, tall: 450, cover: 0.1, size: 0.7, cirrus: 1.1, wind: 1.2, haze: 28000 },
+  parco: { seed: 7, base: 1200, tall: 800, cover: 0.23, size: 0.65, cirrus: 0.4, wind: 3.4, haze: 28000 },
 };
 
-// ---------------------------------------------------------------------------
-// Batching
-// ---------------------------------------------------------------------------
-
-const UP = new THREE.Vector3(0, 1, 0);
+const VOLUME = 64;
 
 /**
- * Merge a list of quads into one mesh.
- * Each quad: { pos (base-centre), w, h, mirror, tint: Color, alpha, hazeMix,
- * haze: Color } — the bottom edge leans an extra step toward the haze so every
- * cloud sinks into the atmosphere at its base.
+ * Noise that tiles in three directions.
+ *   r  masses: swells the size of a cloud's shoulders, with some drift in them
+ *   g  billows: rounded lumps on lumps, creased where they meet
+ *   b  smooth drift, for deciding where there is cloud at all
+ *   a  the same as g with other lumps, half as large
  */
-function buildBatch(quads, texture, center, renderOrder) {
-  // Farthest-first inside the mesh so overlapping neighbours blend correctly.
-  quads.sort((a, b) =>
-    (b.pos.x - center.x) ** 2 + (b.pos.z - center.z) ** 2 -
-    ((a.pos.x - center.x) ** 2 + (a.pos.z - center.z) ** 2));
-
-  const positions = new Float32Array(quads.length * 12);
-  const uvs = new Float32Array(quads.length * 8);
-  const colors = new Float32Array(quads.length * 16);
-  const index = [];
-
-  const n = new THREE.Vector3(), r = new THREE.Vector3(), u = new THREE.Vector3();
-  const aim = new THREE.Vector3(), v = new THREE.Vector3();
-  const cb = new THREE.Color(), ct = new THREE.Color();
-
-  quads.forEach((q, qi) => {
-    // Billboard basis fixed at build time: the camera never leaves the circuit
-    // corridor, so facing the circuit centre (tilted to the typical sightline)
-    // is indistinguishable from live billboarding — same trick the old clouds
-    // and the mountains rely on.
-    aim.set(center.x, q.pos.y * 0.35, center.z);
-    n.copy(aim).sub(q.pos).normalize();
-    r.crossVectors(UP, n).normalize();
-    u.crossVectors(n, r);
-    if (u.y < 0) { u.negate(); r.negate(); }
-
-    const hw = q.w / 2;
-    const corners = [
-      v.copy(q.pos).addScaledVector(r, -hw),                       // bottom-left
-      new THREE.Vector3().copy(q.pos).addScaledVector(r, hw),      // bottom-right
-      new THREE.Vector3().copy(q.pos).addScaledVector(r, -hw).addScaledVector(u, q.h),
-      new THREE.Vector3().copy(q.pos).addScaledVector(r, hw).addScaledVector(u, q.h),
-    ];
-    for (let k = 0; k < 4; k++) {
-      positions[qi * 12 + k * 3] = corners[k].x;
-      positions[qi * 12 + k * 3 + 1] = corners[k].y;
-      positions[qi * 12 + k * 3 + 2] = corners[k].z;
+let volume = null;
+function cloudVolume() {
+  if (volume) return volume;
+  const S = VOLUME, N = S * S * S;
+  // A dome over every one of a scatter of points, one to a cell: 1 at the
+  // point, 0 a cell away. Each is stamped on the voxels it can reach.
+  const domes = (name, n) => {
+    const random = makeRandom(`cloud ${name}`), out = new Float32Array(N), c = S / n;
+    for (let k = 0; k < n; k++) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const x = (i + random()) * c, y = (j + random()) * c, z = (k + random()) * c, r = Math.ceil(c);
+      for (let dz = -r; dz <= r; dz++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        const vx = Math.floor(x) + dx, vy = Math.floor(y) + dy, vz = Math.floor(z) + dz;
+        const v = 1 - ((vx + 0.5 - x) ** 2 + (vy + 0.5 - y) ** 2 + (vz + 0.5 - z) ** 2) / (c * c);
+        if (v <= 0) continue;
+        const o = ((((vz % S) + S) % S) * S + ((vy % S) + S) % S) * S + ((vx % S) + S) % S;
+        if (v > out[o]) out[o] = v;
+      }
     }
-    const u0 = q.mirror ? 1 : 0, u1 = q.mirror ? 0 : 1;
-    uvs.set([u0, 0, u1, 0, u0, 1, u1, 1], qi * 8);
-
-    // Bottom verts wash harder toward the haze than the top — aerial
-    // perspective pools low, and it is what dissolves the base into the sky.
-    cb.copy(q.tint).lerp(q.haze, Math.min(1, q.hazeMix * 1.45));
-    ct.copy(q.tint).lerp(q.haze, q.hazeMix * 0.55);
-    const ab = q.alpha, at = q.alpha;
-    colors.set([cb.r, cb.g, cb.b, ab, cb.r, cb.g, cb.b, ab,
-                ct.r, ct.g, ct.b, at, ct.r, ct.g, ct.b, at], qi * 16);
-
-    const b = qi * 4;
-    index.push(b, b + 1, b + 2, b + 2, b + 1, b + 3);
-  });
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 4));
-  geo.setIndex(index);
-  geo.computeBoundingSphere();
-
-  const mat = new THREE.MeshBasicMaterial({
-    map: texture,
-    transparent: true,
-    vertexColors: true,
-    depthWrite: false,
-    fog: false,                 // haze is baked per-vertex with more control
-    side: THREE.DoubleSide,
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.renderOrder = renderOrder;
-  mesh.name = 'cloudscape';
-  mesh.matrixAutoUpdate = false;
-  hideFromOverridePasses(mesh);
-  return mesh;
+    return out;
+  };
+  const drift = (name, n) => {
+    const random = makeRandom(`cloud ${name}`), g = new Float32Array(n * n * n * 3), out = new Float32Array(N), c = S / n;
+    for (let i = 0; i < g.length; i += 3) { const a = random() * Math.PI * 2, y = random() * 2 - 1, r = Math.sqrt(1 - y * y); g[i] = Math.cos(a) * r; g[i + 1] = y; g[i + 2] = Math.sin(a) * r; }
+    const at = Array.from({ length: S }, (_, v) => { const p = (v + 0.5) / c, i = Math.floor(p), f = p - i; return [i % n, (i + 1) % n, f, f * f * f * (f * (f * 6 - 15) + 10)]; });
+    for (let z = 0, o = 0; z < S; z++) for (let y = 0; y < S; y++) for (let x = 0; x < S; x++, o++) {
+      const [x0, x1, fx, ux] = at[x], [y0, y1, fy, uy] = at[y], [z0, z1, fz, uz] = at[z];
+      const dot = (i, j, k, dx, dy, dz) => { const e = ((k * n + j) * n + i) * 3; return g[e] * dx + g[e + 1] * dy + g[e + 2] * dz; };
+      const a = dot(x0, y0, z0, fx, fy, fz), b = dot(x1, y0, z0, fx - 1, fy, fz), d = dot(x0, y1, z0, fx, fy - 1, fz), e = dot(x1, y1, z0, fx - 1, fy - 1, fz);
+      const p = dot(x0, y0, z1, fx, fy, fz - 1), q = dot(x1, y0, z1, fx - 1, fy, fz - 1), r = dot(x0, y1, z1, fx, fy - 1, fz - 1), s = dot(x1, y1, z1, fx - 1, fy - 1, fz - 1);
+      const m = a + (b - a) * ux, t = p + (q - p) * ux;
+      out[o] = (m + ((d + (e - d) * ux) - m) * uy) * (1 - uz) + (t + ((r + (s - r) * ux) - t) * uy) * uz;
+    }
+    return out;
+  };
+  const d3 = drift('e', 3), d6 = drift('f', 6), d12 = drift('g', 12);
+  const c3 = domes('a', 3), c6 = domes('b', 6), c5 = domes('c', 5), c10 = domes('d', 10), c9 = domes('h', 9), c16 = domes('i', 16);
+  const data = new Uint8Array(N * 4), clamp = (v) => Math.max(0, Math.min(255, v * 255));
+  for (let i = 0; i < N; i++) {
+    const soft = 0.5 + d3[i] * 0.62 + d6[i] * 0.34 + d12[i] * 0.17;
+    data[i * 4] = clamp(soft * 0.4 + (c3[i] * 0.62 + c6[i] * 0.38) * 0.6);
+    data[i * 4 + 1] = clamp(c5[i] * 0.66 + c10[i] * 0.34);
+    data[i * 4 + 2] = clamp(soft);
+    data[i * 4 + 3] = clamp(c9[i] * 0.62 + c16[i] * 0.38);
+  }
+  volume = new THREE.Data3DTexture(data, S, S, S);
+  volume.format = THREE.RGBAFormat; volume.type = THREE.UnsignedByteType;
+  volume.minFilter = volume.magFilter = THREE.LinearFilter;
+  volume.wrapS = volume.wrapT = volume.wrapR = THREE.RepeatWrapping;
+  volume.unpackAlignment = 1; volume.needsUpdate = true;
+  return volume;
 }
 
-// ---------------------------------------------------------------------------
+// Metres to a repeat of the noise that places the clouds, and of the drift
+// that gathers them here and thins them there, and how much that counts.
+const FIELD = { lumps: '9000.0', wide: '43000.0', mix: '0.11' };
 
-/**
- * @param {THREE.Object3D} scene  group to add the sky to
- * @param {object} opts
- *   id      - circuit id, selects the authored scene (falls back to 'gp')
- *   haze    - the circuit's fog colour (clouds sink toward it low down)
- *   center  - {x, z} circuit centroid (ring centre + billboard aim point)
- */
-export function addCloudscape(scene, opts = {}) {
-  const S = SCENES[opts.id] || SCENES.gp;
-  const rng = mulberry32(S.seed * 9973 + 17);
-  const haze = new THREE.Color(opts.haze ?? 0xc8bba6);
-  const center = { x: opts.center?.x ?? 0, z: opts.center?.z ?? 0 };
-  const sunTurn = SUN_AZIM / (Math.PI * 2);
-
-  // Sun geometry per cloud azimuth. From inside the ring, the sun appears to
-  // the RIGHT of a cloud at azimuth `a` when sin(a - sun) > 0 (derivation:
-  // viewer right is (-cos a, 0, sin a), sun dir is (sin s, 0, cos s), dot =
-  // sin(a - s)); the textures bake the sun on the LEFT, so that is the mirror
-  // case. cos(a - s) grades backlit (near sun) to front-lit (opposite).
-  const sunSide = (turn) => Math.sin((turn - sunTurn) * Math.PI * 2) > 0;
-  const sunCos = (turn) => Math.cos((turn - sunTurn) * Math.PI * 2);
-
-  const tint = new THREE.Color();
-  function grade(turn, y, r, alpha) {
-    const k = Math.max(0, sunCos(turn));
-    const backlit = k * k * k;
-    // Backlit clouds go luminous and warm (forward scattering); the rest stay
-    // near-neutral and pick up only a whisper of the golden air.
-    tint.setRGB(1 + 0.16 * backlit + 0.03,
-                1 + 0.08 * backlit + 0.015,
-                1 - 0.04 * backlit);
-    // Low clouds sink into the haze; high overhead ones stay clean.
-    const elev = Math.atan2(y, r);                      // radians
-    const hazeMix = Math.max(0, 1 - elev / 0.42) * 0.5 +
-                    Math.max(0, (r - 1400) / 1000) * 0.12;
-    return { tint: tint.clone(), alpha, hazeMix: Math.min(0.85, hazeMix) };
+// The level that leaves the wanted share of the sky under cloud, whatever slice
+// of the noise this seed cuts, and how steeply it rises from there.
+function edgeFor({ cover, size, seed }) {
+  const { data } = cloudVolume().image, S = VOLUME, wrap = (v) => ((Math.floor(v * S) % S) + S) % S, z = seed * 0.137, values = [], { sin } = Math;
+  for (let j = 0; j < 80; j++) for (let i = 0; i < 80; i++) {
+    const x = (i - 40) * 420, y = (j - 40) * 420, l = Number(FIELD.lumps) * size, k = 2 * Math.PI / Number(FIELD.wide), a = x * k + z * 11, b = y * k + z * 17;
+    const wide = (sin(a + 1.3 * sin(b * 0.7)) + sin(b * 1.3 + 1.1 * sin(a * 0.9 + 2)) + 0.6 * sin(a * 2.1 - b * 1.7)) * 0.4;
+    values.push(data[((wrap(y / l) * S + wrap(z + wide * 0.6)) * S + wrap(x / l)) * 4] / 255 + wide * Number(FIELD.mix));
   }
+  values.sort((p, q) => p - q);
+  const at = (f) => values[Math.floor(f * (values.length - 1))], edge = at(1 - cover);
+  return new THREE.Vector2(edge, 0.8 / Math.max(0.02, at(1 - cover * 0.12) - edge));
+}
 
-  const cumulusQuads = [[], [], []];
-  let ci = 0;
-  for (const cl of S.cumulus) {
-    for (let i = 0; i < cl.n; i++) {
-      const turn = cl.az + (rng() - 0.5) * cl.spread * 2;
-      const a = turn * Math.PI * 2;
-      const r = cl.r * (0.94 + rng() * 0.12);
-      const w = cl.size * (0.78 + rng() * 0.5);
-      const y = S.base + (rng() - 0.5) * 30;
-      const g = grade(turn, y, r, 0.88);
-      // Cycle the three texture variants so neighbours in a cluster never
-      // stamp the same silhouette side by side; jitter the aspect a whisker.
-      cumulusQuads[ci++ % 3].push({
-        pos: new THREE.Vector3(center.x + Math.sin(a) * r, y, center.z + Math.cos(a) * r),
-        w, h: w * 0.5 * (0.9 + rng() * 0.18),           // texture is ~2:1
-        mirror: sunSide(turn),
-        haze, ...g,
-      });
-    }
-  }
+const fragmentShader = /* glsl */`
+precision highp float;
+precision highp sampler3D;
+uniform sampler3D tVolume;
+uniform vec2 uSize;
+uniform vec3 uSunDir, uSunLight, uSkyLight, uGroundLight;
+uniform vec2 uEdge, uSunGap;
+uniform float uBase, uTall, uBreadth, uCirrus, uWind, uHaze, uSeed;
+layout( location = 0 ) out vec4 result;
 
-  const bankQuads = [];
-  for (const bk of S.banks) {
-    const a = bk.az * Math.PI * 2;
-    const g = grade(bk.az, S.bankY, bk.r, 0.62);
-    bankQuads.push({
-      pos: new THREE.Vector3(center.x + Math.sin(a) * bk.r, S.bankY,
-                             center.z + Math.cos(a) * bk.r),
-      w: bk.w, h: bk.w * (192 / 1024),
-      mirror: sunSide(bk.az),
-      haze, ...g,
-    });
-  }
+const float EARTH = 6371000.0, SIGMA = 0.034;
+#define PIXEL ( 6.2831853 / uSize.x )
+// Along a ray that starts on the ground, how far to a given height.
+float reach( const in float up, const in float h ) {
+	float b = EARTH * up;
+	return - b + sqrt( b * b + 2.0 * EARTH * h + h * h );
+}
+// Whether this is a cloudy part of the sky or a clear one.
+float widely( const in vec2 q ) {
+	vec2 a = q / ${FIELD.wide} * 6.2831853 + uSeed * vec2( 11.0, 17.0 );
+	return ( sin( a.x + 1.3 * sin( a.y * 0.7 ) ) + sin( a.y * 1.3 + 1.1 * sin( a.x * 0.9 + 2.0 ) ) + 0.6 * sin( a.x * 2.1 - a.y * 1.7 ) ) * 0.4;
+}
+// How strongly there is cloud over a spot: 0 at the edge of one, 1 well inside.
+float field( const in vec2 q, const in float wide ) {
+	// The drift also moves the slice through the noise, so that no two repeats
+	// of it are alike.
+	float lumps = textureLod( tVolume, vec3( q.x / ( ${FIELD.lumps} * uBreadth ), uSeed + wide * 0.6, q.y / ( ${FIELD.lumps} * uBreadth ) ), 0.0 ).r;
+	// The sun is out: whatever stood in front of it has moved off.
+	float gap = 1.0 - smoothstep( 1100.0, 3400.0, distance( q, uSunGap ) );
+	return ( lumps + wide * ${FIELD.mix} - uEdge.x ) * uEdge.y - gap * 1.6;
+}
+// How deep inside a cloud a point is, a unit being some two hundred metres;
+// negative outside. Flat below, rounded above, highest over the middle, and
+// made of a few great swells.
+float bulk( const in vec3 p, const in float h, const in float wide ) {
+	if ( h < - 0.02 || h > 1.0 ) return - 1.0;
+	float f = field( p.xz, wide );
+	if ( f < - 1.3 ) return - 1.0;
+	float swell = textureLod( tVolume, p / ( 2100.0 * uBreadth ), 0.0 ).r;
+	float d = min( f, 1.2 ) - h * ( 0.2 + 1.15 * h ) + ( swell - 0.6 ) * 1.9;
+	return min( d, h * uTall / 90.0 );                                           // one level base to them all
+}
+// The skin of it: lumps on the swells and lumps on those, as far as a pixel
+// can show them. The crease is how far out of the folds between lumps this is.
+float skin( const in vec3 p, const in float h, const in float d, const in float pixel, out float crease ) {
+	float big = textureLod( tVolume, p / 1150.0, 0.0 ).g;
+	float mid = textureLod( tVolume, p.zxy / 470.0 + 0.3, 0.0 ).a;
+	float small = pixel < 24.0 ? textureLod( tVolume, p.yzx / 190.0, 0.0 ).a : 0.62;
+	crease = ( big * 0.5 + mid * 0.32 + small * 0.18 );
+	// Billows push out of the sides and top; under the base they hang as shreds.
+	float low = smoothstep( 0.16, 0.0, h );
+	return d + ( big - 0.66 ) * 0.8 + ( ( mid - 0.62 ) * 0.42 + ( small - 0.62 ) * 0.2 ) * mix( 1.0, - 0.7, low );
+}
+float lobe( const in float c, const in float g ) { return ( 1.0 - g * g ) / pow( 1.0 + g * g - 2.0 * g * c, 1.5 ) * 0.25; }
+float hash( const in vec2 p ) { return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) ); }
 
-  const cirrusQuads = [];
-  for (const ci of S.cirrus) {
-    const a = ci.az * Math.PI * 2;
-    const g = grade(ci.az, ci.y, ci.r, 0.45);
-    cirrusQuads.push({
-      pos: new THREE.Vector3(center.x + Math.sin(a) * ci.r, ci.y,
-                             center.z + Math.cos(a) * ci.r),
-      w: ci.w, h: ci.w * (384 / 1024),
-      mirror: sunSide(ci.az),
-      haze, ...g,
-    });
-  }
+void main() {
+	vec2 at = gl_FragCoord.xy / uSize;
+	float a = at.x * 6.2831853, up = at.y * at.y;
+	vec3 dir = vec3( sin( a ) * sqrt( 1.0 - up * up ), up, cos( a ) * sqrt( 1.0 - up * up ) );
+	float toSun = dot( dir, uSunDir );
+	vec3 light = vec3( 0.0 );
+	float clear = 1.0, seen = 0.0, weight = 0.0;
 
-  // Negative renderOrder: first among transparents (see header). Cirrus and
-  // banks sit behind the cumulus wherever they overlap in a sightline.
-  scene.add(buildBatch(cirrusQuads, makeCirrusTexture(rng), center, -4));
-  scene.add(buildBatch(bankQuads, makeBankTexture(rng), center, -3));
-  for (let v = 0; v < 3; v++) {
-    if (!cumulusQuads[v].length) continue;
-    scene.add(buildBatch(cumulusQuads[v], makeCumulusTexture(rng), center, -2 + v * 0.1));
-  }
+	float t0 = reach( up, uBase ), t1 = min( reach( up, uBase + uTall ), t0 + 30000.0 );
+	float p0 = lobe( toSun, 0.78 ) * 0.42 + lobe( toSun, - 0.22 ) * 0.58, p1 = lobe( toSun, 0.4 ) * 0.5 + 0.125, p2 = lobe( toSun, 0.15 ) * 0.5 + 0.125;
+	float t = t0 + min( t0 * 0.01, 60.0 ) * hash( gl_FragCoord.xy );
+	for ( int i = 0; i < 160; i ++ ) {
+		if ( t > t1 ) break;
+		vec3 p = dir * t;
+		p.y += dot( p.xz, p.xz ) / ( 2.0 * EARTH );
+		float pixel = t * PIXEL, h = ( p.y - uBase ) / uTall, wide = widely( p.xz ), crease = 0.0, d = bulk( p, h, wide );
+		if ( d > - 0.62 ) d = skin( p, h, d, pixel, crease );
+		// The way to the skin, or through what lies under it.
+		if ( d < 0.0 ) { t += max( - d * 170.0, max( pixel, 9.0 ) ); continue; }
+		float grain = max( pixel, 9.0 + d * 26.0 ), thick = min( d * 5.0, 1.0 ) * SIGMA;
+		// How much cloud lies between here and the sun.
+		float depth = 0.0, along = 0.0, stride = 24.0;
+		for ( int j = 0; j < 6; j ++ ) {
+			vec3 q = p + uSunDir * ( along + stride * 0.6 );
+			float qh = ( q.y - uBase ) / uTall, qd = bulk( q, qh, wide ), fold;
+			if ( j < 3 ) qd = skin( q, qh, qd, pixel + float( j ) * 12.0, fold );
+			depth += clamp( qd * 5.0, 0.0, 1.0 ) * stride;
+			along += stride; stride *= 1.8;
+		}
+		depth *= SIGMA;
+		// Light scatters on inside a cloud, so its shade is never as deep as
+		// what one pass through it would leave.
+		float sun = exp( - depth ) * p0 * 1.5 + exp( - depth * 0.28 ) * p1 * 1.15 + exp( - depth * 0.07 ) * p2 * 0.6;
+		float open = mix( 0.8, 0.45 + 0.55 * smoothstep( 0.35, 0.8, crease ), smoothstep( 0.04, 0.3, h ) );
+		vec3 glow = uSunLight * sun + mix( uGroundLight, uSkyLight, smoothstep( 0.0, 0.7, h ) ) * open;
+		float through = exp( - thick * grain );
+		light += clear * ( 1.0 - through ) * glow;
+		seen += clear * ( 1.0 - through ) * t; weight += clear * ( 1.0 - through );
+		clear *= through;
+		if ( clear < 0.015 ) { clear = 0.0; break; }
+		t += grain;
+	}
+	float cover = 1.0 - clear;
+	// The haze between here and there shows as the sky behind it does.
+	float haze = exp( - ( weight > 0.0 ? seen / weight : t0 ) * 0.693 / uHaze );
+	light *= haze; cover *= haze;
+
+	// Ice cloud, eight kilometres up, combed out by the wind.
+	float tc = reach( up, 8200.0 );
+	vec2 q = dir.xz * tc, along = vec2( cos( uWind ), sin( uWind ) );
+	vec2 r = vec2( dot( q, along ), dot( q, vec2( - along.y, along.x ) ) );
+	float bend = textureLod( tVolume, vec3( r / 61000.0, uSeed + 0.3 ), 0.0 ).b - 0.5;
+	float sheet = textureLod( tVolume, vec3( r / vec2( 96000.0, 38000.0 ) + bend * 0.5, uSeed + 0.7 ), 0.0 ).b;
+	float comb = textureLod( tVolume, vec3( r / vec2( 52000.0, 6100.0 ) + bend * vec2( 0.4, 1.9 ), uSeed ), 0.0 ).b;
+	float hair = textureLod( tVolume, vec3( r / vec2( 17000.0, 1500.0 ) + bend * vec2( 0.6, 5.0 ), uSeed + 0.2 ), 0.0 ).b;
+	float ice = smoothstep( 0.5, 0.86, sheet ) * smoothstep( 0.3, 0.8, comb * 0.65 + hair * 0.35 ) * 0.62 * uCirrus * exp( - tc / 90000.0 );
+	vec3 iceLight = uSunLight * ( 0.30 + 0.8 * lobe( toSun, 0.6 ) ) + uSkyLight * 0.55;
+	light += ( 1.0 - cover ) * ice * iceLight; cover += ( 1.0 - cover ) * ice;
+
+	// Nothing hides in the last half degree, and the picture ends there.
+	float low = smoothstep( 0.0, 0.02, up );
+	result = vec4( sqrt( min( light * low, 4.0 ) * 0.25 ), cover * low );
+}`;
+
+/** @returns {THREE.Texture} dispose() of it frees everything */
+export function paintClouds(renderer, spec, width) {
+  const target = canvasFor(width, width * 3 / 16);
+  target.texture.name = 'clouds';
+  target.texture.wrapS = THREE.RepeatWrapping;
+  return paint(renderer, target, brush(fragmentShader, {
+    tVolume: { value: cloudVolume() }, uSize: { value: new THREE.Vector2(target.width, target.height) }, uSunDir: { value: SUN_DIR },
+    uSunLight: { value: new THREE.Vector3(1.0, 0.94, 0.85).multiplyScalar(1.6) }, uSkyLight: { value: new THREE.Vector3(0.36, 0.44, 0.55) }, uGroundLight: { value: new THREE.Vector3(0.33, 0.35, 0.385) },
+    uBase: { value: spec.base }, uTall: { value: spec.tall }, uEdge: { value: edgeFor(spec) }, uBreadth: { value: spec.size }, uCirrus: { value: spec.cirrus },
+    uSunGap: { value: new THREE.Vector2(SUN_DIR.x, SUN_DIR.z).multiplyScalar((spec.base + spec.tall * 0.4) / SUN_DIR.y) },
+    uWind: { value: spec.wind }, uHaze: { value: spec.haze }, uSeed: { value: spec.seed * 0.137 },
+  }), 8);
 }

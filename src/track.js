@@ -11,8 +11,8 @@ import { makeGroundMap } from './scenery/ground/map.js';
 import { makeMeadow } from './scenery/ground/meadow.js';
 import { prepaintGround } from './scenery/ground/textures.js';
 import { makeStripMaterial } from './scenery/ground/strip.js';
-import { addDistantMountains } from './scenery/mountains.js';
-import { addCloudscape } from './scenery/clouds.js';
+import { addDistantMountains, countryStart } from './scenery/mountains.js';
+import { CLOUDS } from './scenery/clouds.js';
 import { scatterTrees } from './scenery/trees.js';
 import { addArmco, addTireStacks, addConcreteWall } from './scenery/barriers.js';
 import { addGrandstands, addPitComplex } from './scenery/stands.js';
@@ -103,6 +103,7 @@ export function createTrack(scene, world, materials, def) {
     armco: ARMCO_OFFSET,
     seed: strSeed(def.id),
     material: groundMat,
+    under: theme.mountains ? countryStart(theme.mountains) : null,
   });
   terrain.mesh.userData.wet = 'soil';
   group.add(terrain.mesh);
@@ -258,9 +259,11 @@ export function createTrack(scene, world, materials, def) {
   const shade = (cover) => { terrain.shade(cover); map?.wood(cover); };
   const forest = theme.trees ? scatterTrees(group, frames, { ...theme.trees, hedges: fields.hedges, terrain: { ...terrain, shade } }) : null;
   const meadow = land && theme.ground !== 'sand' ? makeMeadow(group, { land, terrain }) : null;
+  let country = null;
   // The trees near a camera are models, and grass stands only near it: both
-  // are put in place before each view.
-  scene.onBeforeRender = (renderer, _scene, camera) => { forest?.show(renderer, camera); meadow?.show(camera); };
+  // are put in place before each view. What the GPU draws for itself once, it
+  // draws before the first.
+  scene.onBeforeRender = (renderer, _scene, camera) => { country?.show(renderer); forest?.show(renderer, camera); meadow?.show(camera); };
   if (theme.sidewalks) addSidewalks(group, frames, D);
   if (theme.buildings) {
     beginStream('buildings');
@@ -276,7 +279,7 @@ export function createTrack(scene, world, materials, def) {
   if (theme.marina) { beginStream('marina'); addMarina(group, frames, D); }
   if (theme.streetlights) addStreetlights(group, frames, D);
   if (theme.crosswalks) addCrosswalks(group, frames, curvature, ROAD_WIDTH);
-  if (theme.mountains) { beginStream('mountains'); addDistantMountains(group, theme.mountains, terrain); }
+  if (theme.mountains) { beginStream('mountains'); country = addDistantMountains(group, theme.mountains, terrain); }
   if (theme.grandstands) { beginStream('grandstands'); addGrandstands(group, frames, D); }
   if (theme.rocks) { beginStream('rocks'); addRocks(group, frames, D); }
   if (theme.scrub) { beginStream('scrub'); addScrub(group, frames, D); }
@@ -286,14 +289,6 @@ export function createTrack(scene, world, materials, def) {
   beginStream('fieldwork');
   addGroundCover(group, frames, D, fields);
   if (map) for (const o of group.children.slice(firstBuilding)) map.build(o);
-  if (theme.clouds !== false) {
-    addCloudscape(group, {
-      id: def.id,
-      haze: theme.fog ? theme.fog[0] : 0xc8bba6,
-      center: terrain.centre,
-    });
-  }
-
   // Physics walls along the barrier line
   buildBarrierPhysics(world, frames, ARMCO_OFFSET, materials, bodies);
 
@@ -328,6 +323,8 @@ export function createTrack(scene, world, materials, def) {
     // scatter is reproducible); dispose() tears down this same group.
     group,
     fog,
+    // What the sky over it holds on a dry day (scenery/clouds.js).
+    clouds: theme.clouds === false ? null : CLOUDS[def.id] ?? CLOUDS.gp,
     curve,
     frames,
     spawn,

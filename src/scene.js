@@ -7,6 +7,7 @@ import { DepthAOPass, FinishPass } from './postfx.js';
 import { createSky, SKY_DEFAULTS } from './sky.js';
 import { createWeather } from './rain/index.js';
 import { STORM_FALLOFF } from './rain/shared.js';
+import { SUN_DIR } from './sun.js';
 import { forest } from './scenery/forest/crownLight.js';
 import { meadowReach } from './scenery/ground/meadow.js';
 
@@ -34,12 +35,6 @@ if (!THREE.ShaderChunk.tonemapping_pars_fragment.includes('ACESFilmicToneMapping
     .replace('vec3 ACESFilmicToneMapping( vec3 color ) {', 'vec3 ACESFilmicToneMappingBase( vec3 color ) {')
     + GRADE_GLSL;
 }
-
-// Mid-afternoon sun, shared by the light, the sky dome and the haze below.
-const SUN_ELEVATION_DEG = 23;
-const SUN_AZIMUTH_DEG = 128;
-const SUN_DIR = new THREE.Vector3().setFromSphericalCoords(
-  1, THREE.MathUtils.degToRad(90 - SUN_ELEVATION_DEG), THREE.MathUtils.degToRad(SUN_AZIMUTH_DEG));
 
 // Aerial perspective: how much air a circuit's view crosses. Each circuit's
 // linear fog only starts 650-1000 m out, so everything nearer had no air in
@@ -143,6 +138,8 @@ function aerialFogChunks(sunColor) {
 			// them; the haze only fills the near and middle distance it left bare.
 			fogFactor = max( fogFactor, airHaze );
 			fogTint = aerialHazeColor( fogColor, vFogRay / max( fogDist, 1e-3 ) );
+			// Thin air scatters blue; only a long way through it is it white.
+			fogTint *= mix( vec3( 0.74, 0.92, 1.16 ), vec3( 1.0 ), smoothstep( 0.0, 0.75, fogFactor ) );
 			#ifdef TONE_MAPPING
 				fogTint = toneMapping( fogTint );
 			#endif
@@ -279,18 +276,21 @@ export function createScene(canvas) {
   // tuned under, and with a small sun disc so the blur has no hot spot.
   const envScene = new THREE.Scene();
   envScene.add(new THREE.Mesh(sky.mesh.geometry, sky.mesh.material).copy(sky.mesh));
-  const ENV = { uIntensity: 3.2, uDisc: 6, uSaturation: 0.45, uGroundMix: 1 };
+  const ENV = { uIntensity: 3.2, uDisc: 6, uSaturation: 0.45, uGroundMix: 1 }, CLOUDS_IN_ENV = 0.5;
   function captureEnv(settings = ENV) {
     const shown = {};
     for (const k in settings) { shown[k] = sky.uniforms[k].value; sky.uniforms[k].value = settings[k]; }
+    // Clouds belong in the reflections but add little to the light: the
+    // materials were tuned without them.
+    shown.uClouds = sky.uniforms.uClouds.value; sky.uniforms.uClouds.value *= CLOUDS_IN_ENV;
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const env = pmrem.fromScene(envScene, 0.04).texture;
+    const target = pmrem.fromScene(envScene, 0.04);
     pmrem.dispose();
-    for (const k in settings) sky.uniforms[k].value = shown[k];
-    return env;
+    for (const k in shown) sky.uniforms[k].value = shown[k];
+    return target;
   }
   const env = captureEnv();
-  scene.environment = env;
+  scene.environment = env.texture;
 
   // Atmospheric haze, pushed far back so the circuit itself stays crisp and
   // only the distant scenery melts into the horizon. Each circuit replaces
@@ -310,6 +310,7 @@ export function createScene(canvas) {
 
   const weather = finish.weather = createWeather({
     renderer, scene, camera, sky, sun, hemi, fill, aimSun, captureEnv, dryEnv: env, sceneTarget, finish,
+    cloudWidth: () => GRAPHICS[activePreset].clouds,
     onChange: keepDepth,
   });
 

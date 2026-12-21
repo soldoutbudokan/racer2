@@ -1,537 +1,492 @@
 /**
- * Distant mountain ranges.
+ * The country round a circuit, from about a kilometre out to the skyline.
  *
- * The old implementation scattered ~15 displaced `ConeGeometry` cones per band
- * around the circuit. That is why the horizon read as a row of separate
- * triangular teeth: a real range is not a line of cones, it is ONE continuous
- * ridgeline whose spurs advance and retreat, so nearer shoulders occlude
- * further summits and the skyline is a single unbroken line with notches and
- * saddles cut into it. Cones can never do that — each one owns its own
- * silhouette and they only ever stack, never merge.
+ * One continuous piece of land in a ring, not a set of cut-outs, so near spurs
+ * cross in front of far summits and everything shifts rightly as the cars go
+ * round. The GPU works it out once, when the circuit is first shown:
  *
- * So each band here is a single closed RING SKIRT around the circuit:
+ *   height   a landscape for the kind of country, then five sizes of gully cut
+ *            down whatever slope is there, the way water cuts them
+ *   lie      which way each spot faces, whether the sun reaches it past the
+ *            other hills, and how much sky it sees
+ *   tiles    close detail: jointed rock, and treetops seen from below
  *
- *   - a crest line h(angle), r(angle) built from a hand-authored massif table
- *     (a few dominant massifs with subordinate spurs, deliberately uneven)
- *     modulated by ridged noise for peaks/saddles and cut by authored cols;
- *   - a hand-authored down-slope PROFILE (steep near the summit, flattening
- *     into a debris apron) swept inward from the crest toward the circuit;
- *   - fall-line spur/gully displacement on that face so the visible slopes
- *     have real relief instead of reading as smooth or faceted slabs;
- *   - a toe row seated on `terrain.height()` and a skirt row far below it, so
- *     no gap or floating edge can ever show against the rolling ground.
- *
- * Only the INWARD face exists — the camera is always inside the ring, so the
- * outward half of a mountain is geometry nobody can see. That plus the shared
- * material means all three bands merge into ONE mesh: one draw call for the
- * whole horizon, where the cone scatter cost ~45 meshes.
- *
- * Aerial perspective is what actually sells distance, and it is baked per
- * vertex: further bands wash toward the haze colour, and within a band the
- * wash gets stronger toward the base (haze pools in valleys). That second term
- * does double duty — it is physically right AND it dissolves the join where
- * the mountain foot meets the terrain.
+ * After that it is a plain mesh: a grid of one eighth of the ring, drawn eight
+ * times (three or four of them in view), its heights read in the vertex shader,
+ * with snow, rock, trees and fields laid on in the pixel shader by height,
+ * slope and shelter.
  */
 import * as THREE from 'three';
-import { fractalNoise, ridgedNoise, smoothstep } from './noise.js';
+import { SUN_DIR } from '../sun.js';
+import { storm, STORM_SKY_GLSL, wet } from '../rain/shared.js';
+import { forest } from './forest/crownLight.js';
+import { brush, canvasFor, paint } from './paint.js';
 import { rand } from './rng.js';
 
-const TAU = Math.PI * 2;
+const ROUND = 2048, OUT = 256;                       // texels of the maps, round and outward
+const SECTORS = 8, COLUMNS = 192, ROWS = 64;         // of the mesh
+const TILE = 512;
 
-/**
- * Noise sampled around a circle of radius `k`, so it is exactly periodic in
- * the ring angle. Sampling a 1-D noise on `a` directly would print a seam at
- * a = 0 — a vertical cliff in the skyline at one azimuth on every circuit.
- * `k` sets the feature count (~6.3k features per lap of the ring).
- */
-function ringF(a, k, ox, oz, oct) {
-  return fractalNoise(Math.cos(a) * k + ox, Math.sin(a) * k + oz, oct);
+// Gradient noise with its slope, and a few things made from it.
+export const NOISE_GLSL = /* glsl */`
+uint mixed( ivec2 c ) { uvec2 q = uvec2( c ) * uvec2( 1597334673u, 3812015801u ); uint n = ( q.x ^ q.y ) * 1597334673u; return n ^ ( n >> 15 ); }
+float chance( ivec2 c ) { return float( mixed( c ) >> 8 ) / 16777216.0; }
+vec2 spoke( ivec2 c ) { float a = float( mixed( c ) ) * 1.46291808e-9; return vec2( cos( a ), sin( a ) ); }
+ivec2 wrapped( ivec2 c, ivec2 n ) { return n.x > 0 ? ( c % n + n ) % n : c; }
+// Value, -0.7 to 0.7, and slope. Repeats every n units if n is given.
+vec3 waves( vec2 p, ivec2 n ) {
+	vec2 i = floor( p ), f = p - i;
+	vec2 u = f * f * f * ( f * ( f * 6.0 - 15.0 ) + 10.0 ), du = 30.0 * f * f * ( f * ( f - 2.0 ) + 1.0 );
+	ivec2 c = ivec2( i );
+	vec2 a = spoke( wrapped( c, n ) ), b = spoke( wrapped( c + ivec2( 1, 0 ), n ) ), d = spoke( wrapped( c + ivec2( 0, 1 ), n ) ), e = spoke( wrapped( c + 1, n ) );
+	float va = dot( a, f ), vb = dot( b, f - vec2( 1.0, 0.0 ) ), vd = dot( d, f - vec2( 0.0, 1.0 ) ), ve = dot( e, f - 1.0 ), k = va - vb - vd + ve;
+	return vec3( va + u.x * ( vb - va ) + u.y * ( vd - va ) + u.x * u.y * k,
+		a + u.x * ( b - a ) + u.y * ( d - a ) + u.x * u.y * ( a - b - d + e ) + du * ( u.yx * k + vec2( vb, vd ) - va ) );
 }
-function ringR(a, k, ox, oz, oct) {
-  return ridgedNoise(Math.cos(a) * k + ox, Math.sin(a) * k + oz, oct);
+vec3 waves( vec2 p, int n ) { return waves( p, ivec2( n ) ); }
+float swells( vec2 p, int octaves ) {
+	float s = 0.0, a = 0.5;
+	for ( int i = 0; i < octaves; i ++ ) { s += a * waves( p, 0 ).x; p = mat2( 1.6, 1.2, - 1.2, 1.6 ) * p + 7.3; a *= 0.5; }
+	return s;
 }
+`;
 
-/** Shortest signed distance between two angles expressed in TURNS. */
-function turnDelta(a, b) {
-  const d = a - b;
-  return d - Math.round(d);
+const LAND_GLSL = /* glsl */`
+precision highp float; precision highp int;
+#define TAU 6.2831853
+uniform vec2 uGrid, uRing, uSeed;
+layout( location = 0 ) out vec4 result;
+${NOISE_GLSL}
+// Sharp crests, each octave strongest on the crests of the one before.
+float crests( vec2 p ) {
+	float s = 0.0, a = 0.56, w = 1.0;
+	for ( int i = 0; i < 4; i ++ ) {
+		float v = max( 0.0, 1.0 - 1.75 * abs( waves( p, 0 ).x ) ); v *= v;
+		s += a * w * v; w = clamp( v * 1.7, 0.0, 1.0 ); a *= 0.5; p = mat2( 1.62, 1.18, - 1.18, 1.62 ) * p + 3.7;
+	}
+	return s;
 }
+// Round tops with creased valleys between them.
+float downs( vec2 p ) {
+	float s = 0.0, a = 0.6;
+	for ( int i = 0; i < 4; i ++ ) { s += a * min( 1.0, 2.1 * abs( waves( p, 0 ).x ) ); a *= 0.42; p = mat2( 1.62, 1.18, - 1.18, 1.62 ) * p + 5.1; }
+	return s;
+}
+float uneven( vec2 dir, float k, float seed ) { return 0.5 + 0.9 * swells( dir * k + seed * 1.7 + uSeed, 2 ); }
+`;
 
 /**
- * Large-scale structure. Each entry is [centre, halfWidth, amp, skew] in turns:
- * a massif with an asymmetric footprint (one steep flank, one long one — no
- * real massif is symmetric). Combined as a soft union `1 - prod(1 - f)` rather
- * than a sum, because summing two overlapping massifs produces one absurd
- * mega-peak, and `max` leaves a visible crease where they meet.
- *
- * These are hand-authored and deliberately unevenly spaced: the whole point of
- * the band is that the eye must not find a rhythm in the skyline. Each band
- * gets a different table plus a random rotation, so the three ranges never
- * line up their summits.
+ * Kinds of country. `land` gives the height in metres of a spot p (metres from
+ * the middle, r out, dir the direction). `gully` is the depth and spacing of
+ * the largest gullies; the four smaller sizes follow from it. `trees` puts
+ * their tops on the skyline: up to which height, on what slope.
  */
-const MASSIFS = [
-  // Two dominant blocks, a long low shoulder, and a scatter of subordinate spurs.
-  [[0.045, 0.105, 1.00, 0.34], [0.145, 0.048, 0.52, -0.20], [0.205, 0.036, 0.38, 0.10],
-   [0.300, 0.132, 0.92, -0.28], [0.415, 0.055, 0.44, 0.24], [0.520, 0.088, 0.78, 0.06],
-   [0.640, 0.150, 0.86, 0.30], [0.760, 0.042, 0.35, -0.16], [0.845, 0.075, 0.66, -0.32],
-   [0.930, 0.058, 0.50, 0.18]],
-  // One huge central massif, a wide gap opposite it (where the band behind shows through).
-  [[0.030, 0.062, 0.58, -0.24], [0.115, 0.170, 1.00, 0.22], [0.255, 0.050, 0.40, 0.30],
-   [0.330, 0.096, 0.74, -0.14], [0.470, 0.070, 0.62, 0.20], [0.560, 0.034, 0.30, -0.28],
-   [0.700, 0.118, 0.88, -0.34], [0.820, 0.064, 0.55, 0.26], [0.895, 0.038, 0.36, 0.08]],
-  // Three comparable ranges separated by broad cols.
-  [[0.070, 0.140, 0.95, -0.30], [0.190, 0.044, 0.42, 0.22], [0.285, 0.078, 0.70, 0.32],
-   [0.395, 0.122, 1.00, -0.18], [0.505, 0.036, 0.33, 0.12], [0.610, 0.092, 0.80, 0.28],
-   [0.735, 0.056, 0.48, -0.26], [0.860, 0.128, 0.90, 0.16], [0.960, 0.040, 0.38, -0.10]],
-];
-
-/**
- * Butte clusters for the desert. Mesas are not a range — they are isolated
- * flat-topped remnants standing on a plain, and they come in CLUSTERS with
- * long empty stretches between them (that emptiness is what makes the desert
- * read as a desert). `amp` varies hard within a cluster so no two neighbours
- * share a skyline height.
- */
-const BUTTES = [
-  [[0.015, 0.030, 0.86], [0.062, 0.046, 1.00], [0.104, 0.022, 0.54],
-   [0.285, 0.055, 0.92], [0.348, 0.028, 0.62],
-   [0.520, 0.038, 0.70], [0.572, 0.064, 1.00], [0.640, 0.024, 0.46],
-   [0.790, 0.050, 0.88], [0.856, 0.033, 0.58]],
-  [[0.040, 0.042, 0.74], [0.096, 0.026, 0.48],
-   [0.230, 0.060, 1.00], [0.300, 0.030, 0.66], [0.345, 0.020, 0.40],
-   [0.545, 0.048, 0.84], [0.608, 0.036, 0.60],
-   [0.735, 0.070, 1.00], [0.822, 0.026, 0.52], [0.905, 0.040, 0.72]],
-  [[0.075, 0.058, 0.96], [0.148, 0.032, 0.62], [0.196, 0.022, 0.44],
-   [0.380, 0.044, 0.78], [0.436, 0.062, 1.00],
-   [0.630, 0.036, 0.58], [0.684, 0.028, 0.44], [0.726, 0.052, 0.86],
-   [0.900, 0.046, 0.80]],
-];
-
-/**
- * Cols: narrow deep notches cut through the crest at authored azimuths, one
- * per band. Ridged noise alone gives saddles but never a proper pass — the
- * V-shaped gap that lets you see the range behind. [centre, width, depth] in
- * turns / fraction of local height.
- */
-const COLS = [
-  [[0.108, 0.013, 0.55], [0.372, 0.009, 0.42], [0.588, 0.016, 0.60], [0.812, 0.010, 0.38]],
-  [[0.062, 0.011, 0.48], [0.298, 0.015, 0.58], [0.516, 0.008, 0.35], [0.766, 0.012, 0.52]],
-  [[0.152, 0.014, 0.52], [0.418, 0.010, 0.40], [0.672, 0.012, 0.56], [0.928, 0.009, 0.36]],
-];
-
-/**
- * Down-slope profiles: [yFraction, runFraction] per row, crest (1, 0) to toe
- * (0, 1). Hand-authored rather than a power curve because the shape of the
- * fall line is the whole read of a mountain: steep bare rock at the summit,
- * a long concave flank, then a debris apron that flattens into the valley.
- * Row count is the band's vertical tessellation, so `near` gets more rows.
- */
-const PROFILES = {
-  // Alpine: near-vertical summit walls (~55 deg) easing to a 15 deg apron.
-  alpine: [
-    [1.000, 0.000], [0.955, 0.035], [0.900, 0.075], [0.830, 0.120], [0.748, 0.172],
-    [0.660, 0.228], [0.570, 0.288], [0.480, 0.350], [0.393, 0.415], [0.312, 0.483],
-    [0.236, 0.556], [0.166, 0.635], [0.104, 0.722], [0.050, 0.828], [0.000, 1.000],
-  ],
-  // Older, more eroded ranges: rounder shoulders, longer aprons.
-  worn: [
-    [1.000, 0.000], [0.940, 0.055], [0.855, 0.125], [0.750, 0.205], [0.630, 0.295],
-    [0.505, 0.395], [0.378, 0.505], [0.256, 0.630], [0.140, 0.775], [0.052, 0.900],
-    [0.000, 1.000],
-  ],
-  // Farmland ridges: no cliffs anywhere, gentle convex-to-concave swells.
-  rolling: [
-    [1.000, 0.000], [0.930, 0.075], [0.820, 0.165], [0.680, 0.275], [0.530, 0.400],
-    [0.375, 0.540], [0.230, 0.690], [0.105, 0.845], [0.000, 1.000],
-  ],
-  // Mesa: flat caprock rim, a ~73 deg cliff through the hard strata, then a
-  // 30 deg talus fan of the debris that cliff has been shedding.
-  mesa: [
-    [1.000, 0.000], [0.985, 0.022], [0.940, 0.048], [0.845, 0.082], [0.730, 0.118],
-    [0.610, 0.152], [0.492, 0.190], [0.390, 0.245], [0.295, 0.345], [0.200, 0.480],
-    [0.108, 0.660], [0.038, 0.845], [0.000, 1.000],
-  ],
-};
-
-/**
- * Per-circuit presets. Bands go front to back; each is hazier, lower-contrast
- * and TALLER than the one in front, because a further range of the same height
- * would simply hide behind the nearer one — the back band has to out-reach the
- * front band's saddles to be seen at all.
- *
- * `maxY` is a hard ceiling on the tallest crest: the cloud layer starts at
- * y 580 and a ridge poking into it merges silhouettes with the cloud sprites
- * from any elevated camera. Crest heights are normalised to hit `maxY` exactly
- * at the highest summit, so the ceiling holds whatever the terrain does under
- * the range.
- */
-const PRESETS = {
-  // The GP default: parkland with forested foothills handing off to a cool
-  // slate range on the horizon. Kept deliberately modest — this circuit is not
-  // a mountain venue (see the 2026-07-24 "de-mountaining" changelog entry).
-  far: {
-    profile: 'worn', runK: 1.30, runMin: 90, maxY: 380,
-    haze: 0xb9c2c6, rock: 0x6f7884, rock2: 0x828b95, forest: 0x53604c,
-    snow: 0xdfe6ee, scree: 0x9aa0a4,
-    snowY: 176, treeY: 128, treeBand: 44, snowy: true,
-    bands: [
-      { r: 1550, rVar: 190, H: 205, na: 300, floor: 0.30, haze: 0.05,
-        crestK: 1.5, spurK: 3.4, spur: 0.17, gully: 0.13, rough: 0.065 },
-      { r: 2010, rVar: 230, H: 300, na: 260, floor: 0.25, haze: 0.15,
-        crestK: 1.8, spurK: 3.0, spur: 0.15, gully: 0.12, rough: 0.055 },
-      { r: 2470, rVar: 260, H: 395, na: 220, floor: 0.20, haze: 0.28,
-        crestK: 2.1, spurK: 2.6, spur: 0.13, gully: 0.10, rough: 0.040 },
-    ],
-  },
-  // The alpine pass: the front wall is close enough to loom over the circuit,
-  // so it carries the most vertical tessellation and the strongest fall-line
-  // relief. Flat-shaded slabs at this range were the standing visible defect.
+const KINDS = {
+  // An alpine pass: forest, scree, then pale walls with snow lying in them.
   near: {
-    profile: 'alpine', runK: 1.15, runMin: 70, maxY: 485,
-    haze: 0xc4d0d8, rock: 0x646d79, rock2: 0x7d8794, forest: 0x46543f,
-    snow: 0xeef3f8, scree: 0x98a0a8,
-    snowY: 306, treeY: 168, treeBand: 58, snowy: true,
-    bands: [
-      { r: 1150, rVar: 175, H: 300, na: 420, floor: 0.26, haze: 0.05,
-        crestK: 1.3, spurK: 4.6, spur: 0.20, gully: 0.15, rough: 0.075 },
-      { r: 1580, rVar: 220, H: 395, na: 340, floor: 0.22, haze: 0.16,
-        crestK: 1.6, spurK: 3.8, spur: 0.17, gully: 0.13, rough: 0.060 },
-      { r: 2080, rVar: 250, H: 470, na: 260, floor: 0.18, haze: 0.31,
-        crestK: 1.9, spurK: 3.2, spur: 0.15, gully: 0.11, rough: 0.045 },
-    ],
+    ring: [900, 2500], gully: [30, 250], conifers: 1,
+    land: /* glsl */`
+float land( vec2 p, float r, vec2 dir ) {
+	float foot = 1000.0 + 330.0 * uneven( dir, 1.9, 1.0 );
+	float mass = smoothstep( 0.18, 0.85, uneven( dir, 1.45, 5.0 ) );
+	float rise = smoothstep( foot - 60.0, foot + 980.0, r );
+	vec2 q = p / 880.0 + uSeed;
+	q += 0.35 * vec2( waves( q * 0.9, 0 ).x, waves( q * 0.9 + 9.0, 0 ).x );
+	float peak = crests( q );
+	float h = rise * ( 180.0 + 390.0 * mass ) * ( 0.42 + 1.02 * peak ) + smoothstep( 1500.0, 2420.0, r ) * ( 260.0 * peak + 70.0 );
+	h += 26.0 * smoothstep( foot - 60.0, foot + 200.0, r ) * swells( p / 210.0, 2 );
+	// Beds of hard rock: walls, with ledges between.
+	float bed = 128.0, x = ( h + 46.0 * waves( p / 520.0 + 4.0, 0 ).x ) / bed, f = fract( x );
+	float stair = ( floor( x ) + f * 0.5 + 0.5 * smoothstep( 0.5, 0.86, f ) - x ) * bed;
+	return h + stair * 0.85 * smoothstep( 150.0, 280.0, h ) - 34.0 * ( 1.0 - smoothstep( foot - 200.0, foot + 60.0, r ) );
+}
+float wooded( float h, float slope, vec2 p ) { return smoothstep( 0.0, 0.25, ( 205.0 + 90.0 * waves( p / 300.0, 0 ).x - h ) / 120.0 ) * smoothstep( 1.15, 0.8, slope ) * 13.0; }`,
   },
-  // Desert: horizontally stratified rock. Flat tops, hard cliffs, no snow,
-  // no treeline — and a low plain between the clusters so they read as
-  // isolated remnants rather than a continuous wall of red rock.
-  mesa: {
-    profile: 'mesa', runK: 0.85, runMin: 60, maxY: 340, mesaFlag: true,
-    haze: 0xd2b78c, rock: 0x9c5836, rock2: 0xb07048, forest: 0x7a6a44,
-    snow: 0xe9d9b8, scree: 0xbc9a70,
-    strata: [0x8f4c2e, 0xa9663d, 0x7d4230, 0xbd8a5c, 0x93553a, 0xa5754c],
-    caprock: 0x6f4632, strataH: 23,
-    snowY: 9e9, treeY: -9e9, treeBand: 30, snowy: false,
-    bands: [
-      { r: 1250, rVar: 150, H: 165, na: 340, floor: 0.055, haze: 0.11,
-        crestK: 2.4, spurK: 5.0, spur: 0.10, gully: 0.06, rough: 0.030 },
-      { r: 1780, rVar: 190, H: 225, na: 290, floor: 0.050, haze: 0.20,
-        crestK: 2.7, spurK: 4.2, spur: 0.09, gully: 0.05, rough: 0.025 },
-      { r: 2320, rVar: 210, H: 290, na: 240, floor: 0.045, haze: 0.34,
-        crestK: 3.0, spurK: 3.6, spur: 0.08, gully: 0.05, rough: 0.020 },
-    ],
+  // Wooded hills with meadows in them, one behind another. Kept low: this is
+  // parkland, not a mountain circuit.
+  far: {
+    ring: [1100, 2700], gully: [7, 270], conifers: 0.35,
+    land: /* glsl */`
+float land( vec2 p, float r, vec2 dir ) {
+	float foot = 1240.0 + 420.0 * uneven( dir, 1.7, 2.0 );
+	float mass = 0.35 + 0.85 * smoothstep( 0.2, 0.8, uneven( dir, 1.6, 6.0 ) );
+	vec2 q = p / 1150.0 + uSeed; q += 0.3 * vec2( waves( q, 0 ).x, waves( q + 9.0, 0 ).x );
+	float hill = downs( q );
+	float h = smoothstep( foot - 80.0, foot + 620.0, r ) * mass * ( 34.0 + 160.0 * hill ) + smoothstep( 1850.0, 2650.0, r ) * ( 70.0 + 200.0 * hill * mass );
+	return h - 30.0 * ( 1.0 - smoothstep( foot - 260.0, foot + 40.0, r ) );
+}
+float wooded( float h, float slope, vec2 p ) { return smoothstep( - 0.06, 0.1, swells( p / 330.0 + 3.0, 3 ) + ( h - 40.0 ) / 190.0 ) * 12.0; }`,
   },
-  // Long low farmland ridges in warm late-summer golds and greens: no rock
-  // faces, no snow, just pasture, crop patches and copses over the swells.
+  // Farmland in long swells.
   hills: {
-    profile: 'rolling', runK: 1.70, runMin: 90, maxY: 230, fields: true,
-    haze: 0xdcc9a2, rock: 0x9a8f5c, rock2: 0xa89a5e, forest: 0x66743e,
-    snow: 0xeee6cf, scree: 0xb5a878,
-    snowY: 9e9, treeY: 400, treeBand: 120, snowy: false,
-    bands: [
-      { r: 1420, rVar: 200, H: 125, na: 260, floor: 0.34, haze: 0.12,
-        crestK: 1.6, spurK: 3.0, spur: 0.18, gully: 0.12, rough: 0.06 },
-      { r: 1900, rVar: 230, H: 175, na: 220, floor: 0.30, haze: 0.20,
-        crestK: 1.9, spurK: 2.6, spur: 0.16, gully: 0.11, rough: 0.05 },
-      { r: 2380, rVar: 250, H: 235, na: 190, floor: 0.26, haze: 0.34,
-        crestK: 2.2, spurK: 2.2, spur: 0.14, gully: 0.09, rough: 0.04 },
-    ],
+    ring: [1050, 2700], gully: [3.5, 320], conifers: 0.1,
+    land: /* glsl */`
+float land( vec2 p, float r, vec2 dir ) {
+	float foot = 1180.0 + 460.0 * uneven( dir, 1.6, 3.0 );
+	float mass = 0.3 + 0.9 * smoothstep( 0.2, 0.85, uneven( dir, 1.5, 7.0 ) );
+	vec2 q = p / 1500.0 + uSeed; q += 0.25 * vec2( waves( q, 0 ).x, waves( q + 9.0, 0 ).x );
+	float hill = downs( q );
+	float h = smoothstep( foot - 100.0, foot + 760.0, r ) * mass * ( 26.0 + 100.0 * hill ) + smoothstep( 1700.0, 2650.0, r ) * ( 55.0 + 125.0 * hill * mass );
+	return h - 24.0 * ( 1.0 - smoothstep( foot - 260.0, foot + 40.0, r ) );
+}
+float wooded( float h, float slope, vec2 p ) { return smoothstep( 0.1, 0.16, swells( p / 260.0 + 3.0, 3 ) + ( h - 70.0 ) / 520.0 ) * 11.0; }`,
+  },
+  // What is left of a plateau: flat tops, one wall, and the slope of what has
+  // fallen from it.
+  mesa: {
+    ring: [950, 2700], gully: [9, 110], conifers: 0,
+    land: /* glsl */`
+float land( vec2 p, float r, vec2 dir ) {
+	vec2 q = p / 1000.0 + uSeed;
+	float table = waves( q * 1.5, 0 ).x * 1.25 + 0.45 * waves( q * 3.1 + 4.0, 0 ).x + 0.10 * waves( p / 190.0, 0 ).x + 0.045 * waves( p / 62.0, 0 ).x;
+	table += smoothstep( 1700.0, 2600.0, r ) * 0.20 - 0.22 - 0.5 * ( 1.0 - smoothstep( 1000.0, 1250.0, r ) );
+	float top = 132.0 + 105.0 * smoothstep( 1400.0, 2500.0, r ) + 16.0 * waves( p / 900.0, 0 ).x;
+	float fallen = smoothstep( - 0.30, 0.0, table );
+	float h = top * ( 0.44 * fallen * ( 0.4 + 0.6 * fallen ) + 0.40 * smoothstep( 0.0, 0.028, table ) + 0.16 * smoothstep( 0.05, 0.075, table ) );
+	return h + 9.0 * swells( p / 420.0, 3 ) - 16.0 * ( 1.0 - smoothstep( 950.0, 1150.0, r ) );
+}
+float wooded( float h, float slope, vec2 p ) { return 0.0; }`,
   },
 };
 
-/** Asymmetric hump, 1 at the centre falling to 0 at |u| = 1. */
-function hump(u, skew) {
-  const s = u < 0 ? u / (1 - skew) : u / (1 + skew);
-  if (s <= -1 || s >= 1) return 0;
-  return 0.5 + 0.5 * Math.cos(Math.PI * s);
+const heightShader = (kind) => /* glsl */`${LAND_GLSL}${kind.land}
+// Stripes along a slope, broken up and joined as streams are: every cell has
+// its own set, and they are blended where cells meet.
+vec3 furrows( vec2 p, vec2 across ) {
+	vec2 i = floor( p ), f = p - i; vec3 s = vec3( 0.0 ); float total = 0.0;
+	for ( int y = - 1; y <= 2; y ++ ) for ( int x = - 1; x <= 2; x ++ ) {
+		ivec2 c = ivec2( i ) + ivec2( x, y );
+		vec2 to = f - vec2( x, y ) + 0.5 * vec2( chance( c ), chance( c + 101 ) ) ;
+		float w = exp( - 2.2 * dot( to, to ) ), turn = dot( to, across ) * TAU;
+		s += vec3( cos( turn ), - sin( turn ) * across * TAU ) * w; total += w;
+	}
+	return s / total;
 }
+float at( vec2 p ) { float r = length( p ); return land( p, r, p / r ); }
+void main() {
+	float a = ( gl_FragCoord.x - 0.5 ) / uGrid.x * TAU, r = mix( uRing.x, uRing.y, ( gl_FragCoord.y - 0.5 ) / ( uGrid.y - 1.0 ) );
+	vec2 p = vec2( sin( a ), cos( a ) ) * r;
+	float h = at( p ), e = 4.0;
+	vec2 slope = vec2( at( p + vec2( e, 0.0 ) ) - h, at( p + vec2( 0.0, e ) ) - h ) / e;
+	float depth = ${kind.gully[0].toFixed(1)}, spacing = ${kind.gully[1].toFixed(1)};
+	for ( int i = 0; i < 5; i ++ ) {
+		float s = length( slope ), k = depth * smoothstep( 0.04, 0.7, s );
+		vec3 cut = furrows( p / spacing, vec2( - slope.y, slope.x ) / max( s, 1e-4 ) );
+		h += k * ( cut.x - 0.35 ); slope += k * cut.yz / spacing;
+		depth *= 0.5; spacing *= 0.5;
+	}
+	float trees = wooded( h, length( slope ), p );
+	trees *= 0.55 + 0.6 * chance( ivec2( gl_FragCoord.xy ) );
+	// Half floats hold whole metres and their fractions apart exactly.
+	result = vec4( floor( h ), fract( h ), trees, 1.0 );
+}`;
 
-/** Flat-topped trapezoid — a butte's caprock, not a peak. */
-function plateau(u) {
-  const s = Math.abs(u);
-  if (s >= 1) return 0;
-  return s <= 0.7 ? 1 : (1 - s) / 0.3;
-}
+// Rock does not stand in needles: nothing rises above what is round it by more
+// than a wall would.
+const trimShader = /* glsl */`
+precision highp float; precision highp sampler2D;
+#define TAU 6.2831853
+uniform sampler2D tHigh; uniform vec2 uGrid, uRing;
+layout( location = 0 ) out vec4 result;
+void main() {
+	ivec2 at = ivec2( gl_FragCoord.xy ), n = ivec2( uGrid );
+	vec4 was = texelFetch( tHigh, at, 0 );
+	float r = mix( uRing.x, uRing.y, float( at.y ) / ( uGrid.y - 1.0 ) ), h = was.x + was.y;
+	vec2 step_ = vec2( TAU * r / uGrid.x, ( uRing.y - uRing.x ) / ( uGrid.y - 1.0 ) );
+	for ( int y = - 5; y <= 5; y ++ ) for ( int x = - 5; x <= 5; x ++ ) {
+		vec4 q = texelFetch( tHigh, ivec2( ( at.x + x + n.x ) % n.x, clamp( at.y + y, 0, n.y - 1 ) ), 0 );
+		h = min( h, q.x + q.y + 2.1 * length( vec2( x, y ) * step_ ) );
+	}
+	result = vec4( floor( h ), fract( h ), was.z, 1.0 );
+}`;
 
-function envelope(turn, table, rot, flat) {
-  let inv = 1;
-  for (let k = 0; k < table.length; k++) {
-    const e = table[k];
-    const u = turnDelta(turn, e[0] + rot) / e[1];
-    const f = flat ? e[2] * plateau(u) : e[2] * hump(u, e[3]);
-    if (f > 0) inv *= (1 - f);
-  }
-  return 1 - inv;
+const lieShader = /* glsl */`
+precision highp float; precision highp sampler2D;
+#define TAU 6.2831853
+uniform sampler2D tHigh; uniform vec2 uGrid, uRing; uniform vec3 uSun;
+layout( location = 0 ) out vec4 result;
+float high( vec2 p ) {
+	float r = length( p );
+	vec4 h = textureLod( tHigh, vec2( atan( p.x, p.y ) / TAU + 0.5 / uGrid.x, ( clamp( ( r - uRing.x ) / ( uRing.y - uRing.x ), 0.0, 1.0 ) * ( uGrid.y - 1.0 ) + 0.5 ) / uGrid.y ), 0.0 );
+	return h.x + h.y;
 }
-
-/** Wrapping 3-tap smooth. */
-function smoothRing(arr, passes) {
-  const n = arr.length;
-  const tmp = new Float32Array(n);
-  for (let p = 0; p < passes; p++) {
-    for (let i = 0; i < n; i++) {
-      tmp[i] = arr[(i - 1 + n) % n] * 0.25 + arr[i] * 0.5 + arr[(i + 1) % n] * 0.25;
-    }
-    arr.set(tmp);
-  }
-}
+void main() {
+	float a = ( gl_FragCoord.x - 0.5 ) / uGrid.x * TAU, r = mix( uRing.x, uRing.y, ( gl_FragCoord.y - 0.5 ) / ( uGrid.y - 1.0 ) );
+	vec2 dir = vec2( sin( a ), cos( a ) ), p = dir * r;
+	float h = high( p ), e = 5.0;
+	vec3 n = normalize( vec3( high( p - vec2( e, 0.0 ) ) - high( p + vec2( e, 0.0 ) ), 2.0 * e, high( p - vec2( 0.0, e ) ) - high( p + vec2( 0.0, e ) ) ) );
+	float open = 1.0, t = 9.0;
+	for ( int i = 0; i < 44; i ++ ) {
+		vec2 q = p + uSun.xz * t;
+		if ( dot( q, q ) < uRing.x * uRing.x ) break;
+		open = min( open, ( h + 1.5 + uSun.y * t - high( q ) ) / ( 2.0 + t * 0.022 ) );
+		if ( open < - 1.0 ) break;
+		t *= 1.115;
+	}
+	float sky = 0.0;
+	for ( int i = 0; i < 8; i ++ ) {
+		float b = ( float( i ) + 0.5 ) / 8.0 * TAU, up = 0.0; vec2 d = vec2( sin( b ), cos( b ) );
+		for ( float s = 14.0; s < 300.0; s *= 2.6 ) up = max( up, ( high( p + d * s ) - h ) / s );
+		sky += 1.0 - up / sqrt( 1.0 + up * up );
+	}
+	result = vec4( n.xz * 0.5 + 0.5, smoothstep( - 1.0, 1.0, open ), sky / 8.0 );
+}`;
 
 /**
- * @param {THREE.Object3D} scene   group to add the range to
- * @param {string} kind            'far' | 'near' | 'mesa' | 'hills'
- * @param {object|null} terrain    the makeTerrain() result, for seating
+ * A rock face, 0 to 1 across and up it: chimneys and ribs, beds, and planes it
+ * has broken along. Red and green hold which way the surface leans, blue how
+ * much sky reaches into it, alpha its stains.
  */
+const rockShader = /* glsl */`
+precision highp float; precision highp int;
+layout( location = 0 ) out vec4 result;
+${NOISE_GLSL}
+// Broken faces: each cell is a plane with a tilt of its own.
+float planes( vec2 p, ivec2 n ) {
+	vec2 i = floor( p ), f = p - i; float best = 9.0, h = 0.0;
+	for ( int y = - 1; y <= 1; y ++ ) for ( int x = - 1; x <= 1; x ++ ) {
+		ivec2 c = wrapped( ivec2( i ) + ivec2( x, y ), n );
+		vec2 to = f - vec2( x, y ) - vec2( chance( c ), chance( c + 57 ) ) * 0.95; float d = dot( to, to );
+		if ( d < best ) { best = d; h = chance( c + 23 ) * 0.7 + dot( to, spoke( c + 91 ) ) * 0.9; }
+	}
+	return h;
+}
+float rough( vec2 p, int n, int octaves ) { float s = 0.0, a = 0.5; for ( int i = 0; i < octaves; i ++ ) { s += a * waves( p * float( n ), n ).x; n *= 2; a *= 0.55; } return s; }
+float relief( vec2 p, out float open ) {
+	vec2 bent = p + vec2( 0.030 * waves( p * 4.0, 4 ).x + 0.012 * waves( p * 11.0, 11 ).x, 0.022 * waves( p.yx * 5.0, 5 ).x );
+	// Water runs down it: clefts, wide ones and narrow ones, none of them long.
+	float c1 = abs( waves( bent * vec2( 9.0, 2.0 ), ivec2( 9, 2 ) ).x ), c2 = abs( waves( bent * vec2( 21.0, 6.0 ), ivec2( 21, 6 ) ).x ), c3 = abs( waves( bent * vec2( 47.0, 17.0 ), ivec2( 47, 17 ) ).x );
+	float cleft = min( 1.0, c1 * 3.2 ), narrow = min( 1.0, c2 * 3.0 ), thin = min( 1.0, c3 * 2.8 );
+	float bed = bent.y * 9.0 + 0.7 * waves( vec2( p.x * 3.0, p.y * 2.0 ), ivec2( 3, 2 ) ).x, k = floor( bed ), ledge = smoothstep( 0.0, 0.25, fract( bed ) - 0.55 * chance( ivec2( int( mod( k, 9.0 ) ), 5 ) ) );
+	open = ( 0.45 + 0.55 * smoothstep( 0.0, 0.5, cleft ) ) * ( 0.68 + 0.32 * smoothstep( 0.0, 0.5, narrow ) ) * ( 0.82 + 0.18 * thin );
+	return sqrt( cleft ) * 0.75 + sqrt( narrow ) * 0.34 + thin * 0.12 + ledge * 0.20
+		+ planes( bent * vec2( 11.0, 8.0 ), ivec2( 11, 8 ) ) * 0.42 + planes( bent * vec2( 31.0, 24.0 ), ivec2( 31, 24 ) ) * 0.17 + rough( p, 9, 5 ) * 0.7;
+}
+void main() {
+	vec2 p = ( gl_FragCoord.xy ) / ${TILE.toFixed(1)}; float e = 1.0 / ${TILE.toFixed(1)}, open, _;
+	float h = relief( p, open ), hx = relief( p + vec2( e, 0.0 ), _ ), hy = relief( p + vec2( 0.0, e ), _ );
+	vec2 lean = clamp( vec2( h - hx, h - hy ) * 6.0, - 1.0, 1.0 );
+	float streaks = rough( vec2( p.x * 5.0, p.y + 0.03 * rough( p, 4, 2 ) ), 5, 4 ), blots = rough( p + 0.31, 3, 4 );
+	result = vec4( lean * 0.5 + 0.5, open * ( 0.9 + 0.4 * rough( p, 16, 3 ) ), 0.5 + 0.5 * streaks + 0.55 * blots );
+}`;
+
+/**
+ * Trees on a hillside as they show from below it: rows of crowns, the nearer
+ * in front of the farther. Red and green hold how a crown leans at that spot,
+ * blue a tone for each tree, alpha the light that reaches into it.
+ */
+const woodShader = /* glsl */`
+precision highp float; precision highp int;
+#define TAU 6.2831853
+uniform float uConifers;
+layout( location = 0 ) out vec4 result;
+${NOISE_GLSL}
+void main() {
+	const int ACROSS = 18, UP = 36;
+	const float WIDE = 128.0;
+	vec2 p = gl_FragCoord.xy / ${TILE.toFixed(1)} * WIDE;
+	float row = WIDE / float( UP ), col = WIDE / float( ACROSS );
+	result = vec4( 0.5, 0.5, 0.35, 0.12 );
+	int near = int( floor( ( p.y - 17.0 ) / row ) );
+	for ( int j = near; j <= near + 6; j ++ ) for ( int i = - 1; i <= 1; i ++ ) {
+		float shift = 0.5 * float( j & 1 );
+		ivec2 c = ivec2( int( floor( p.x / col - shift ) ) + i, j ), k = ivec2( ( c.x + ACROSS * 4 ) % ACROSS, ( c.y + UP * 4 ) % UP );
+		float r1 = chance( k ), r2 = chance( k + 31 ), r3 = chance( k + 77 ), r4 = chance( k + 119 );
+		bool fir = r4 < uConifers;
+		float tall = fir ? 11.0 + 5.5 * r3 : 8.5 + 4.0 * r3, half_ = fir ? 2.5 + 1.0 * r2 : 3.9 + 1.7 * r2;
+		vec2 foot = vec2( ( float( c.x ) + shift + 0.2 + 0.6 * r1 ) * col, ( float( j ) + 0.7 * r2 ) * row );
+		vec2 q = vec2( ( p.x - foot.x ) / half_, ( p.y - foot.y ) / tall );
+		if ( q.y < 0.0 || q.y > 1.0 ) continue;
+		vec3 fray = waves( p * 0.9 + 11.0 * float( k.x + 40 * k.y ), 0 );
+		if ( fir ) {
+			float tier = fract( q.y * 8.0 + r1 ), w = pow( 1.0 - q.y, 0.85 ) * ( 0.72 + 0.34 * ( 1.0 - tier ) ) + 0.16 * fray.x * ( 1.0 - q.y );
+			if ( abs( q.x ) > w ) continue;
+			float x = q.x / max( w, 0.05 );
+			result = vec4( x * 0.42 + 0.5, 0.5 + 0.30 * ( 0.4 - tier ), r3, ( 0.28 + 0.72 * smoothstep( 0.05, 0.75, q.y ) ) * ( 0.62 + 0.38 * ( 1.0 - tier ) ) );
+		} else {
+			q.y = q.y * 2.0 - 1.0; q += 0.22 * fray.yz * 0.35 + vec2( 0.0, 0.10 * fray.x );
+			float d = dot( q, q ) + 0.34 * fray.x;
+			if ( d > 1.0 ) continue;
+			vec3 lump = waves( p * 0.52 + 5.0 * float( k.x + 40 * k.y ), 0 );
+			vec2 lean = clamp( q * 0.8 - lump.yz * 0.32, - 1.0, 1.0 );
+			result = vec4( lean * 0.5 + 0.5, r3, ( 0.32 + 0.68 * smoothstep( - 0.9, 0.5, q.y ) ) * ( 0.8 + 0.5 * lump.x ) );
+		}
+		return;
+	}
+}`;
+
+// Shared by everything made of rock (mesas.js too), and kept between circuits.
+export const rockTile = { value: null };
+export function paintRock(renderer) {
+  if (rockTile.value) return;
+  const target = canvasFor(TILE, TILE, { minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 4 });
+  rockTile.value = paint(renderer, target, brush(rockShader, {}));
+}
+
+/** What lies on the ground, by kind. Each sets `ground`, `n` and `shut`. */
+const COVER = {
+  near: /* glsl */`
+	float scarp = ( coarse.a - 0.5 ) * 0.7 + ( fine.a - 0.5 ) * 0.4;
+	vec3 stone = mix( vec3( 0.235, 0.232, 0.232 ), vec3( 0.46, 0.442, 0.415 ), clamp( 0.5 + scarp * 1.3, 0.0, 1.0 ) );
+	stone = mix( stone, vec3( 0.40, 0.34, 0.27 ), 0.5 * smoothstep( 0.1, 0.5, scarp ) );
+	vec3 rubble = vec3( 0.36, 0.345, 0.32 ) * ( 0.75 + 0.5 * fine.a ), turf = mix( vec3( 0.085, 0.105, 0.035 ), vec3( 0.13, 0.125, 0.055 ), coarse.a );
+	float flat_ = n.y;
+	float bare = smoothstep( 0.79, 0.68, flat_ + scarp * 0.16 );
+	ground = mix( mix( turf, rubble, smoothstep( 215.0, 330.0, y + scarp * 150.0 + ( 0.85 - flat_ ) * 300.0 ) ), stone, bare );
+	n = normalize( n + ( side * lean.x + up * lean.y ) * mix( 0.25, 0.95, bare ) );
+	shut = mix( 1.0, mix( coarse.b, 1.0, 0.25 ) * mix( fine.b, 1.0, 0.45 ), bare );
+	float snow = smoothstep( - 0.02, 0.07, ( y - 355.0 ) / 520.0 + ( flat_ - 0.74 ) * 1.05 + ( 0.80 - sky ) * 0.75 + scarp * 0.34 + lean.y * 0.10 );
+	ground = mix( ground, vec3( 0.80, 0.83, 0.87 ), snow ); n = normalize( mix( n, lie, snow * 0.6 ) ); shut = mix( shut, 1.0, snow );
+	// Woods climb the ribs in fingers and leave the gullies, where snow slides,
+	// and the gentle shoulders, where cattle graze.
+	float glade = smoothstep( 0.03, 0.14, coarse.a - 0.5 + ( flat_ - 0.86 ) * 1.1 ) * smoothstep( 20.0, 70.0, y );
+	float trees = smoothstep( 0.0, 0.10, ( 215.0 - y ) / 170.0 + ( flat_ - 0.74 ) * 1.1 + ( sky - 0.80 ) * 1.5 + scarp * 0.8 - glade * 1.2 );
+	ground = mix( ground, vec3( 0.105, 0.145, 0.036 ) * ( 0.8 + 0.4 * fine.a ), glade * smoothstep( 260.0, 170.0, y ) );`,
+  far: /* glsl */`
+	float patchy = ( coarse.a - 0.5 );
+	vec3 meadow = mix( vec3( 0.075, 0.115, 0.028 ), vec3( 0.155, 0.150, 0.055 ), clamp( 0.5 + patchy * 2.2, 0.0, 1.0 ) );
+	ground = meadow * ( 0.85 + 0.3 * fine.a );
+	float trees = smoothstep( 1.0, 4.0, wood + patchy * 6.0 );`,
+  hills: /* glsl */`
+	// Fields: straight-edged, each its own crop, hedges between them.
+	vec2 lot = vec2( place.x * 7600.0 + place.z * 0.12, place.z + y * 1.5 ) / vec2( 210.0, 120.0 );
+	lot.x += 0.37 * floor( lot.y ) + 0.05 * lot.y; vec2 cell = floor( lot ), in_ = abs( fract( lot ) - 0.5 );
+	float crop = fract( sin( dot( cell, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+	vec3 field = crop < 0.34 ? vec3( 0.34, 0.25, 0.095 ) : crop < 0.62 ? vec3( 0.085, 0.120, 0.030 ) : crop < 0.8 ? vec3( 0.19, 0.185, 0.065 ) : crop < 0.9 ? vec3( 0.16, 0.115, 0.07 ) : vec3( 0.115, 0.14, 0.04 );
+	ground = field * ( 0.82 + 0.36 * fine.a );
+	float hedge = smoothstep( 0.472, 0.486, max( in_.x, in_.y ) ) * step( 0.3, fract( crop * 7.0 ) );
+	float trees = max( hedge * 0.85, smoothstep( 1.0, 4.0, wood ) );`,
+  mesa: /* glsl */`
+	float bare = smoothstep( 0.80, 0.66, n.y + ( coarse.a - 0.5 ) * 0.1 );
+	float bed = y / 7.5 + ( coarse.a - 0.5 ) * 0.5, beds = fract( sin( floor( bed ) * 91.7 ) * 437.5 ), next = fract( sin( floor( bed + 1.0 ) * 91.7 ) * 437.5 );
+	beds = mix( beds, next, smoothstep( 0.7, 1.0, fract( bed ) ) );
+	vec3 stone = mix( vec3( 0.27, 0.105, 0.058 ), vec3( 0.47, 0.245, 0.135 ), beds ) * ( 0.62 + 0.76 * coarse.a );
+	vec3 sand = mix( vec3( 0.35, 0.215, 0.115 ), vec3( 0.42, 0.30, 0.175 ), fine.a );
+	ground = mix( sand, stone, bare );
+	n = normalize( n + ( side * lean.x + up * lean.y ) * mix( 0.2, 1.0, bare ) );
+	shut = mix( 1.0, coarse.b * mix( fine.b, 1.0, 0.4 ), bare );
+	float trees = 0.0;`,
+};
+
+/** How far out this country takes over from the ground sheet. */
+export const countryStart = (kind) => (KINDS[kind] || KINDS.far).ring[0];
+
+/** @returns {{ show(renderer): void }} call it before the first view */
 export function addDistantMountains(scene, kind = 'far', terrain = null) {
-  const P = PRESETS[kind] || PRESETS.far;
-  const rows = PROFILES[P.profile];
-  const NR = rows.length + 1;              // + one skirt row below the toe
+  const K = KINDS[kind] || KINDS.far;
+  const ring = new THREE.Vector2(...K.ring), grid = new THREE.Vector2(ROUND, OUT), seed = new THREE.Vector2(rand() * 40, rand() * 40);
 
-  // Ring centre: the circuit centroid, not the world origin. Several layouts
-  // sit hundreds of metres off origin, and a range centred on (0,0) is
-  // noticeably closer on one side of the lap than the other.
-  const cx = terrain?.centre?.x ?? 0;
-  const cz = terrain?.centre?.z ?? 0;
-  const groundAt = terrain ? (x, z) => terrain.height(x, z) : () => 0;
-
-  const haze = new THREE.Color(P.haze);
-  const rockA = new THREE.Color(P.rock);
-  const rockB = new THREE.Color(P.rock2);
-  const forest = new THREE.Color(P.forest);
-  const snow = new THREE.Color(P.snow);
-  const scree = new THREE.Color(P.scree);
-  const caprock = P.caprock ? new THREE.Color(P.caprock) : null;
-  const strata = (P.strata || []).map((h) => new THREE.Color(h));
-  const col = new THREE.Color();
-  const mixC = new THREE.Color();
-
-  // Per-row fall-line steepness, used to keep trees off cliffs and to fan
-  // scree onto the aprons. Constant per row, which is all the accuracy a
-  // vertex-colour zone needs.
-  const rowSteep = new Float32Array(rows.length);
-  for (let j = 0; j < rows.length; j++) {
-    const a = rows[Math.max(0, j - 1)], b = rows[Math.min(rows.length - 1, j + 1)];
-    const dy = a[0] - b[0], dr = Math.max(1e-4, (b[1] - a[1]) * P.runK);
-    rowSteep[j] = Math.min(1, (dy / dr) / 1.6);
+  const one = new THREE.BufferGeometry(), positions = [], uvs = [], index = [];
+  for (let j = 0; j < ROWS; j++) for (let i = 0; i <= COLUMNS; i++) {
+    const t = i / COLUMNS / SECTORS, a = t * Math.PI * 2, r = K.ring[0] + (K.ring[1] - K.ring[0]) * j / (ROWS - 1);
+    positions.push(Math.sin(a) * r, 0, Math.cos(a) * r); uvs.push(t, j / (ROWS - 1));
+    if (j < ROWS - 1 && i < COLUMNS) { const o = j * (COLUMNS + 1) + i, p = o + COLUMNS + 1; index.push(o, p, o + 1, o + 1, p, p + 1); }
   }
+  one.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  one.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  one.setIndex(index);
+  const mid = Math.PI / SECTORS, middle = (K.ring[0] + K.ring[1]) / 2;
+  one.boundingSphere = new THREE.Sphere(new THREE.Vector3(Math.sin(mid) * middle, 250, Math.cos(mid) * middle), Math.hypot((K.ring[1] - K.ring[0]) / 2, K.ring[1] * mid, 500));
 
-  const positions = [];
-  const colors = [];
-  const indices = [];
+  const high = canvasFor(ROUND, OUT, { type: THREE.HalfFloatType, wrapS: THREE.RepeatWrapping });
+  const lie = canvasFor(ROUND, OUT, { wrapS: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 4 });
+  const wood = canvasFor(TILE, TILE, { minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 2 });
 
-  for (let b = 0; b < P.bands.length; b++) {
-    const B = P.bands[b];
-    const NA = B.na;
-    const base = positions.length / 3;
+  const material = new THREE.MeshLambertMaterial();
+  Object.assign(material, { highMap: high.texture, lieMap: lie.texture, woodMap: wood.texture });   // freed with it
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, {
+      tHigh: { value: high.texture }, tLie: { value: lie.texture }, tWood: { value: wood.texture }, tRock: rockTile, uRing: { value: ring },
+      uSunWorld: forest.uSunWorld, uSkyUp: forest.uSkyUp, uSkyDown: forest.uSkyDown, uWet: wet.uWet, ...storm,
+    });
+    const vary = 'varying vec3 vPlace;\nvarying vec4 vLie;\n';
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', /* glsl */`uniform sampler2D tHigh; uniform vec2 uRing;\n${vary}void main() {`)
+      .replace('#include <begin_vertex>', /* glsl */`
+	float turn = uv.x + atan( modelMatrix[ 2 ].x, modelMatrix[ 2 ].z ) * 0.15915494;
+	vec2 spot = vec2( turn + ${(0.5 / ROUND).toFixed(8)}, ( uv.y * ${(OUT - 1).toFixed(1)} + 0.5 ) / ${OUT.toFixed(1)} );
+	vec4 high = textureLod( tHigh, spot, 0.0 );
+	vec3 transformed = vec3( position.x, high.x + high.y + high.z, position.z );
+	vPlace = vec3( turn, transformed.y, mix( uRing.x, uRing.y, uv.y ) ); vLie = vec4( spot, high.z, 0.0 );`)
+      // Haze thins with height: a summit is clearer than its foot.
+      .replace('#include <fog_vertex>', '#include <fog_vertex>\n\tvFogDepth *= 1.0 - 0.2 * smoothstep( 60.0, 620.0, transformed.y );');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', /* glsl */`uniform sampler2D tLie, tRock, tWood; uniform vec3 uSunWorld, uSkyUp, uSkyDown; uniform float uWet;\n${vary}${STORM_SKY_GLSL}\nvoid main() {`)
+      // In the rain the tops are in the cloud, and what shows of the feet is
+      // seen through the same air as the sky behind them.
+      .replace('#include <fog_fragment>', /* glsl */`if ( uWet > 0.5 ) {
+		float far_ = length( vFogRay );
+		vec4 cloud = vec4( stormSky( vFogRay / far_, 1.0 ), 1.0 );
+		#ifdef TONE_MAPPING
+			cloud.rgb = toneMapping( cloud.rgb );
+		#endif
+		gl_FragColor.rgb = mix( gl_FragColor.rgb, linearToOutputTexel( cloud ).rgb, max( 1.0 - exp( far_ / fogNear ), smoothstep( 40.0, 190.0, vPlace.y ) ) );
+	} else {
+	#include <fog_fragment>
+	}`)
+      .replace('#include <map_fragment>', /* glsl */`
+	vec3 place = vPlace; float y = place.y, wood = vLie.z;
+	vec4 lay = texture2D( tLie, vLie.xy );
+	vec3 lie = vec3( lay.x * 2.0 - 1.0, 0.0, lay.y * 2.0 - 1.0 ); lie.y = sqrt( max( 0.01, 1.0 - dot( lie, lie ) ) );
+	vec3 n = lie; float sky = lay.a, shut = 1.0;
+	// Across the face and up it, as the road sees it.
+	vec3 out_ = vec3( sin( place.x * 6.2831853 ), 0.0, cos( place.x * 6.2831853 ) ), side = vec3( out_.z, 0.0, - out_.x ), up = normalize( vec3( 0.0, 1.0, 0.0 ) + out_ * 0.35 );
+	vec2 face = vec2( place.x * 10000.0, y + 0.35 * place.z );
+	vec4 coarse = texture2D( tRock, face / 400.0 ), fine = texture2D( tRock, face / 90.0 + 0.37 );
+	vec2 lean = ( coarse.rg - 0.5 ) * 1.5 + ( fine.rg - 0.5 );
+	vec3 ground;
+	${COVER[kind] || COVER.far}
+	vec4 crown = texture2D( tWood, face / 128.0 );
+	vec3 leaves = mix( vec3( 0.020, 0.034, 0.014 ), vec3( 0.052, 0.070, 0.022 ), crown.b ) * ( 0.75 + 0.5 * coarse.a );
+	vec3 bough = normalize( side * ( crown.r * 2.0 - 1.0 ) * 1.1 + vec3( 0.0, 0.42 + ( crown.g * 2.0 - 1.0 ), 0.0 ) - out_ * 0.75 + lie * 0.35 );
+	ground = mix( ground, leaves, trees ); n = normalize( mix( n, bough, trees ) ); shut = mix( shut, crown.a, trees );
+	diffuseColor.rgb = ground;`)
+      .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( ( viewMatrix * vec4( n, 0.0 ) ).xyz );')
+      .replace('#include <normal_fragment_maps>', '')
+      .replace('#include <lights_lambert_fragment>', '')
+      .replace('#include <lights_fragment_maps>', '')
+      .replace('#include <lights_fragment_end>', '')
+      .replace('#include <lights_fragment_begin>', /* glsl */`
+	#if NUM_DIR_LIGHTS > 0
+	{
+		// The shade was cast by the dry sun; rain has none.
+		float reach = mix( lay.b, 1.0, uWet ), day = saturate( dot( n, uSunWorld ) );
+		day = mix( day, saturate( dot( n, uSunWorld ) * 0.7 + 0.3 ) * ( 0.35 + 0.9 * saturate( dot( lie, uSunWorld ) ) ), trees );
+		reflectedLight.directDiffuse = directionalLights[ 0 ].color * day * reach * mix( 1.0, shut, 0.6 ) * RECIPROCAL_PI * diffuseColor.rgb;
+	}
+	#endif
+	vec3 around = PI * 0.38 * mix( uSkyDown, uSkyUp, 0.5 + 0.5 * n.y );
+	#if NUM_HEMI_LIGHTS > 0
+		around += mix( hemisphereLights[ 0 ].groundColor, hemisphereLights[ 0 ].skyColor, 0.5 + 0.5 * n.y );
+	#endif
+	reflectedLight.indirectDiffuse = around * sky * shut * RECIPROCAL_PI * diffuseColor.rgb;`);
+  };
+  material.customProgramCacheKey = () => `mountains-${kind}`;
 
-    // Decorrelate every band's noise fields AND rotate its authored structure,
-    // so the three ranges never stack their summits at the same azimuth.
-    const rot = rand();
-    const ox = rand() * 320 - 160, oz = rand() * 320 - 160;
-    const sox = rand() * 320 - 160, soz = rand() * 320 - 160;
-    const table = P.mesaFlag ? BUTTES[b] : MASSIFS[b];
-    const cols = COLS[b];
-
-    // ---- Crest line: the silhouette, which is what the eye actually judges ----
-    const hC = new Float32Array(NA);
-    const rC = new Float32Array(NA);
-    for (let i = 0; i < NA; i++) {
-      const turn = i / NA;
-      const a = turn * TAU;
-      const env = envelope(turn, table, rot, P.mesaFlag);
-      // Ridged noise gives sharp crests and smooth saddles; on the mesas it is
-      // held back hard so the caprock stays flat.
-      const crest = ringR(a, B.crestK, ox, oz, 4);
-      const fine = ringF(a, B.crestK * 2.7, ox + 11.3, oz - 7.9, 3);
-      let h = P.mesaFlag
-        ? (0.86 + 0.14 * crest)
-        : (0.34 + 0.66 * crest) + (fine - 0.5) * 0.10;
-      h *= B.floor + (1 - B.floor) * env;
-      // Cut the authored passes.
-      for (let k = 0; k < cols.length; k++) {
-        const c = cols[k];
-        const d = turnDelta(turn, c[0] + rot) / c[1];
-        if (d > -3 && d < 3) h *= 1 - c[2] * Math.exp(-d * d);
-      }
-      hC[i] = Math.max(0.015, h);
-      // The crest radius meanders so spurs advance and retreat: that is what
-      // makes one shoulder of the band occlude another instead of the whole
-      // range sitting on one clean circle.
-      rC[i] = B.r + (ringF(a, 1.7, ox - 22.7, oz + 15.1, 3) - 0.5) * B.rVar;
-    }
-    // The angular sampling is ~20-30 m at these radii, so the top noise octave
-    // is only a few samples wide; without this a lone high sample becomes a
-    // 1-px needle spike on the skyline (a standing Backlog item on the old
-    // cones). One wrapping smoothing pass kills the needles and leaves the
-    // authored shape untouched.
-    smoothRing(hC, P.mesaFlag ? 1 : 2);
-    smoothRing(rC, 1);
-
-    // Normalise so the tallest summit lands exactly on this band's H, then
-    // seat the toes and re-scale if the terrain under them pushed the range
-    // toward the cloud deck.
-    let hMax = 0;
-    for (let i = 0; i < NA; i++) if (hC[i] > hMax) hMax = hC[i];
-    const norm = B.H / Math.max(1e-4, hMax);
-    for (let i = 0; i < NA; i++) hC[i] *= norm;
-
-    // Toe seating. The run scales with the LOCAL crest height (a low saddle
-    // must not sit on a 500 m apron), so the toe line meanders in and out with
-    // the massifs above it.
-    const run = new Float32Array(NA);
-    const toeY = new Float32Array(NA);
-    let topY = -1e9;
-    for (let i = 0; i < NA; i++) {
-      const a = (i / NA) * TAU;
-      run[i] = P.runK * hC[i] + P.runMin;
-      const tr = Math.max(60, rC[i] - run[i]);
-      // Sink the toe 25 m under the ground: seated flush it would z-fight
-      // along the whole contact line, and the rolling terrain in front of it
-      // then reads as foothills standing against the range.
-      toeY[i] = groundAt(cx + Math.cos(a) * tr, cz + Math.sin(a) * tr) - 25;
-      if (toeY[i] + hC[i] > topY) topY = toeY[i] + hC[i];
-    }
-    if (topY > P.maxY) {
-      const s = P.maxY / topY;
-      for (let i = 0; i < NA; i++) hC[i] *= s;
-    }
-
-    // ---- Sweep the profile ----
-    for (let j = 0; j < NR; j++) {
-      const skirt = j === rows.length;
-      const row = rows[Math.min(j, rows.length - 1)];
-      const yF = row[0], rF = row[1];
-      const steep = rowSteep[Math.min(j, rows.length - 1)];
-      // Fade the relief out at the toe so the seating stays exact, and at the
-      // very summit so the displacement cannot grow needles off the skyline.
-      const fadeToe = 1 - smoothstep(0.72, 1.0, rF);
-      const fadeTip = smoothstep(0.0, 0.10, rF);
-
-      for (let i = 0; i < NA; i++) {
-        const a = (i / NA) * TAU;
-        const h = hC[i];
-
-        // Fall-line fields: periodic in the ring angle, drifting with depth
-        // down the slope so spurs meander instead of running as straight
-        // radial fins. `g` is the spur/gully ridge, `d2` the surface break-up.
-        const g = ringR(a, B.spurK, sox + rF * 1.9, soz + rF * 1.9, 3);
-        const d2 = ringF(a, B.spurK * 2.4, sox + 40.7 + rF * 3.4, soz - 31.3 + rF * 3.4, 3);
-
-        // Spurs push toward the viewer (smaller radius), gullies cut back in.
-        const dr = (g - 0.40) * B.spur * h * fadeToe;
-        const dy = ((g - 0.40) * B.gully + (d2 - 0.5) * B.rough) *
-                   h * fadeToe * fadeTip * (0.25 + 0.75 * yF);
-
-        const r = Math.max(40, rC[i] - run[i] * rF - dr);
-        const y = skirt ? toeY[i] - 260 : toeY[i] + h * yF + dy;
-        positions.push(cx + Math.cos(a) * r, y, cz + Math.sin(a) * r);
-
-        // ---- Vertex colour: zones by ABSOLUTE elevation, relief shading, haze ----
-        if (P.mesaFlag) {
-          // Strata are horizontal beds laid down before the mesas were carved
-          // out of them, so the banding must key off world y, not off the
-          // butte's own height — that is what makes separate buttes read as
-          // remnants of ONE plateau.
-          const sIdx = (y + (d2 - 0.5) * 13) / P.strataH;
-          const k0 = Math.floor(sIdx);
-          const frac = sIdx - k0;
-          const n = strata.length;
-          col.copy(strata[((k0 % n) + n) % n]);
-          // Soften only the top sliver of each bed: hard edges everywhere read
-          // as stripes on a beach ball, hard edges with soft tops read as rock.
-          if (frac > 0.82) {
-            mixC.copy(strata[(((k0 + 1) % n) + n) % n]);
-            col.lerp(mixC, (frac - 0.82) / 0.18 * 0.8);
-          }
-          if (caprock && yF > 0.93) col.lerp(caprock, smoothstep(0.93, 0.995, yF) * 0.75);
-          // Talus fan of shed debris at the cliff foot, lobed so it is a fan
-          // and not a collar.
-          const fan = smoothstep(0.45, 0.95, rF) *
-                      smoothstep(0.30, 0.62, ringF(a, B.spurK * 0.6, sox + 5, soz - 9, 2));
-          col.lerp(scree, fan * 0.72);
-        } else {
-          col.copy(rockA).lerp(rockB, d2 * 0.85);
-          // Treeline: an absolute elevation, dithered by the surface noise so
-          // it is a ragged edge of stragglers, and thinned off steep faces
-          // where nothing can root.
-          const tl = 1 - smoothstep(P.treeY - P.treeBand,
-                                    P.treeY + P.treeBand * 0.6,
-                                    y + (d2 - 0.5) * 55);
-          col.lerp(forest, tl * (1 - steep * 0.72) * 0.88);
-          if (P.fields) {
-            // Farmland: broad crop/pasture patches instead of rock and forest.
-            const patch = ringF(a, B.spurK * 1.4, sox - 60, soz + 44, 3);
-            col.lerp(rockB, smoothstep(0.44, 0.72, patch + (yF - 0.5) * 0.2) * 0.55);
-          }
-          if (P.snowy) {
-            // Snow follows the crests (a spur ridge holds it lower than the
-            // gully beside it), the line itself is dithered by patchy melt,
-            // and steep gully walls avalanche theirs off to bare rock.
-            const line = P.snowY - g * 78 + (d2 - 0.5) * 95;
-            let sf = smoothstep(line, line + 42, y);
-            sf *= 1 - Math.min(0.85, Math.max(0, 0.40 - g) * 2.0 * steep);
-            col.lerp(snow, sf);
-          }
-          // Scree fans spilling off the lower faces onto the apron.
-          const fan = smoothstep(0.52, 0.92, rF) *
-                      smoothstep(0.34, 0.66, ringF(a, B.spurK * 0.7, sox + 13, soz - 21, 2));
-          col.lerp(scree, fan * 0.42 * (1 - steep * 0.4));
-        }
-
-        // Fake self-shadowing: crests catch the low sun, gullies sit in shade.
-        col.multiplyScalar(0.66 + g * 0.52 + (d2 - 0.5) * 0.16);
-
-        // Aerial perspective. Two terms: distance from the circuit (which is
-        // just the ring radius) and altitude above the valley floor — haze
-        // pools low, and washing out the foot is also what dissolves the join
-        // with the terrain.
-        // NOTE these stack on top of scene.fog, which already washes 18-45%
-        // at these radii — the two together flattened the whole horizon to one
-        // grey lump, so both terms are deliberately gentle.
-        const dh = smoothstep(500, 2900, r) * 0.13;
-        const vh = (1 - smoothstep(-30, 240, y)) * 0.24;
-        col.lerp(haze, Math.min(0.94, B.haze + dh + vh));
-
-        colors.push(col.r, col.g, col.b);
-      }
-    }
-
-    // ---- Indices ----
-    // Winding: the visible face points INWARD, toward the circuit. Walking
-    // (i -> i+1) is counter-clockwise in xz and (j -> j+1) descends while the
-    // radius shrinks, so the quad must be emitted (a, c, b) / (b, c, d) — the
-    // other order faces the empty outside of the ring and the whole horizon
-    // vanishes to backface culling.
-    for (let j = 0; j < NR - 1; j++) {
-      for (let i = 0; i < NA; i++) {
-        const i2 = (i + 1) % NA;
-        const p = base + j * NA;
-        const a0 = p + i, b0 = p + i2, c0 = p + NA + i, d0 = p + NA + i2;
-        indices.push(a0, c0, b0, b0, c0, d0);
-      }
-    }
+  const group = new THREE.Group();
+  group.name = 'mountains';
+  group.position.set(terrain?.centre?.x ?? 0, 0, terrain?.centre?.z ?? 0);
+  for (let k = 0; k < SECTORS; k++) {
+    const mesh = new THREE.Mesh(one, material);
+    mesh.name = 'mountains';
+    mesh.rotation.y = k / SECTORS * Math.PI * 2;
+    group.add(mesh);
   }
+  scene.add(group);
 
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geo.setIndex(new THREE.Uint32BufferAttribute(indices, 1));
-  geo.computeVertexNormals();
-  geo.computeBoundingSphere();
-
-  const mat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 1.0,
-    metalness: 0,
-    // Enough sky fill that the half of the ring facing away from the 11 deg
-    // sun reads as hazy rock rather than a charcoal cut-out.
-    envMapIntensity: 0.55,
-    fog: true,
-  });
-
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.name = 'mountains';
-  // Never a shadow caster or receiver: the shadow camera does not reach these
-  // radii, and asking for it only costs a second pass over 30 k triangles.
-  mesh.castShadow = false;
-  mesh.receiveShadow = false;
-  scene.add(mesh);
-  return mesh;
+  let shown = false;
+  return {
+    show(renderer) {
+      if (shown) return;
+      shown = true;
+      paintRock(renderer);
+      const about = { uGrid: { value: grid }, uRing: { value: ring } };
+      const first = canvasFor(ROUND, OUT, { type: THREE.HalfFloatType, wrapS: THREE.RepeatWrapping });
+      paint(renderer, first, brush(heightShader(K), { ...about, uSeed: { value: seed } }), 4);
+      paint(renderer, high, brush(trimShader, { ...about, tHigh: { value: first.texture } }), 4);
+      first.dispose();
+      paint(renderer, lie, brush(lieShader, { ...about, tHigh: { value: high.texture }, uSun: { value: SUN_DIR } }), 4);
+      paint(renderer, wood, brush(woodShader, { uConifers: { value: K.conifers } }));
+    },
+  };
 }

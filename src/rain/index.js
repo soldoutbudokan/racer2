@@ -7,6 +7,8 @@ import { createLamps } from './lamps.js';
 import { createRainfall } from './rainfall.js';
 import { makeHeadlight } from '../carModels/carMaterials.js';
 import { forest, lightForest } from '../scenery/forest/crownLight.js';
+import { paintClouds } from '../scenery/clouds.js';
+import { SKY_BEFORE_ROAD, SKY_LAST } from '../sky.js';
 
 /**
  * The weather switch, and the order of a rainy frame.
@@ -37,7 +39,7 @@ const RAIN = {
   visibility: 430,
 };
 
-export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, aimSun, dryEnv, captureEnv, sceneTarget, finish, onChange }) {
+export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, aimSun, dryEnv, captureEnv, sceneTarget, finish, cloudWidth, onChange }) {
   const dry = {
     sunDir: aimSun().clone(), sun: sun.color.clone(), sunIntensity: sun.intensity,
     hemiSky: hemi.color.clone(), hemiGround: hemi.groundColor.clone(), hemi: hemi.intensity,
@@ -47,7 +49,8 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
   const soft = { tDepth: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) }, uNearFar: { value: new THREE.Vector2(1, 2) } };
   const over = { tDepth: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) }, uNearFar: { value: new THREE.Vector2(1, 2) } };
   const size = { w: 1, h: 1 };
-  let kind = 'dry', track = null, clouds = [], field = [], wetEnv = null, fx = null, now = 0;
+  let kind = 'dry', track = null, field = [], wetEnv = null, fx = null, now = 0;
+  let painted = null;            // the circuit whose clouds are in the sky
 
   // An empty draw that sorts between the scenery and the ground: by the time
   // it comes up the frame holds all there is to reflect.
@@ -102,9 +105,23 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     u.uThickSize.value.set(fx.spray.target.width, fx.spray.target.height);
   }
 
+  // A clear day's clouds are painted for each circuit as it is first seen dry,
+  // and the reflections taken again with them in.
+  function dressSky() {
+    if (!track || painted === track.clouds) return;
+    painted = track.clouds;
+    sky.uniforms.tClouds.value?.dispose();
+    sky.uniforms.tClouds.value = painted ? paintClouds(renderer, painted, cloudWidth()) : null;
+    sky.uniforms.uClouds.value = painted ? 1 : 0;
+    dryEnv.dispose();
+    dryEnv = captureEnv();
+  }
+
   function apply() {
     const rain = kind === 'rain', look = rain ? RAIN : dry;
+    if (!rain) dressSky();
     sky.uniforms.uStorm.value = rain ? 1 : 0;
+    sky.mesh.renderOrder = rain ? SKY_BEFORE_ROAD : SKY_LAST;
     wet.uWet.value = rain ? 1 : 0;
     if (rain && !fx) start();
     if (!rain && fx) stop();
@@ -115,12 +132,11 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     fill.intensity = rain ? 0 : dry.fill;
     lightForest(look.sunDir, kind);
     makeHeadlight().emissiveIntensity = rain ? 7 : dry.headlight;
-    scene.environment = rain ? wetEnv : dryEnv;
+    scene.environment = (rain ? wetEnv : dryEnv).texture;
     rainFog.color.copy(storm.uStormLow.value);
     rainFog.far = storm.uStormHigh.value.g / storm.uStormLow.value.g;
     if (rain) scene.fog = rainFog;
     else if (track?.fog) scene.fog = track.fog;
-    for (const cloud of clouds) cloud.visible = !rain;
     barrier.visible = rain;
   }
 
@@ -141,8 +157,6 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     /** Take over a newly built circuit's sky and fog. */
     fitTrack(next) {
       track = next;
-      clouds = [];
-      track.group.traverse((o) => { if (o.name === 'cloudscape') clouds.push(o); });
       apply();
       this.clear();
     },

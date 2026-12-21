@@ -130,13 +130,15 @@ function axisCoords(lo, hi, fine, growth, limit) {
  *   armco    - barrier offset from the centreline (m)
  *   seed     - decorrelates one circuit's hills from another's
  *   extent   - half-size of the terrain sheet (m)
+ *   under    - distance from the middle at which it dips under the country
+ *              round it (mountains.js), if there is any
  * @returns {{ height(x,z):number, slope(x,z):number, mesh:THREE.Mesh,
  *             flatR:number, rampR:number }}
  */
 export function makeTerrain(frames, opts = {}) {
   const P = PRESETS[opts.ground] || PRESETS.grass;
   const seed = opts.seed ?? 0;
-  const EXT = opts.extent ?? 2400;
+  const EXT = opts.extent ?? (opts.under ? opts.under + 500 : 2400);
 
   // Flat contract: everything the circuit builds — barrier, run-off, gravel,
   // grandstands, pit lane, marker boards — lives inside `flatR`. Relief
@@ -165,7 +167,7 @@ export function makeTerrain(frames, opts = {}) {
     // Amplitude grows from mid-field swells to far-field hills.
     const rc = Math.hypot(x - cx, z - cz);
     const amp = P.ampMid + (P.ampFar - P.ampMid) * smoothstep(260, 1500, rc);
-    return (base + det) * amp;
+    return (base + det) * amp - (opts.under ? smoothstep(opts.under - 60, opts.under + 480, rc) * 120 : 0);
   }
 
   function height(x, z) {
