@@ -131,17 +131,38 @@ export function createScene(canvas) {
 
   const sunDir = sunPos.clone().normalize();
   let shadowTexel = (2 * s) / 1024;
-  function updateShadowTarget(focus) {
-    // Quantise the target to shadow-texel-sized steps so the shadow edges
-    // don't shimmer as the camera glides.
-    const tx = Math.round(focus.x / shadowTexel) * shadowTexel;
-    const tz = Math.round(focus.z / shadowTexel) * shadowTexel;
-    sun.target.position.set(tx, 0, tz);
-    sun.position.set(
-      tx + sunDir.x * 800,
-      sunDir.y * 800,
-      tz + sunDir.z * 800,
-    );
+  // The shadow camera looks down -sunDir with world up as its up vector, so
+  // the axes of the shadow map's image are fixed for the whole race (three's
+  // lookAt: right = up x z, up' = z x right).
+  const shadowRight = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), sunDir).normalize();
+  const shadowUp = new THREE.Vector3().crossVectors(sunDir, shadowRight).normalize();
+  // How far ahead of the car, along the camera's view over the ground, the
+  // shadowed square is centred. Centred on the car, half the map was spent
+  // on road the chase camera has already passed; led by 40 m, shadows reach
+  // 130 m up the road instead of 90 m, with nothing lost under the car (the
+  // camera never sits more than about 10 m behind it).
+  const SHADOW_LEAD_M = 40;
+  const shadowFocus = new THREE.Vector3();
+  const shadowLead = new THREE.Vector3();
+  function updateShadowTarget(focus, view) {
+    shadowFocus.set(focus.x, 0, focus.z);
+    if (view) {
+      view.getWorldDirection(shadowLead);
+      shadowLead.y = 0;
+      const len = shadowLead.length();
+      if (len > 1e-3) shadowFocus.addScaledVector(shadowLead, SHADOW_LEAD_M / len);
+    }
+    // Quantise the target to whole shadow texels so the shadow edges don't
+    // shimmer as the car moves. The steps have to be taken along the shadow
+    // map's own axes: snapping world x and z (as this used to) moves the map
+    // by fractions of a texel whenever the sun is not on a world axis, which
+    // it never is, so every edge crawled as the car drove.
+    const u = Math.round(shadowFocus.dot(shadowRight) / shadowTexel) * shadowTexel;
+    const v = Math.round(shadowFocus.dot(shadowUp) / shadowTexel) * shadowTexel;
+    sun.target.position.copy(shadowRight).multiplyScalar(u)
+      .addScaledVector(shadowUp, v)
+      .addScaledVector(sunDir, shadowFocus.dot(sunDir));
+    sun.position.copy(sun.target.position).addScaledVector(sunDir, 800);
   }
 
   // Sky-tinted hemisphere fill — keeps shadows from being pure black
