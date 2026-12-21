@@ -8,6 +8,7 @@ import { addLivery } from './livery.js';
 import { HUB_LOCAL_Y, stanceFor } from '../stance.js';
 import { getCarSpec } from '../carSpecs.js';
 import { cutWheelWells } from './wheelWells.js';
+import { appendShadowCaster, castAsWhole } from './shadowCaster.js';
 
 import * as gtCoupe from './gtCoupe.js';
 import * as muscle from './muscle.js';
@@ -92,9 +93,9 @@ export function buildVisualCar(archetypeKey = 'gt', bodyColor = 0xc8161d, { hubL
 
   const paint = makePaint(bodyColor);
   const hullGeo = getHull(key, def);
+  let hull = null;
   if (hullGeo) {
-    const hull = new THREE.Mesh(hullGeo, paint);
-    hull.castShadow = true;
+    hull = new THREE.Mesh(hullGeo, paint);
     hull.receiveShadow = true;
     hull.userData.noMerge = true;   // keep the shared hull geometry un-baked
     body.add(hull);
@@ -102,6 +103,26 @@ export function buildVisualCar(archetypeKey = 'gt', bodyColor = 0xc8161d, { hubL
 
   const deco = def.decorate(body, { color: bodyColor, arches });
   addLivery(body, def.keys, key, def.PANES);
+
+  // The hull casts for the whole car, so nothing else may. The parts flagged
+  // `castShadow` are the ones that change the outline: wings, splitter,
+  // mirrors, helmet. The first car of an archetype welds them into its caster.
+  if (hull) {
+    body.updateMatrixWorld(true);
+    const toBody = new THREE.Matrix4().copy(body.matrixWorld).invert();
+    const parts = [];
+    body.traverse((o) => {
+      if (!o.castShadow) return;
+      parts.push({ geometry: o.geometry, matrix: new THREE.Matrix4().multiplyMatrices(toBody, o.matrixWorld) });
+      o.castShadow = false;
+    });
+    if (hullGeo.drawRange.count === Infinity) {
+      const halfTrack = (getCarSpec(key).trackWidth ?? 1.72) / 2, y = hubLocalY - body.position.y;
+      const wheels = [arches.zF, arches.zR].flatMap((z) => [{ x: halfTrack, y, z }, { x: -halfTrack, y, z }]);
+      appendShadowCaster(hullGeo, { keys: def.keys, capRoll: def.CAP_ROLL, parts, wheels });
+    }
+    castAsWhole(hull);
+  }
 
   // Collapse the many small decoration meshes into one mesh per material.
   // Hull (shared geo), glass/lenses (transparent) and the brake light are

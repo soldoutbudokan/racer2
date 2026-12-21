@@ -214,14 +214,12 @@ function buildTemplateRaw(styleKey, style) {
 
   // Tyre: lathed profile — crowned tread band + two bulged sidewalls.
   const tread = new THREE.Mesh(latheX(TREAD_PROFILE, TYRE_SEG), style.slick ? makeSlickTire() : makeTire());
-  tread.castShadow = true;
   group.add(tread);
   for (const dir of [1, -1]) {
     const pts = dir > 0
       ? SIDEWALL_PROFILE
       : [...SIDEWALL_PROFILE].reverse().map((p) => [p[0], -p[1]]);
     const sw = new THREE.Mesh(latheX(pts, TYRE_SEG), makeSidewall());
-    sw.castShadow = true;
     group.add(sw);
   }
 
