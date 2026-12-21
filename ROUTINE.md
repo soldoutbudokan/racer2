@@ -463,6 +463,65 @@ typeface on."
 
 ## Changelog (accepted to `main`)
 
+- **2026-12-21** (preview, pending review; branch `claude/funny-clarke-8ji4yy`;
+  owner-directed: "improve graphics while maintaining the efficiency of the
+  game", not a routine run) — **Lighting and ground detail without extra
+  draws.** Every change is shader or texture work; no pass, mesh or draw call
+  was added.
+  - **Shadows** (`scene.js`, `main.js`): `updateShadowTarget` snaps the
+    frustum in the shadow camera's own right/up axes. Snapping world x and z,
+    as before, moved the map by fractions of a texel because the sun is never
+    on a world axis, so every shadow edge crawled as the car drove. In solo
+    modes the box is also centred 40 m ahead of the car along the camera's
+    flat view direction (split-screen stays on player one), so shadows reach
+    about 130 m up the road instead of 90 m. Averaged over 12 points a lap on
+    GP, Downtown and Parco, shadow-pass calls are within ±4 and triangles
+    within 2 % of the centred box. Scripts that pass only a position get the
+    old centred box.
+  - **Aerial perspective** (`scene.js`): three's fog chunks are replaced once.
+    Circuit fog (far ≥ 1000 m) gains exponential haze scaled to the fog's far
+    distance (about 7 % at 300 m and 20 % at 900 m on the GP), `max()`ed with
+    the linear fog so the far ranges keep their tuning, and thinned with
+    height (90 m scale height) so mountain crests keep their contrast; a first
+    version without the height term erased the distant ranges. Its colour is
+    the sky dome's horizon term for that direction, warmer toward the sun.
+    The garage's paper fog is untouched. In Performance and split-screen the
+    fog colour is now tone-mapped and sRGB-encoded before the mix, as
+    Balanced and High effectively had through OutputPass.
+  - **Foliage** (`scenery/foliage.js`): leaf cards, near trees and tufts get
+    wrapped diffuse and light through the leaves, strongest at back-lit rims,
+    so a canopy's shade side is green instead of near-black. Near trees are
+    bark and leaves in one mesh, so they read a per-vertex `foliage` weight
+    (0 bark, 1 leaves); mid-tier trunks keep the plain bark material.
+  - **Tufts** (`groundcover.js`): `setHSL` works in the linear working space,
+    so the palette's 0.19–0.34 lightness made instance colours that multiplied
+    the painted blades about eight times darker than the grass: the rough
+    drew as black spikes. Colours are now normalised to unit luminance with
+    the palette's relative lightness kept (0.72–1.27).
+  - **Verge** (`roadwork.js`, `noise.js`): the 512² tile spent 3 mm a texel
+    across the 1.6 m strip and 88 mm along it. `makeNoiseTexture` now takes
+    `[width, height]`, and the verge paints 128 × 2048 (12 × 22 mm) with its
+    grit and clods round in world space instead of 7:1 streaks.
+  - **Ground grain** (`scenery/groundDetail.js`, `track.js`): the terrain's
+    1024² tiles are 3–4 cm a texel, magnified beside the road. A 1.2 m
+    periodic grain tile (256², mean 1) multiplies the albedo, fading out from
+    8 to 40 m: grass 0.8, sand 0.5, city 0.4. One extra texture fetch on
+    terrain fragments.
+  - **Cost**: Balanced start-line camera 330 calls / 1.12 M triangles against
+    331 / 1.10 M on the base revision; one more texture per circuit; 2–4 more
+    shader programs (the foliage variants and the ground grain). High and
+    Performance chase views are unchanged in calls and triangles.
+  - **Checks** (local): build, `graphics-test`, `smoke-car`, `grid-test`,
+    `race-roster-test`, `world-audit`, `track-geometry`, `line-test`,
+    `ai-test`, `car-balance-test`, `car-selection-test`, `browser-check`
+    against the base revision, `car-shapes` before/after (pixel-identical)
+    and `audit-shots` before/after on all six circuits, all passing.
+    `physics-test` passed 53 of 55: the two barrier-recovery checks failed
+    because the roster put the V8 first among the rivals, the known failure
+    in the 2026-10-27 entry. Run for each rival car on the base revision and
+    on this branch, that scenario gives identical numbers for all five,
+    failing for the V8 and the formula car on both.
+
 - **2026-12-19** (preview, pending review; branch `claude/ghost-car`, draft
   PR; owner-directed tracker item "Ghost car in time trial", not a routine
   run) — **Time-trial ghost and splits.** The best time-trial lap for each
@@ -2495,3 +2554,15 @@ New findings from the 2026-08-29 sound run (not acted on — one change per run)
   the lap timing already counts it; nothing clears a stored ghost but the
   browser's own site-data reset. The ghost adds one depth and one colour
   draw per car mesh (60-92 draws) while it is on screen.
+- **Mid-tier card trees fray at the edges** (env, medium — new 2026-12-21):
+  from low side cameras (`viewshot` side, 0.9 m up) the card canopies show
+  ragged alpha outlines and the odd leaf clump floating clear of its crown.
+  Alpha-to-coverage would need MSAA in the composer's target, which Balanced
+  does not have; a softer alpha ramp in the card texture, or cards that
+  overlap their crown, is the cheaper fix.
+- **Aerial haze greys the overhead shots a little** (env, low — new
+  2026-12-21): `audit-shots`' overview and oblique cameras sit hundreds of
+  metres up, where the height-thinned haze still crosses a long slant path,
+  so forest clumps lose some contrast from above. Physically right and never
+  seen in play; fade `airHaze` out above about 150 m of camera height if the
+  owner wants crisper aerial shots.

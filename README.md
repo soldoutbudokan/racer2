@@ -36,6 +36,16 @@ occlusion and subtle bloom, with a 2.07 million pixel budget. Shadow maps are
 1024 pixels (Performance/Balanced) or 2048 (High). These are physical-pixel
 budgets, including on Retina and 4K displays.
 
+The lighting detail is shader work, so every preset gets it without an extra
+pass, draw call or mesh. Distant scenery sinks into a haze that thins with
+height and warms toward the sun. Leaves let light through and wrap it round
+their edges, so a canopy's shaded side is green rather than black. The shadow
+box is centred 40 m ahead of the car in the direction the camera looks (on
+the car in split-screen), so shadows reach further up the road, and is
+snapped to whole texels along the light's own axes, so their edges hold
+still as the car moves. Ground within 40 m of the camera picks up a fine
+grain tile (one 256² texture), so the grass beside the road reads as turf.
+
 Forests are split into spatial batches with distance-based detail, reflective
 car glass avoids the extra full-scene refraction render, and static menu
 previews render only when needed. Race restarts release their geometry and
@@ -239,10 +249,13 @@ pass. `M` mutes; the choice is remembered.
 
 - **Renderer**: adaptive resolution, ACES tone mapping with a light colour
   grade folded into it (so every quality preset gets it for free), sRGB
-  output and texel-snapped 1024/2048 shadow maps following the player.
+  output and 1024/2048 shadow maps that follow the player, led 40 m along
+  the view and snapped to whole texels in the light's axes.
 - **Lighting**: a clear afternoon sky dome whose horizon is each circuit's
   haze colour, PMREM environment reflections with a ground horizon for the
-  car paint to pick up, cool fill light and per-circuit atmospheric fog.
+  car paint to pick up, cool fill light, per-circuit fog with aerial
+  perspective that thins with height and warms toward the sun, and foliage
+  shading with wrapped light and light through the leaves.
 - **Post-processing**: none in Performance; FXAA and output conversion in
   Balanced; optional half-resolution GTAO and restrained bloom in High.
 - **Menu**: set like a printed race programme: newsprint, black ink and one
