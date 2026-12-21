@@ -1240,9 +1240,12 @@ export function makeVergeMaterial(ground = 'grass') {
   // Only v tiles (the strip repeats down the lap); u is the cross-section and
   // must not be folded, so this does the seam fix by hand instead of using
   // makeTileable.
+  // A tile is 1.6 m across and about 45 m long on the GP, so y frequencies
+  // are 28x the x ones for grit and clods to come out round rather than
+  // drawn out into streaks down the lap.
   const raw = (x, y) => {
-    const grit = fractalNoise(x * 18, y * 70, 4);
-    const clods = fractalNoise(x * 5 + 4, y * 26 + 8, 3);
+    const grit = fractalNoise(x * 18, y * 480, 4);
+    const clods = fractalNoise(x * 5 + 4, y * 140 + 8, 3);
     // Ruts: a pair of wheel tracks that fade in and out down the strip, so the
     // mud pull-off only appears in stretches (where cars actually run wide).
     const rutMask = smoothstep(0.45, 0.75, fractalNoise(x * 0.7 + 2.2, y * 9 + 5.5, 3));
@@ -1263,8 +1266,12 @@ export function makeVergeMaterial(ground = 'grass') {
     }
     return out;
   };
+  // The strip is 1.6 m across and each tile runs about 45 m down the lap, so
+  // a square 512 tile spent 3 mm a texel across and 88 mm along: the verge
+  // was a smear of brown streaks from the car. The same texel count as 128
+  // across by 2048 along is 12 mm by 22 mm, and the grit shows.
   const band = 0.14;
-  const tex = makeNoiseTexture(512, (x, y) => {
+  const tex = makeNoiseTexture([128, 2048], (x, y) => {
     if (y < 1 - band) return raw(x, y);
     const t = smoothstep(0, 1, (y - (1 - band)) / band);
     const a = raw(x, y), b = raw(x, y - 1);

@@ -99,28 +99,31 @@ export function makeTileable(fn, band = 0.15) {
  */
 const painted = new Map();
 
+// A tile is square (`size`) or `[width, height]`: a strip that is stretched
+// along one axis of its mesh can spend its texels where they are seen.
 function paintJob(size, fn) {
+  const [w, h] = Array.isArray(size) ? size : [size, size];
   const canvas = document.createElement('canvas');
-  canvas.width = size; canvas.height = size;
+  canvas.width = w; canvas.height = h;
   const ctx = canvas.getContext('2d');
-  const img = ctx.createImageData(size, size);
+  const img = ctx.createImageData(w, h);
   let y = 0;
   let done = false;
   return {
     canvas,
     // Paints rows while `more()` allows; true once the canvas is finished.
     run(more = () => true) {
-      for (; y < size && more(); y++) {
-        for (let x = 0; x < size; x++) {
-          const [r, g, b] = fn(x / size, y / size);
-          const i = (y * size + x) * 4;
+      for (; y < h && more(); y++) {
+        for (let x = 0; x < w; x++) {
+          const [r, g, b] = fn(x / w, y / h);
+          const i = (y * w + x) * 4;
           img.data[i] = Math.min(255, Math.max(0, r * 255));
           img.data[i + 1] = Math.min(255, Math.max(0, g * 255));
           img.data[i + 2] = Math.min(255, Math.max(0, b * 255));
           img.data[i + 3] = 255;
         }
       }
-      if (y < size) return false;
+      if (y < h) return false;
       if (!done) { ctx.putImageData(img, 0, 0); done = true; }
       return true;
     },
@@ -139,8 +142,10 @@ function texture(id, makeJob) {
   return tex;
 }
 
+const sizeKey = (size) => (Array.isArray(size) ? size.join('x') : `${size}`);
+
 export function makeNoiseTexture(size, fn, key) {
-  return texture(key === undefined ? null : `${key}@${size}`, () => paintJob(size, fn));
+  return texture(key === undefined ? null : `${key}@${sizeKey(size)}`, () => paintJob(size, fn));
 }
 
 /**
@@ -149,7 +154,7 @@ export function makeNoiseTexture(size, fn, key) {
  * circuit to use it does not stop for it.
  */
 export function prepaintNoiseTexture(size, fn, key) {
-  const id = `${key}@${size}`;
+  const id = `${key}@${sizeKey(size)}`;
   let job = painted.get(id);
   if (!job) painted.set(id, job = paintJob(size, fn));
   const idle = typeof requestIdleCallback === 'function';

@@ -12,6 +12,7 @@ import { scatterTrees } from './scenery/trees.js';
 import { addArmco, addTireStacks, addConcreteWall } from './scenery/barriers.js';
 import { addGrandstands, addPitComplex } from './scenery/stands.js';
 import { addGroundCover } from './scenery/groundcover.js';
+import { addGroundDetail } from './scenery/groundDetail.js';
 import { addMesas } from './scenery/mesas.js';
 import { addCityDistrict } from './scenery/city.js';
 import { addMarina } from './scenery/marina.js';
@@ -1609,7 +1610,8 @@ function makeGroundMaterial(kind) {
   // vertex colours — this is what stops the tighter tile from reading as a
   // repeating stamp.
   mat.vertexColors = true;
-  return mat;
+  // Grain for the ground right beside the camera (scenery/groundDetail.js).
+  return addGroundDetail(mat, colourTileM, kind === 'city' ? 0.4 : kind === 'sand' ? 0.5 : 0.8);
 }
 
 // Broad expanse of city pavement/plaza concrete around a street circuit.
