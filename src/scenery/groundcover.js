@@ -37,6 +37,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fractalNoise, smoothstep, hideFromOverridePasses } from './noise.js';
 import { rand } from './rng.js';
 import { addVenueScenery } from './venues.js';
+import { shadeAsFoliage } from './foliage.js';
 
 // ---------------------------------------------------------------------------
 // Authored layout data
@@ -542,14 +543,14 @@ function addTufts(scene, frames, D, pal, ground, keepOut, terrain, count) {
   if (!spots.length) return;
 
   const geo = buildTuftGeometry();
-  const mat = new THREE.MeshStandardMaterial({
+  const mat = shadeAsFoliage(new THREE.MeshStandardMaterial({
     map: makeTuftTexture(pal),
     alphaTest: 0.44,
     side: THREE.DoubleSide,
     roughness: 0.96,
     metalness: 0,
     envMapIntensity: 0.45,
-  });
+  }));
   const inst = new THREE.InstancedMesh(geo, mat, spots.length);
   inst.name = 'grassTufts';
   inst.castShadow = false;      // 5k alpha cards in the shadow map is not worth it
@@ -577,9 +578,17 @@ function addTufts(scene, frames, D, pal, ground, keepOut, terrain, count) {
     p.set(sp.x, terrain.height(sp.x, sp.z) - 0.06, sp.z);
     m.compose(p, q, s);
     inst.setMatrixAt(i, m);
-    col.setHSL(h0 + rand() * (h1 - h0),
-               s0 + rand() * (s1 - s0),
-               l0 + rand() * (l1 - l0));
+    const hue = h0 + rand() * (h1 - h0);
+    const sat = s0 + rand() * (s1 - s0);
+    const lit = rand();
+    col.setHSL(hue, sat, l0 + lit * (l1 - l0));
+    // The palette's lightness was chosen as if it were the tuft's colour, but
+    // an instance colour MULTIPLIES the painted blades, which already carry
+    // the green: at 0.2-0.35 the rough rendered about eight times darker than
+    // the mown grass around it, as black spikes. Keep the palette's hue and
+    // saturation spread and its relative lightness, as a tint around 1.
+    const lum = col.r * 0.2126 + col.g * 0.7152 + col.b * 0.0722;
+    col.multiplyScalar((0.72 + 0.55 * lit) / lum);
     inst.setColorAt(i, col);
   }
   inst.instanceMatrix.needsUpdate = true;

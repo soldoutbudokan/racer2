@@ -62,6 +62,7 @@ import * as THREE from 'three';
 import { hashFn, hideFromOverridePasses } from './noise.js';
 import { rand } from './rng.js';
 import { addTreeBatches } from './treeBatches.js';
+import { shadeAsFoliage } from './foliage.js';
 
 // Distance from the centreline at which each tier takes over.
 const NEAR_D = 90;
@@ -92,15 +93,18 @@ function weightedPick(weights) {
 // ---------------------------------------------------------------------------
 
 function newBuf(withUV) {
-  return { pos: [], nor: [], col: [], uv: withUV ? [] : null, idx: [] };
+  // `fol` is the per-vertex leaf weight the near trees' shader reads (see
+  // foliage.js): 0 on bark, 1 on clumps and tiers.
+  return { pos: [], nor: [], col: [], fol: [], uv: withUV ? [] : null, idx: [] };
 }
 
-function toGeometry(b) {
+function toGeometry(b, withFoliage = false) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(b.nor, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
   if (b.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
+  if (withFoliage) g.setAttribute('foliage', new THREE.Float32BufferAttribute(b.fol, 1));
   g.setIndex(b.pos.length / 3 > 65535
     ? new THREE.Uint32BufferAttribute(b.idx, 1)
     : new THREE.Uint16BufferAttribute(b.idx, 1));
@@ -151,6 +155,7 @@ function addTube(buf, pts, radii, radial, colorAt, wobble = 0.22) {
       const r = radii[i] * w;
       buf.pos.push(pts[i].x + nx * r, pts[i].y + ny * r, pts[i].z + nz * r);
       buf.nor.push(nx, ny, nz);
+      buf.fol.push(0);
       const c = colorAt(t, k / radial);
       buf.col.push(c[0], c[1], c[2]);
     }
@@ -195,6 +200,7 @@ function addBlob(buf, cx, cy, cz, rx, ry, rz, lon, lat, seed, colTop, colBot, lu
       buf.pos.push(cx + dx * rx * rr, cy + dy * ry * rr, cz + dz * rz * rr);
       n.set(dx / (rx * rx), dy / (ry * ry), dz / (rz * rz)).normalize();
       buf.nor.push(n.x, n.y, n.z);
+      buf.fol.push(1);
       // Vertical gradient inside the clump: this is what stops a low-poly
       // spheroid reading as a plastic ball of broccoli. The per-vertex
       // brightness jitter is the leaf-scale variation a solid hull lacks.
@@ -230,6 +236,7 @@ function addTier(buf, cy, r, droop, n, seed, colTop, colTip, colUnder) {
     const s = under ? -1 : 1;
     buf.pos.push(0, cy, 0);
     buf.nor.push(0, s, 0);
+    buf.fol.push(1);
     const cc = under ? colUnder : colTop;
     buf.col.push(cc[0], cc[1], cc[2]);
     for (let i = 0; i < n; i++) {
@@ -242,6 +249,7 @@ function addTier(buf, cy, r, droop, n, seed, colTop, colTip, colUnder) {
       buf.pos.push(Math.cos(a) * rr, cy + dy, Math.sin(a) * rr);
       const nl = Math.hypot(Math.cos(a) * 0.42, 1, Math.sin(a) * 0.42);
       buf.nor.push(s * Math.cos(a) * 0.42 / nl, s / nl, s * Math.sin(a) * 0.42 / nl);
+      buf.fol.push(1);
       const ct = under ? colUnder : colTip;
       buf.col.push(ct[0], ct[1], ct[2]);
     }
@@ -280,6 +288,7 @@ function addCard(buf, opt) {
     nrm.y += 0.22;
     nrm.normalize();
     buf.nor.push(nrm.x, nrm.y, nrm.z);
+    buf.fol.push(1);
     // Baked self-shadow: vertical gradient through the crown plus the card's
     // own exposure (skirt cards dark, crown cards bright).
     const t = Math.max(0, Math.min(1, (p.y - (centreY - span)) / (2 * span)));
@@ -893,7 +902,7 @@ export function scatterTrees(scene, frames, opts = {}) {
     // fill. Cranking this is how wood turns into wet plastic under a PMREM sky.
     envMapIntensity: 0.22,
   });
-  const leafMat = new THREE.MeshStandardMaterial({
+  const leafMat = shadeAsFoliage(new THREE.MeshStandardMaterial({
     map: tex,
     vertexColors: true,
     alphaTest: 0.28,
@@ -905,7 +914,10 @@ export function scatterTrees(scene, frames, opts = {}) {
     // desaturated — the "pale tan cardboard" in the baseline shots.
     roughness: 1.0, metalness: 0,
     envMapIntensity: 0.30,
-  });
+  }));
+  // The near trees are wood and leaves in one mesh, so they read the leaf
+  // weight per vertex; the mid tier's bare trunks keep the plain bark shader.
+  const nearMat = shadeAsFoliage(woodMat.clone(), 'attribute');
 
   // ---- Species ----
   const builders = type === 'pine' ? coniferSpecies() : broadleafSpecies();
@@ -921,7 +933,7 @@ export function scatterTrees(scene, frames, opts = {}) {
     const buf = newBuf(false);
     const info = build(buf) || {};
     return {
-      geo: toGeometry(buf),
+      geo: toGeometry(buf, true),
       wf: clamp((info.w || NOM_W) / NOM_W, 0.5, 1.35),
       hf: clamp((info.h || NOM_H) / NOM_H, 0.5, 1.35),
       weight: info.weight ?? 1,
@@ -1025,7 +1037,7 @@ export function scatterTrees(scene, frames, opts = {}) {
   for (let i = 0; i < species.length; i++) {
     const list = nearOf[i];
     if (!list.length) continue;
-    const inst = new THREE.InstancedMesh(species[i].geo, woodMat, list.length);
+    const inst = new THREE.InstancedMesh(species[i].geo, nearMat, list.length);
     inst.castShadow = true;
     inst.receiveShadow = true;
     inst.name = `trees-near-${i}`;
