@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { hideFromOverridePasses } from './scenery/noise.js';
-import { getCarSpec } from './carSpecs.js';
+import { getCarSpec, getDrivingLimits, planSpeedProfile } from './carSpecs.js';
 import { idealLineFor } from './idealLine.js';
 
 /**
@@ -131,7 +131,14 @@ export function createRacingLine(scene, track) {
     if (currentSpec === spec) return;
     currentSpec = spec;
     const ideal = idealLineFor(track, spec);
-    profile.set(ideal.profile);
+    if (spec.dry) {
+      // In the wet (weather.js) the line is the dry one, driven to the wet
+      // tyres' limits: the same plan the AI makes, at full skill.
+      const kAbs = Float32Array.from(ideal.kappa, Math.abs);
+      planSpeedProfile(getDrivingLimits(spec, 1), kAbs, ideal.ds, profile, 2);
+    } else {
+      profile.set(ideal.profile);
+    }
     let lapLength = 0;
     for (let i = 0; i < n; i++) lapLength += ideal.ds[i];
     uniforms.uPitch.value = lapLength / Math.max(1, Math.round(lapLength / CHEVRON_M));

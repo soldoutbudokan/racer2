@@ -20,7 +20,9 @@ import { createHud, formatMs, formatDelta } from './hud.js';
 import { createAIDriver } from './ai.js';
 import { createRacingLine } from './racingLine.js';
 import { idealLineFor, hasIdealLine, adoptIdealLine } from './idealLine.js';
-import { CAR_SPECS } from './carSpecs.js';
+import { CAR_SPECS, getCarSpec } from './carSpecs.js';
+import { specForWeather, ghostCarKey, normaliseWeather } from './weather.js';
+import { createWeatherFx } from './weatherFx.js';
 import { createAudio } from './audio.js';
 import { STATIC_CHASSIS_HEIGHT } from './stance.js';
 import { wheelSurfaces, nearestFrameIndex } from './surfaces.js';
@@ -121,6 +123,8 @@ async function bootstrap() {
     62, window.innerWidth / window.innerHeight, 0.6, 3000,
   );
   scene.add(camera2);
+  // Rain, spray, puddles and the overcast for a wet race (weatherFx.js).
+  const weatherFx = createWeatherFx(scene);
 
   setProgress(1.0, 'Ready');
   await frame();
@@ -129,8 +133,10 @@ async function bootstrap() {
   // ---- Mode selection ----
   const ctx = {
     renderer, scene, camera, camera2, composer, world, materials, track, hud,
-    racingLine, graphics,
+    racingLine, graphics, weatherFx,
     selectedTrackId: DEFAULT_TRACK_ID,
+    // The menu's weather for the next race: 'dry' (the default) or 'wet'.
+    weather: loadWeather(),
     lineAid: false,
     updateShadowTarget,
     cars: [],
@@ -267,6 +273,21 @@ async function bootstrap() {
     qualityDescription();
     ctx.renderGarage();
   });
+  const weatherSelect = document.getElementById('race-weather');
+  const weatherDescriptions = {
+    dry: 'A dry track and full grip.',
+    wet: 'Rain, spray and standing water. About a quarter less grip, so brake earlier.',
+  };
+  function weatherDescription() {
+    weatherSelect.value = ctx.weather;
+    document.getElementById('weather-description').textContent = weatherDescriptions[ctx.weather];
+  }
+  weatherDescription();
+  weatherSelect.addEventListener('change', () => {
+    ctx.weather = normaliseWeather(weatherSelect.value);
+    try { localStorage.setItem('racer2.weather', ctx.weather); } catch { /* Optional preference. */ }
+    weatherDescription();
+  });
   window.addEventListener('resize', () => { if (!ctx.mode) ctx.renderGarage(); });
   // Frame clock for the loop below; the visibility handler resets it too.
   let last = performance.now();
@@ -311,6 +332,19 @@ async function bootstrap() {
     }
   }
   requestAnimationFrame(loop);
+}
+
+function loadWeather() {
+  try { return normaliseWeather(localStorage.getItem('racer2.weather')); } catch { return normaliseWeather(null); }
+}
+
+// Options for createCar: a dry race builds the car exactly as it always has;
+// a wet one hands it its wet spec (weather.js), which the AI, the line aid
+// and the steering all plan from.
+function carOptions(ctx, color, archetype) {
+  if (ctx.weather !== 'wet') return { color, archetype };
+  const spec = getCarSpec(archetype);
+  return { color, archetype: spec.id, spec: specForWeather(spec, 'wet') };
 }
 
 function showMenu(ctx) {
@@ -479,6 +513,8 @@ function startMode(ctx, mode) {
     ctx.hud.hidePosition();
     ctx.ghost = {
       trackId: ctx.selectedTrackId, carId: playerCar.id, color: playerCar.color,
+      // Wet laps keep their own ghost; the dry key is unchanged.
+      storeId: ghostCarKey(playerCar.id, ctx.weather),
       visual: null, state: null,
     };
   } else if (mode === 'quick-race') {
@@ -496,6 +532,8 @@ function startMode(ctx, mode) {
     addPlayerCar(ctx, ARROW_BINDINGS, PLAYER2_COLOR, 1, PLAYER2_ARCH);
     ctx.hud.hidePosition();
   }
+  ctx.weatherFx.setWeather(ctx.weather, ctx.track,
+    mode === 'two-player' ? [ctx.camera, ctx.camera2] : [ctx.camera]);
 
   // The perfect-line aid is for single-screen modes; in split-screen its
   // colours could only be right for one of the two players.
@@ -532,6 +570,7 @@ function stopMode(ctx) {
   destroyCars(ctx);
   ctx.mode = null;
   ctx.state = null;
+  ctx.weatherFx.setWeather('dry', ctx.track);
   ctx.racingLine.setVisible(false);
   ctx.hud.hide();
   ctx.hud.hidePosition();
@@ -696,7 +735,7 @@ function carState() {
 
 function addPlayerCar(ctx, bindings, color, gridIdx, archetype = 'gt') {
   const playerIdx = ctx.cars.filter(entry => entry.isPlayer).length;
-  const car = createCar(ctx.world, ctx.materials, { color, archetype });
+  const car = createCar(ctx.world, ctx.materials, carOptions(ctx, color, archetype));
   ctx.scene.add(car.visual.root);
   car.visual.wheels.forEach((w) => ctx.scene.add(w));
   const spawn = gridSpawn(ctx.track, gridIdx, car.stance);
@@ -726,7 +765,7 @@ function addPlayerCar(ctx, bindings, color, gridIdx, archetype = 'gt') {
 }
 
 function addAICar(ctx, color, gridIdx, skill, archetype = 'gt', driver = null, driverIdx = gridIdx) {
-  const car = createCar(ctx.world, ctx.materials, { color, archetype });
+  const car = createCar(ctx.world, ctx.materials, carOptions(ctx, color, archetype));
   ctx.scene.add(car.visual.root);
   car.visual.wheels.forEach((w) => ctx.scene.add(w));
   const spawn = gridSpawn(ctx.track, gridIdx, car.stance);
@@ -804,7 +843,7 @@ function destroyCars(ctx) {
 function restartGhost(ctx, entry) {
   const g = ctx.ghost;
   g.state = entry.state;
-  g.best = loadGhost(g.trackId, g.carId);
+  g.best = loadGhost(g.trackId, g.storeId);
   if (g.best && !g.visual) g.visual = createGhostCar(ctx.scene, g.carId, g.color);
   g.visual?.setGhost(g.best);
   g.recorder = createGhostRecorder();
@@ -846,7 +885,7 @@ function updateGhost(ctx, entry, now) {
     // A lap timed without the lights going out (a probe's teleport) has no
     // recording to keep.
     const lap = isBest && ctx.state.started ? g.recorder.finish(lapMs, g.splits) : null;
-    const saved = lap ? saveGhost(g.trackId, g.carId, lap) : false;
+    const saved = lap ? saveGhost(g.trackId, g.storeId, lap) : false;
     g.result = { lapMs, previousMs, isBest, saved };
   }
   g.visual?.update(tMs, entry.car.pose.position);
@@ -1003,6 +1042,9 @@ function tick(ctx, dt, now) {
     const speedKmh = Math.hypot(v.x, v.y, v.z) * 3.6;
     c.chase.update(dt, c.car.pose, speedKmh);
   }
+
+  // Rain around each player's camera, spray behind every car (wet only).
+  ctx.weatherFx.update(dt, ctx.cars);
 
   // Sound, from this frame's driving state, heard from the primary camera.
   if (ctx.audio) ctx.audio.update(dt, { camera: ctx.camera });

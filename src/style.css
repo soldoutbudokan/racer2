@@ -354,6 +354,8 @@ button.mode.featured:hover { background: var(--spot); border-color: var(--spot);
 }
 .graphics-settings label { font-family: var(--mono); font-size: 10.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
 .graphics-settings p { margin: 2px 0 0; font-style: italic; font-size: 14px; color: var(--ink-soft); }
+/* The weather sits under the graphics setting as a second, tighter row. */
+.graphics-settings + .graphics-settings { margin-top: 6px; padding-top: 6px; }
 select {
   color-scheme: light; appearance: none; -webkit-appearance: none;
   padding: 6px 26px 5px 2px;
