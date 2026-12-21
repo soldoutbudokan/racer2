@@ -463,11 +463,11 @@ typeface on."
 
 ## Changelog (accepted to `main`)
 
-- **2026-12-21** (preview, pending review; branch `claude/funny-clarke-8ji4yy`;
-  owner-directed: "improve graphics while maintaining the efficiency of the
-  game", not a routine run) — **Lighting and ground detail without extra
-  draws.** Every change is shader or texture work; no pass, mesh or draw call
-  was added.
+- **2026-12-21** (accepted → `main` 2026-12-21, owner: "push to main"; was
+  branch `claude/funny-clarke-8ji4yy`, bd56896..5fe48af; owner-directed:
+  "improve graphics while maintaining the efficiency of the game", not a
+  routine run) — **Lighting and ground detail without extra draws.** Every
+  change is shader or texture work; no pass, mesh or draw call was added.
   - **Shadows** (`scene.js`, `main.js`): `updateShadowTarget` snaps the
     frustum in the shadow camera's own right/up axes. Snapping world x and z,
     as before, moved the map by fractions of a texel because the sun is never
