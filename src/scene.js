@@ -9,7 +9,7 @@ import { GRAPHICS, renderPixelRatio, createGraphicsController } from './graphics
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
 import { makeRandom } from './scenery/rng.js';
-import { createSky } from './sky.js';
+import { createSky, SKY_DEFAULTS } from './sky.js';
 
 /**
  * The 64x64 RGBA noise GTAO's poisson-denoise pass samples, built exactly the
@@ -63,6 +63,117 @@ if (!THREE.ShaderChunk.tonemapping_pars_fragment.includes('ACESFilmicToneMapping
     + GRADE_GLSL;
 }
 
+// Mid-afternoon sun, shared by the light, the sky dome and the haze below.
+const SUN_ELEVATION_DEG = 23;
+const SUN_AZIMUTH_DEG = 128;
+const SUN_DIR = new THREE.Vector3().setFromSphericalCoords(
+  1, THREE.MathUtils.degToRad(90 - SUN_ELEVATION_DEG), THREE.MathUtils.degToRad(SUN_AZIMUTH_DEG));
+
+// Aerial perspective: how much air a circuit's view crosses. Each circuit's
+// linear fog only starts 650-1000 m out, so everything nearer had no air in
+// front of it at all and the treelines, stands and towers all sat on one
+// flat plane. This adds the exponential extinction of real air, scaled to
+// the circuit's own visibility (its fog's far distance): about 7 % at 300 m
+// and 20 % at 900 m on the GP, where its linear fog begins and takes over.
+const AERIAL_PER_FOG_FAR = 1.1;
+// Haze thins with height (scale height in metres), so a ray climbing to a
+// peak crosses far less of it than one skimming the ground: mountains keep
+// their crests while their feet sink into the air. Without it the extra
+// haze, stacked on the circuit's own fog, erased the distant ranges.
+const AERIAL_SCALE_HEIGHT = 90;
+// Only scenes with circuit-scale fog get it. The garage's paper fog ends at
+// 21 m and must keep resolving to the page colour exactly.
+const AERIAL_MIN_FOG_FAR = 1000;
+
+/**
+ * The haze colour is the sky's own horizon in that direction, not one flat
+ * colour: brighter and warmer under the sun and a little cooler away from it,
+ * evaluated with the same terms as the sky dome (sky.js) at the horizon. A
+ * fogged treeline therefore melts into the sky behind it instead of standing
+ * as a pale grey band against the warm glow. In the direct-to-screen paths
+ * (Performance, split screen) three mixes fog after tone mapping and sRGB
+ * encoding, so the colour goes through the same two transforms first;
+ * otherwise those modes fogged toward a darker colour than the sky's horizon.
+ */
+function aerialFogChunks(sunColor) {
+  const v3 = (v) => `vec3( ${v.x.toFixed(5)}, ${v.y.toFixed(5)}, ${v.z.toFixed(5)} )`;
+  const c3 = (c) => `vec3( ${c.r.toFixed(5)}, ${c.g.toFixed(5)}, ${c.b.toFixed(5)} )`;
+  const flat = new THREE.Vector2(SUN_DIR.x, SUN_DIR.z).normalize();
+  return {
+    fog_pars_vertex: /* glsl */`
+#ifdef USE_FOG
+	varying float vFogDepth;
+	varying vec3 vFogRay;
+#endif
+`,
+    fog_vertex: /* glsl */`
+#ifdef USE_FOG
+	vFogDepth = - mvPosition.z;
+	// World-space offset from the camera (the view matrix is rigid, so its
+	// transpose undoes the rotation).
+	vFogRay = ( vec4( mvPosition.xyz, 0.0 ) * viewMatrix ).xyz;
+#endif
+`,
+    fog_pars_fragment: /* glsl */`
+#ifdef USE_FOG
+	uniform vec3 fogColor;
+	varying float vFogDepth;
+	varying vec3 vFogRay;
+	#ifdef FOG_EXP2
+		uniform float fogDensity;
+	#else
+		uniform float fogNear;
+		uniform float fogFar;
+	#endif
+	const vec3 AERIAL_SUN_DIR = ${v3(SUN_DIR)};
+	const vec2 AERIAL_SUN_FLAT = vec2( ${flat.x.toFixed(5)}, ${flat.y.toFixed(5)} );
+	const vec3 AERIAL_SUN_COLOR = ${c3(sunColor)};
+	vec3 aerialHazeColor( const in vec3 base, const in vec3 dir ) {
+		float cosT = dot( dir, AERIAL_SUN_DIR );
+		vec3 c = base * ( 0.92 + 0.04 * ( 1.0 - cosT ) + 0.08 * cosT * cosT );
+		float az = max( dot( normalize( dir.xz + 1e-5 ), AERIAL_SUN_FLAT ), 0.0 );
+		float low = pow( 1.0 - max( dir.y, 0.0 ), 6.0 );
+		c = mix( c, c * AERIAL_SUN_COLOR * 1.25, low * az * az * 0.55 );
+		float s = max( cosT, 0.0 );
+		return c + AERIAL_SUN_COLOR * ( pow( s, 7.0 ) * 0.16 + pow( s, 60.0 ) * 0.42 );
+	}
+#endif
+`,
+    fog_fragment: /* glsl */`
+#ifdef USE_FOG
+	#ifdef FOG_EXP2
+		float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
+		gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+	#else
+		float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
+		vec3 fogTint = fogColor;
+		if ( fogFar >= ${AERIAL_MIN_FOG_FAR.toFixed(1)} ) {
+			float fogDist = length( vFogRay );
+			// Optical depth through air whose density falls off exponentially
+			// with height, relative to a level ray at the ground.
+			float rise = vFogRay.y / ${AERIAL_SCALE_HEIGHT.toFixed(1)};
+			float column = abs( rise ) > 1e-3 ? ( 1.0 - exp( - rise ) ) / rise : 1.0;
+			column *= exp( - max( cameraPosition.y, 0.0 ) / ${AERIAL_SCALE_HEIGHT.toFixed(1)} );
+			float airHaze = 1.0 - exp( - fogDist * column * ( ${AERIAL_PER_FOG_FAR.toFixed(3)} / fogFar ) );
+			// The circuit's own fog was tuned for the far ranges, so it keeps
+			// them; the haze only fills the near and middle distance it left bare.
+			fogFactor = max( fogFactor, airHaze );
+			fogTint = aerialHazeColor( fogColor, vFogRay / max( fogDist, 1e-3 ) );
+			#ifdef TONE_MAPPING
+				fogTint = toneMapping( fogTint );
+			#endif
+			fogTint = linearToOutputTexel( vec4( fogTint, 1.0 ) ).rgb;
+		}
+		gl_FragColor.rgb = mix( gl_FragColor.rgb, fogTint, fogFactor );
+	#endif
+#endif
+`,
+  };
+}
+if (!THREE.ShaderChunk.fog_fragment.includes('aerialHazeColor')) {
+  Object.assign(THREE.ShaderChunk, aerialFogChunks(new THREE.Color(SKY_DEFAULTS.sun)));
+}
+
 /**
  * Build a high-fidelity scene: physically-based renderer, ACES tone mapping,
  * sky dome + sun, IBL from a PMREM of the sky, soft shadows, post FX.
@@ -98,10 +209,7 @@ export function createScene(canvas) {
   );
 
   // Mid-afternoon sun: warm light, shadows long but not raking.
-  const sunPos = new THREE.Vector3();
-  const sunElev = THREE.MathUtils.degToRad(23);
-  const sunAzim = THREE.MathUtils.degToRad(128);
-  sunPos.setFromSphericalCoords(1, Math.PI / 2 - sunElev, sunAzim);
+  const sunPos = SUN_DIR.clone();
   const sky = createSky(sunPos);
   scene.add(sky.mesh);
   // track.js sets the horizon to each circuit's haze through this.
