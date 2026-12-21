@@ -127,6 +127,9 @@ export const CAR_SPECS = Object.freeze({
   // to others, and off the asphalt it is helpless.
   'open-wheel': profile('open-wheel', {
     wheelbase: 2.90, massKg: 800, cgHeight: 0.40, trackWidth: 1.72, hoodForward: 0.10,
+    // Wide tyres and an underbody that throws the air upward: the plume behind a
+    // single-seater stands two or three cars high (rain/spray.js).
+    spray: { lift: 1.6, water: 1.35 },
     chassisHalf: { x: 0.92, y: 0.22, z: 2.18 },
     idleRpm: 2500, redlineRpm: 11500, shiftUpRpm: 11000, shiftDownRpm: 5000, shiftTime: 0.07,
     torqueCurve: [[2500, 183], [5000, 247], [7500, 285], [9500, 296],

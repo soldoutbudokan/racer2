@@ -17,8 +17,6 @@ import { storm, wet, STORM_SKY_GLSL } from './shared.js';
  * alpha carries the reach: 0 where the thing reflected stands on the road
  * right here, toward 1 as it gets far away. Near things smear less.
  */
-export const MAX_LAMPS = 14;
-
 const VERTEX = /* glsl */`
 varying vec3 vWorld;
 void main() {
@@ -32,18 +30,19 @@ uniform sampler2D tScene;
 uniform highp sampler2D tDepth;
 uniform sampler2D tSpray;
 uniform mat4 uViewProjection;
-uniform vec2 uTexel;
+uniform vec2 uNearFar;
 uniform float uSprayOn;
-uniform vec4 uLampAt[ ${MAX_LAMPS} ];
-uniform vec4 uLampGlow[ ${MAX_LAMPS} ];
-uniform int uLampCount;
 varying vec3 vWorld;
 ${STORM_SKY_GLSL}
 
 float dither( const in vec2 p ) {
 	return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) );
 }
-float sceneAt( const in vec2 uv ) { return texture2D( tDepth, uv ).x * 2.0 - 1.0; }
+// Distance along the view of what the frame shows at a point of the screen.
+float sceneAt( const in vec2 uv ) {
+	float z = texture2D( tDepth, uv ).x;
+	return uNearFar.x * uNearFar.y / ( uNearFar.y - z * ( uNearFar.y - uNearFar.x ) );
+}
 
 void main() {
 	vec3 view = vWorld - cameraPosition;
@@ -51,79 +50,58 @@ void main() {
 	view /= range;
 	vec3 ray = vec3( view.x, - view.y, view.z );
 
-	// A straight line in the world is a straight line on the screen, and
-	// 1/w and depth run evenly along it: so step along the screen.
+	// A straight line in the world is a straight line on the screen, and one
+	// over the distance runs evenly along it: so step along the screen.
 	vec4 a = uViewProjection * vec4( vWorld, 1.0 );
 	vec4 b = uViewProjection * vec4( vWorld + ray * 900.0, 1.0 );
 	// Looking down steeply, the ray comes back past the camera: stop short.
 	if ( b.w < 1.0 ) b = mix( a, b, clamp( ( a.w - 1.0 ) / max( a.w - b.w, 1e-3 ), 0.0, 1.0 ) );
-	vec3 from = a.xyz / a.w, to = b.xyz / b.w;
-	vec3 path = to - from;
+	vec2 from = a.xy / a.w, path = b.xy / b.w - from;
+	float near = 1.0 / a.w, far = 1.0 / b.w;
 	// Stop at the edge of the picture.
 	float limit = 1.0;
-	if ( to.y > 1.0 ) limit = min( limit, ( 1.0 - from.y ) / path.y );
-	if ( abs( to.x ) > 1.0 ) limit = min( limit, ( sign( to.x ) - from.x ) / path.x );
+	if ( from.y + path.y > 1.0 ) limit = min( limit, ( 1.0 - from.y ) / path.y );
+	if ( abs( from.x + path.x ) > 1.0 ) limit = min( limit, ( sign( path.x ) - from.x ) / path.x );
 	limit = clamp( limit, 0.0, 1.0 );
 
-	const int STEPS = 30;
+	// How far behind a surface the ray may already be and still count as having
+	// met it. A tyre bulges out over the road it stands on, so without this
+	// there would be a bright gap where the two touch.
+	float thick = 0.30 + 0.015 * a.w;
+	const int STEPS = 34;
 	float jitter = dither( gl_FragCoord.xy );
 	float done = 0.0, hit = - 1.0;
-	float last = from.z;
+	float last = a.w;
 	for ( int i = 0; i < STEPS; i ++ ) {
-		float t = ( float( i ) + 0.15 + 0.85 * jitter ) / float( STEPS );
-		float s = limit * t * ( 0.35 + 0.65 * t );
-		vec3 at = from + path * s;
-		float scene = sceneAt( at.xy * 0.5 + 0.5 );
-		// Something stands between the last step and this one. Things nearer
-		// than the last step are in front of the ray, not on it.
-		if ( scene < at.z && scene > last - 0.00002 ) { hit = s; break; }
+		float t = ( float( i ) + 0.35 + 0.65 * jitter ) / float( STEPS );
+		float s = limit * t * ( 0.30 + 0.70 * t );
+		float along = 1.0 / mix( near, far, s );
+		float behind = along - sceneAt( ( from + path * s ) * 0.5 + 0.5 );
+		if ( behind > 0.0 && behind < along - last + thick ) { hit = s; break; }
 		done = s;
-		last = at.z;
+		last = along;
 	}
 	vec3 sky = stormSky( ray, 0.6 );
 	vec3 seen = sky;
 	float reach = 1.0;
-	vec2 uvEnd = ( from.xy + path.xy * limit ) * 0.5 + 0.5;
+	vec2 uvEnd = ( from + path * limit ) * 0.5 + 0.5;
 	if ( hit >= 0.0 ) {
 		for ( int i = 0; i < 4; i ++ ) {
 			float mid = 0.5 * ( done + hit );
-			vec3 at = from + path * mid;
-			if ( sceneAt( at.xy * 0.5 + 0.5 ) < at.z ) hit = mid; else done = mid;
+			if ( 1.0 / mix( near, far, mid ) > sceneAt( ( from + path * mid ) * 0.5 + 0.5 ) ) hit = mid; else done = mid;
 		}
-		uvEnd = ( from.xy + path.xy * hit ) * 0.5 + 0.5;
-		// Lamps get their own streaks below; as single bright pixels here they
-		// would only flicker.
+		uvEnd = ( from + path * hit ) * 0.5 + 0.5;
+		// Lamps get streaks of their own on the road (surface.js); as single
+		// bright pixels here they would only flicker.
 		seen = min( texture2D( tScene, uvEnd ).rgb, vec3( 1.6 ) );
-		float w = 1.0 / mix( 1.0 / a.w, 1.0 / b.w, hit );
-		reach = clamp( 1.0 - a.w / w, 0.0, 1.0 );
+		reach = clamp( 1.0 - a.w * mix( near, far, hit ), 0.0, 1.0 );
 		// Tall things run off the top of the picture: hand over to the sky.
 		seen = mix( seen, sky, smoothstep( 0.93, 1.0, uvEnd.y ) );
 	}
 	if ( uSprayOn > 0.5 ) {
 		// Last frame's spray stands between the road and whatever was hit.
 		vec4 mist = texture2D( tSpray, clamp( uvEnd, 0.0, 0.995 ) );
-		seen = mix( mist.rgb / max( mist.a, 1e-4 ), seen, exp( - mist.a ) );
-	}
-
-	// Lamps: the highlight of a small light on a rippled film. The ripples'
-	// slopes are spread evenly about level; seen at a low angle that spread
-	// reaches a long way toward the eye and hardly at all to the sides, which
-	// is what draws a lamp out into a tall streak.
-	vec3 toEye = - view;
-	for ( int i = 0; i < ${MAX_LAMPS}; i ++ ) {
-		if ( i >= uLampCount ) break;
-		vec3 toLamp = uLampAt[ i ].xyz - vWorld;
-		float d2 = dot( toLamp, toLamp ), d = sqrt( d2 );
-		vec3 halfway = toLamp / d + toEye;
-		vec2 slope = halfway.xz / max( halfway.y, 1e-4 );
-		vec2 fwd = normalize( toEye.xz + 1e-5 );
-		float along = dot( slope, fwd );
-		// A lamp has a width; so does its streak.
-		float across = dot( slope, vec2( fwd.y, - fwd.x ) );
-		float side = uLampAt[ i ].w * ( 1.0 / d + 1.0 / range ) / max( halfway.y, 1e-4 );
-		across = max( abs( across ) - side, 0.0 );
-		float lobe = exp( - along * along / ( 2.0 * 0.0022 ) - across * across / ( 2.0 * 0.0010 ) );
-		seen += uLampGlow[ i ].rgb * lobe / ( 1.0 + 0.004 * d2 );
+		seen = seen * exp( - mist.a ) + mist.rgb * ( mist.a > 1e-3 ? ( 1.0 - exp( - mist.a ) ) / mist.a : 0.0 );
 	}
 	gl_FragColor = vec4( seen, max( reach, 0.004 ) );
 }
@@ -165,7 +143,7 @@ function target(mipmaps) {
   });
 }
 
-export function createMirror(lamps) {
+export function createMirror() {
   const sharp = target(true), soft = target(false);
   const flat = { vertexShader: VERTEX, side: THREE.DoubleSide, depthTest: false, depthWrite: false, blending: THREE.NoBlending };
   const trace = new THREE.ShaderMaterial({
@@ -174,14 +152,13 @@ export function createMirror(lamps) {
       tScene: { value: null }, tDepth: { value: null }, tSpray: { value: null },
       uSprayOn: { value: 0 },
       uViewProjection: { value: new THREE.Matrix4() },
-      uTexel: { value: new THREE.Vector2() },
-      uLampAt: lamps.uLampAt, uLampGlow: lamps.uLampGlow, uLampCount: lamps.uLampCount,
+      uNearFar: { value: new THREE.Vector2() },
       ...storm,
     },
   });
   const smear = new THREE.ShaderMaterial({
     ...flat, name: 'mirror-smear', fragmentShader: SMEAR,
-    uniforms: { tMirror: { value: sharp.texture }, uTexel: trace.uniforms.uTexel, uSpread: { value: 0.02 } },
+    uniforms: { tMirror: { value: sharp.texture }, uTexel: { value: new THREE.Vector2() }, uSpread: { value: 0.02 } },
   });
   // The ground is one flat plane, so its mirror image is worked out for all of
   // it at once, whatever is laid on it.
@@ -196,7 +173,7 @@ export function createMirror(lamps) {
     setSize(width, height) {
       const w = Math.max(1, Math.round(width / 2)), h = Math.max(1, Math.round(height / 2));
       sharp.setSize(w, h); soft.setSize(w, h);
-      trace.uniforms.uTexel.value.set(1 / w, 1 / h);
+      smear.uniforms.uTexel.value.set(1 / w, 1 / h);
     },
     /** Draw both images for the frame held in `from`, then go back to it. */
     render(renderer, camera, from, spray) {
@@ -205,6 +182,7 @@ export function createMirror(lamps) {
       u.tDepth.value = from.depthTexture;
       u.tSpray.value = spray ?? null;
       u.uSprayOn.value = spray ? 1 : 0;
+      u.uNearFar.value.set(camera.near, camera.far);
       u.uViewProjection.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       const P = camera.projectionMatrix.elements;
       wet.uWetFocal.value.set(P[0] / 2, P[5] / 2);

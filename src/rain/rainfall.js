@@ -108,14 +108,14 @@ export function createRainfall(soft) {
       uniforms.uCentre.value.y = camera.position.y + 1.5;
       uniforms.uAfter.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       const old = before.get(camera), dt = old ? now - old.now : 0;
-      if (old && dt > 1e-4 && dt < 0.25 && old.position.distanceTo(camera.position) < 30) {
+      if (old && dt > 1e-4 && dt < 0.25 && old.position.distanceTo(camera.position) < 140 * dt) {
         // Whatever the frame took, blur by the same share of a second.
         const k = SHUTTER / dt;
         then.copy(camera.position).lerp(old.position, k);
         turned.copy(camera.quaternion).slerp(old.quaternion, Math.min(1, k));
         rebuilt.compose(then, turned, one).invert();
         uniforms.uBefore.value.multiplyMatrices(camera.projectionMatrix, rebuilt);
-      } else if (!old || dt > 1e-4) uniforms.uBefore.value.copy(uniforms.uAfter.value);
+      } else if (!old || dt > 1e-4 || !old.position.equals(camera.position)) uniforms.uBefore.value.copy(uniforms.uAfter.value);
       uniforms.uMoment.value = SHUTTER;
       if (!old || dt > 1e-4) before.set(camera, { now, position: camera.position.clone(), quaternion: camera.quaternion.clone() });
     },

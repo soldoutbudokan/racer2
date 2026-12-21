@@ -46,7 +46,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
   const soft = { tDepth: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) }, uNearFar: { value: new THREE.Vector2(1, 2) } };
   const over = { tDepth: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) }, uNearFar: { value: new THREE.Vector2(1, 2) } };
   const size = { w: 1, h: 1 };
-  let kind = 'dry', track = null, clouds = [], wetEnv = null, fx = null, now = 0;
+  let kind = 'dry', track = null, clouds = [], field = [], wetEnv = null, fx = null, now = 0;
 
   // An empty draw that sorts between the scenery and the ground: by the time
   // it comes up the frame holds all there is to reflect.
@@ -58,7 +58,9 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
   barrier.renderOrder = GROUND_ORDER - 1;
   barrier.visible = false;
   barrier.onBeforeRender = (r, _scene, cam) => {
-    if (fx && r.getRenderTarget() === sceneTarget) fx.mirror.render(r, cam, sceneTarget, fx.spray.target.texture);
+    if (!fx) return;
+    fx.lamps.update(field, cam, now);
+    if (r.getRenderTarget() === sceneTarget) fx.mirror.render(r, cam, sceneTarget, fx.spray.target.texture);
     else wet.uWetScreen.value.z = 0;
   };
   scene.add(barrier);
@@ -66,15 +68,15 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
   function start() {
     storm.tStormNoise.value = rainNoise();
     const lamps = createLamps(soft);
-    const spray = createSpray({ lamps: lamps.uniforms, soft });
-    const mirror = createMirror(lamps.uniforms);
+    const spray = createSpray(soft);
+    const mirror = createMirror();
     const rainfall = createRainfall(over);
     spray.scene.add(lamps.glows);
     const drops = new THREE.Scene();
     drops.add(rainfall.streaks);
     fx = { lamps, spray, mirror, rainfall, drops };
     // Spray is lit by the cloud from every side, and by its own neighbours.
-    spray.uniforms.uSky.value.copy(storm.uStormLow.value).lerp(storm.uStormHigh.value, 0.12).multiplyScalar(1.5);
+    spray.uniforms.uSky.value.copy(storm.uStormLow.value).lerp(storm.uStormHigh.value, 0.10).multiplyScalar(1.75);
     if (!wetEnv) {
       const ground = sky.uniforms.uGround.value, was = ground.getHex();
       ground.setHex(RAIN.ground);
@@ -113,6 +115,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     makeHeadlight().emissiveIntensity = rain ? 7 : dry.headlight;
     scene.environment = rain ? wetEnv : dryEnv;
     rainFog.color.copy(storm.uStormLow.value);
+    rainFog.far = storm.uStormHigh.value.g / storm.uStormLow.value.g;
     if (rain) scene.fog = rainFog;
     else if (track?.fog) scene.fog = track.fog;
     for (const cloud of clouds) cloud.visible = !rain;
@@ -147,11 +150,11 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
       if (!fx) return;
       now += dt;
       storm.uStormTime.value = now;
+      field = cars;
       fx.spray.update(dt, now, cars, sprayScale);
-      fx.lamps.update(cars, camera, now);
     },
     /** The field has been put back on the grid: nothing hangs in the air. */
-    clear() { fx?.spray.clear(); fx?.lamps.clear(); },
+    clear() { field = []; fx?.spray.clear(); fx?.lamps.clear(); },
 
     // ---- Called by the final pass, with the frame drawn into `from` ----
     gather(r, from) {

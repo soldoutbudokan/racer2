@@ -1,4 +1,4 @@
-import { storm, wet, STORM_SKY_GLSL } from './shared.js';
+import { storm, wet, lampUniforms, MAX_LAMPS, STORM_SKY_GLSL } from './shared.js';
 export { GROUND_ORDER } from './shared.js';
 
 /**
@@ -20,10 +20,14 @@ uniform sampler2D tMirror;
 uniform sampler2D tMirrorSoft;
 uniform vec4 uWetScreen;
 uniform vec2 uWetFocal;
+uniform vec4 uLampAt[ ${MAX_LAMPS} ];
+uniform vec4 uLampGlow[ ${MAX_LAMPS} ];
+uniform int uLampCount;
 ${STORM_SKY_GLSL}
 
 float wetGloss = 0.0;             // 0: thin film over the stones, 1: standing water
 vec2 wetTilt = vec2( 0.0 );       // which way the water leans, world x and z
+vec3 wetAt = vec3( 0.0 );         // where this is in the world
 
 float wetHash( const in vec2 p ) {
 	vec3 q = fract( vec3( p.xyx ) * 0.1031 );
@@ -57,7 +61,7 @@ if ( uWet > 0.0 ) {
 // and normal, before any light is added.
 const PREPARE = (kind) => /* glsl */`
 if ( uWet > 0.0 ) {
-	vec3 wetAt = cameraPosition - ( vec4( vViewPosition, 0.0 ) * viewMatrix ).xyz;
+	wetAt = cameraPosition - ( vec4( vViewPosition, 0.0 ) * viewMatrix ).xyz;
 	vec3 wetN = ( vec4( normal, 0.0 ) * viewMatrix ).xyz;
 	vec2 lean = wetN.xz / max( wetN.y, 0.25 );
 	float film;
@@ -111,11 +115,33 @@ if ( uWet > 0.0 ) {
 		vec2 uv = gl_FragCoord.xy * uWetScreen.xy;
 		float reach = texture2D( tMirrorSoft, uv ).a;
 		vec2 shift = 2.0 * reach * uWetFocal * vec2( across * graze, - along );
-		seen = mix( texture2D( tMirrorSoft, uv + shift ).rgb, texture2D( tMirror, uv + shift ).rgb, wetGloss * wetGloss );
+		vec4 rough = texture2D( tMirrorSoft, uv + shift ), still = texture2D( tMirror, uv + shift );
+		// Past the edge of the ground there is nothing to read.
+		if ( min( rough.a, still.a ) < 0.002 ) { rough = texture2D( tMirrorSoft, uv ); still = rough; }
+		seen = mix( rough.rgb, still.rgb, wetGloss * wetGloss );
 	} else {
 		// No mirror: the sky, over a dark band where trees and stands would be.
 		vec3 up = reflect( - toEye, normalize( vec3( wetTilt.x, 1.0, wetTilt.y ) ) );
 		seen = stormSky( up, 0.0 ) * mix( 0.38, 1.0, smoothstep( 0.03, 0.16, up.y ) );
+	}
+	// Lamps: the highlight of a small light on rippled water. The ripples lean
+	// every way alike, but at a low angle a small lean toward or away from the
+	// eye reaches a long way along the road and one to the side hardly moves at
+	// all, which is what draws a lamp out into a tall streak. The stones that
+	// stick out of the film break it into glints.
+	for ( int i = 0; i < ${MAX_LAMPS}; i ++ ) {
+		if ( i >= uLampCount ) break;
+		vec3 lamp = uLampAt[ i ].xyz - wetAt;
+		float aside = abs( dot( lamp.xz, vec2( fwd.y, - fwd.x ) ) );
+		if ( aside > 2.5 ) continue;
+		float d = length( lamp );
+		vec3 halfway = lamp / d + toEye;
+		vec2 need = halfway.xz / max( halfway.y, 1e-4 );
+		float wide = uLampAt[ i ].w / ( d * max( halfway.y, 1e-4 ) );
+		float off = max( abs( dot( need, vec2( fwd.y, - fwd.x ) ) - across ) - wide, 0.0 );
+		float lean = dot( need, fwd ) - along;
+		float spread = mix( 0.0034, 0.0004, wetGloss );
+		seen += uLampGlow[ i ].rgb * exp( - ( lean * lean + off * off ) / ( 2.0 * spread ) ) / ( 1.0 + 0.004 * d * d );
 	}
 	reflectedLight.indirectSpecular = seen * fresnel;
 	reflectedLight.directSpecular *= 0.25;
@@ -141,7 +167,7 @@ export function wetSurface(material, kind = 'asphalt') {
   const base = material.customProgramCacheKey(), compile = material.onBeforeCompile;
   material.onBeforeCompile = function (shader, renderer) {
     compile.call(this, shader, renderer);
-    Object.assign(shader.uniforms, wet, storm);
+    Object.assign(shader.uniforms, wet, storm, lampUniforms);
     let f = shader.fragmentShader;
     if (kind === 'soil') {
       f = patch(f, '#include <common>', '#include <common>\nuniform float uWet;');

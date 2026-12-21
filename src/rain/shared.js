@@ -14,8 +14,8 @@ export const GROUND_ORDER = 5;
  */
 export const storm = {
   tStormNoise: { value: null },
-  uStormLow: { value: new THREE.Color(0x8d969b) },    // at the horizon; also the fog colour
-  uStormHigh: { value: new THREE.Color(0x4d565d) },   // straight up
+  uStormLow: { value: new THREE.Color(0x9aa3a8) },    // at the horizon; also the fog colour
+  uStormHigh: { value: new THREE.Color(0x4f585f) },   // straight up
   uStormTime: { value: 0 },
 };
 
@@ -29,11 +29,23 @@ export const wet = {
   uWetFocal: { value: new THREE.Vector2(1, 1) },      // screen heights/widths per unit of slope
 };
 
+/** The car lamps that matter to this frame (lamps.js), nearest first. */
+export const MAX_LAMPS = 14;
+const lampList = () => ({ value: Array.from({ length: MAX_LAMPS }, () => new THREE.Vector4()) });
+export const lampUniforms = {
+  uLampAt: lampList(),       // world position, radius
+  uLampGlow: lampList(),     // brightness toward this camera
+  uLampTint: lampList(),     // colour and brightness in every direction
+  uLampAim: lampList(),      // which way it shines, and how much of that lights the spray
+  uLampCount: { value: 0 },
+};
+
 /**
  * The rain cloud, as radiance along a world direction. The dome draws it, the
  * environment capture lights the scene with it, and the wet road falls back on
  * it wherever its reflected ray leaves the screen, so the three always agree.
  */
+export const STORM_FALLOFF = '3.4';    // how soon the horizon's light gives way to the dark overhead
 export const STORM_SKY_GLSL = /* glsl */`
 uniform sampler2D tStormNoise;
 uniform vec3 uStormLow;
@@ -41,7 +53,7 @@ uniform vec3 uStormHigh;
 uniform float uStormTime;
 vec3 stormSky( const in vec3 dir, const in float detail ) {
 	float up = max( dir.y, 0.0 );
-	vec3 col = mix( uStormLow, uStormHigh, 1.0 - exp( - up * 3.4 ) );
+	vec3 col = mix( uStormLow, uStormHigh, 1.0 - exp( - up * ${STORM_FALLOFF} ) );
 	if ( detail > 0.0 ) {
 		// The cloud base is a plane overhead, so its billows crowd together
 		// toward the horizon and melt into the haze there.

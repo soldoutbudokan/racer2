@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MAX_LAMPS } from './mirror.js';
+import { lampUniforms as uniforms, MAX_LAMPS } from './shared.js';
 
 /**
  * Car lamps in the rain: which ones matter to this frame, and the glow round
@@ -53,10 +53,6 @@ void main() {
 `;
 
 export function createLamps(soft) {
-  const list = (n) => ({ value: Array.from({ length: n }, () => new THREE.Vector4()) });
-  const uniforms = {
-    uLampAt: list(MAX_LAMPS), uLampGlow: list(MAX_LAMPS), uLampAim: list(MAX_LAMPS), uLampCount: { value: 0 },
-  };
   const geometry = new THREE.InstancedBufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
   geometry.setIndex([0, 1, 2, 0, 2, 3]);
@@ -75,8 +71,28 @@ export function createLamps(soft) {
 
   const at = new THREE.Vector3(), aim = new THREE.Vector3(), eye = new THREE.Vector3(), found = [];
 
+  // Is a car's body between the lamp and the camera? Its box is slid along the
+  // line of sight in the car's own frame. (A lamp's own car needs no test: a
+  // lamp that faces the camera is on the near side of it.)
+  const inverse = new THREE.Quaternion(), a = new THREE.Vector3(), b = new THREE.Vector3();
+  const HALF = new THREE.Vector3(0.86, 0.52, 2.0);
+  function hidden(car, from, to) {
+    const { position, quaternion } = car.pose;
+    inverse.copy(quaternion).invert();
+    a.copy(from).sub(position).applyQuaternion(inverse);
+    b.copy(to).sub(position).applyQuaternion(inverse);
+    let enter = 0, leave = 1;
+    for (const k of ['x', 'y', 'z']) {
+      const d = b[k] - a[k], centre = k === 'y' ? 0.12 : 0;
+      if (Math.abs(d) < 1e-6) { if (Math.abs(a[k] - centre) > HALF[k]) return false; continue; }
+      const p = (centre - HALF[k] - a[k]) / d, q = (centre + HALF[k] - a[k]) / d;
+      enter = Math.max(enter, Math.min(p, q)); leave = Math.min(leave, Math.max(p, q));
+    }
+    return enter < leave;
+  }
+
   return {
-    uniforms, glows,
+    glows,
     useDirect(on) { glows.material = on ? direct : overFrame; },
     update(cars, camera, now) {
       found.length = 0;
@@ -96,6 +112,7 @@ export function createLamps(soft) {
             const dx = eye.x - at.x, dy = eye.y - at.y, dz = eye.z - at.z, d = Math.hypot(dx, dy, dz);
             if (d > RANGE) continue;
             const facing = (dx * aim.x + dy * aim.y + dz * aim.z) / d;
+            if (facing > 0 && cars.some((other) => other !== car && hidden(other, at, eye))) continue;
             const strength = kind === 'head' ? 1 : flash * (single ? 1 : 0.55 + 0.9 * brake);
             found.push({ kind, x: at.x, y: at.y, z: at.z, radius: lamp.radius, ax: aim.x, ay: aim.y, az: aim.z, d, facing, strength });
           }
@@ -110,9 +127,10 @@ export function createLamps(soft) {
         uniforms.uLampAt.value[i].set(l.x, l.y, l.z, l.radius);
         const streak = (l.kind === 'head' ? 9 : 3.2) * seen;
         uniforms.uLampGlow.value[i].set(c.r * streak, c.g * streak, c.b * streak, seen);
-        uniforms.uLampAim.value[i].set(l.ax, l.ay, l.az, (l.kind === 'head' ? 0.05 : 0.22) * l.strength);
-        aLamp.array.set([l.x, l.y, l.z, (l.kind === 'head' ? 0.62 : 0.55) * (0.6 + 0.4 * seen)], i * 4);
-        aTint.array.set([c.r, c.g, c.b, (l.kind === 'head' ? 0.85 : 0.62) * seen], i * 4);
+        uniforms.uLampTint.value[i].set(c.r, c.g, c.b, 1);
+        uniforms.uLampAim.value[i].set(l.ax, l.ay, l.az, (l.kind === 'head' ? 0.55 : 0.62) * l.strength);
+        aLamp.array.set([l.x, l.y, l.z, (l.kind === 'head' ? 0.55 : 0.5) * (0.6 + 0.4 * seen)], i * 4);
+        aTint.array.set([c.r, c.g, c.b, (l.kind === 'head' ? 0.42 : 0.42) * seen], i * 4);
       }
       uniforms.uLampCount.value = n;
       geometry.instanceCount = n;

@@ -6,6 +6,7 @@ import { GRAPHICS, renderPixelRatio, createGraphicsController } from './graphics
 import { DepthAOPass, FinishPass } from './postfx.js';
 import { createSky, SKY_DEFAULTS } from './sky.js';
 import { createWeather } from './rain/index.js';
+import { STORM_FALLOFF } from './rain/shared.js';
 
 /**
  * Colour grade, folded into the tone-mapping function so every path gets it
@@ -118,9 +119,12 @@ function aerialFogChunks(sunColor) {
 		vec3 fogTint = fogColor;
 		if ( fogNear < 0.0 ) {
 			// Rain (rain/index.js): falling water hangs in the air from the lens
-			// outward, with no clear stretch first, and it is the same grey in
-			// every direction. The near distance carries the mean free path.
-			fogFactor = 1.0 - exp( length( vFogRay ) / fogNear );
+			// outward, with no clear stretch first. The near distance carries the
+			// mean free path and the far one how much darker the cloud is straight
+			// up than at the horizon, so a hill fades into the sky behind it.
+			float fogDist = length( vFogRay );
+			fogFactor = 1.0 - exp( fogDist / fogNear );
+			fogTint *= mix( 1.0, fogFar, 1.0 - exp( - max( vFogRay.y, 0.0 ) / fogDist * ${STORM_FALLOFF} ) );
 			#ifdef TONE_MAPPING
 				fogTint = toneMapping( fogTint );
 			#endif
