@@ -19,16 +19,24 @@ export function smoothstep(a, b, t) {
   return t * t * (3 - 2 * t);
 }
 
+// A circuit asks for this noise some ten million times, and neighbouring asks
+// share a lattice square, so the corners of the last few thousand squares are
+// kept: the values are the same to the last bit and most sines are saved.
+const SQUARES = 1 << 13;
+const squareX = new Int32Array(SQUARES).fill(0x7fffffff), squareY = new Int32Array(SQUARES), corners = new Float64Array(SQUARES * 4);
+
 export function valueNoise(x, y) {
   const xi = Math.floor(x), yi = Math.floor(y);
+  const slot = (Math.imul(xi, 0x9e3779b1) ^ Math.imul(yi, 0x85ebca77)) >>> 19, o = slot * 4;
+  if (squareX[slot] !== xi || squareY[slot] !== yi) {
+    squareX[slot] = xi; squareY[slot] = yi;
+    corners[o] = hashFn(xi, yi); corners[o + 1] = hashFn(xi + 1, yi);
+    corners[o + 2] = hashFn(xi, yi + 1); corners[o + 3] = hashFn(xi + 1, yi + 1);
+  }
   const xf = x - xi, yf = y - yi;
-  const a = hashFn(xi, yi);
-  const b = hashFn(xi + 1, yi);
-  const c = hashFn(xi, yi + 1);
-  const d = hashFn(xi + 1, yi + 1);
-  const u = smoothstep(0, 1, xf);
-  const v = smoothstep(0, 1, yf);
-  return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+  const u = xf * xf * (3 - 2 * xf);
+  const v = yf * yf * (3 - 2 * yf);
+  return (corners[o] * (1 - u) + corners[o + 1] * u) * (1 - v) + (corners[o + 2] * (1 - u) + corners[o + 3] * u) * v;
 }
 
 export function fractalNoise(x, y, oct) {

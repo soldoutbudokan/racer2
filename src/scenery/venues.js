@@ -269,8 +269,8 @@ function clearVegetation(scene, footprints) {
   const relative = new THREE.Matrix4(), instanceBounds = new THREE.Box3();
   const sites = footprints.map((site) => ({ ...site, cos: Math.cos(site.yaw), sin: Math.sin(site.yaw) }));
   // Existing pit buildings publish their measured vertical extent too. Test
-  // the complete vegetation geometry against that volume: a large stone-pine
-  // canopy can reach the roof even when its trunk clears the usual margin.
+  // the complete vegetation geometry against that volume: a large crown can
+  // reach the roof even when its trunk clears the usual margin.
   const volumes = footprints.filter((site) => Number.isFinite(site.maxY)).map((site) => ({
     inverse: new THREE.Matrix4().compose(new THREE.Vector3(site.x, 0, site.z),
       new THREE.Quaternion().setFromAxisAngle(UP, site.yaw), ONE).invert(),
@@ -278,23 +278,12 @@ function clearVegetation(scene, footprints) {
       new THREE.Vector3(-site.width / 2 - 0.25, site.minY - 0.1, -site.depth / 2 - 0.25),
       new THREE.Vector3(site.width / 2 + 0.25, site.maxY + 0.25, site.depth / 2 + 0.25)),
   }));
-  // Tree LODs share instance matrices but not geometry: a distant canopy, a
-  // mid-range card and its trunk all have different bounds. Test every tree
-  // level with one union box so a stand never keeps a card its trunk lost.
-  const treeBounds = new THREE.Box3();
-  if (volumes.length) scene.traverse((mesh) => {
-    if (!mesh.isInstancedMesh || !mesh.name.startsWith('trees-')) return;
-    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-    treeBounds.union(mesh.geometry.boundingBox);
-  });
   let removed = 0;
   scene.traverse((mesh) => {
     if (!mesh.isInstancedMesh) return;
-    const isTree = mesh.name.startsWith('trees-');
-    const baseMargin = isTree ? 6.5 : VEGETATION_MARGINS[mesh.name];
+    const baseMargin = mesh.name.startsWith('trees-') ? 6.5 : VEGETATION_MARGINS[mesh.name];
     if (baseMargin === undefined) return;
     if (volumes.length && !mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-    const bounds = isTree ? treeBounds : mesh.geometry.boundingBox;
     const scaled = mesh.name === 'desertRocks';
     let kept = 0;
     for (let i = 0; i < mesh.count; i++) {
@@ -309,7 +298,7 @@ function clearVegetation(scene, footprints) {
         return Math.abs(site.cos * dx - site.sin * dz) < site.width / 2 + margin && Math.abs(site.sin * dx + site.cos * dz) < site.depth / 2 + margin;
       }) || volumes.some((volume) => {
         relative.multiplyMatrices(volume.inverse, world);
-        instanceBounds.copy(bounds).applyMatrix4(relative);
+        instanceBounds.copy(mesh.geometry.boundingBox).applyMatrix4(relative);
         return volume.bounds.intersectsBox(instanceBounds);
       });
       if (excluded) { removed++; continue; }

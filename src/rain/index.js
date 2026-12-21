@@ -6,6 +6,7 @@ import { createSpray } from './spray.js';
 import { createLamps } from './lamps.js';
 import { createRainfall } from './rainfall.js';
 import { makeHeadlight } from '../carModels/carMaterials.js';
+import { forest, lightForest } from '../scenery/forest/crownLight.js';
 
 /**
  * The weather switch, and the order of a rainy frame.
@@ -112,6 +113,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     sun.color.set(look.sun); sun.intensity = look.sunIntensity;
     hemi.color.set(look.hemiSky); hemi.groundColor.set(look.hemiGround); hemi.intensity = look.hemi;
     fill.intensity = rain ? 0 : dry.fill;
+    lightForest(look.sunDir, kind);
     makeHeadlight().emissiveIntensity = rain ? 7 : dry.headlight;
     scene.environment = rain ? wetEnv : dryEnv;
     rainFog.color.copy(storm.uStormLow.value);
@@ -147,6 +149,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     setSize(w, h) { size.w = w; size.h = h; resize(); },
     /** Once per frame, after the cars and cameras have moved. */
     update(dt, cars, sprayScale) {
+      forest.uForestTime.value += dt;
       if (!fx) return;
       now += dt;
       storm.uStormTime.value = now;

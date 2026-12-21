@@ -29,6 +29,9 @@ import { fractalNoise, ridgedNoise, smoothstep } from './noise.js';
 // metres, so materials divide by this (see makeGroundMaterial in track.js).
 export const TERRAIN_UV_METRES = 1;
 
+// What a closed wood leaves of the grass colour (linear multiplier).
+const LITTER = [0.44, 0.36, 0.3];
+
 const PRESETS = {
   // Parkland / farmland circuits: long low swells with hedged fields.
   grass: {
@@ -314,5 +317,15 @@ export function makeTerrain(frames, opts = {}) {
   far.name = 'terrain-far';
   mesh.add(far);
 
-  return { height, slope, mesh, flatR, rampR, centre: { x: cx, z: cz } };
+  // Leaf litter and shade under trees: `cover(x, z)` says how closed the
+  // wood is over a point, 0 to 1.
+  function shade(cover) {
+    for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
+      const c = cover(xs[i], zs[j]);
+      if (c > 0) for (let k = 0; k < 3; k++) colors[(j * NX + i) * 3 + k] *= 1 - c * (1 - LITTER[k]);
+    }
+    colAttr.needsUpdate = true;
+  }
+
+  return { height, slope, shade, mesh, flatR, rampR, centre: { x: cx, z: cz } };
 }

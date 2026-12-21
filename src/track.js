@@ -279,7 +279,9 @@ export function createTrack(scene, world, materials, def) {
   if (theme.brakeMarkers) addBrakeMarkers(group, frames, curvature, D);
 
   // ---- Scenery (theme-selected) ----
-  if (theme.trees) { beginStream('trees'); scatterTrees(group, frames, { ...theme.trees, terrain }); }
+  const forest = theme.trees ? scatterTrees(group, frames, { ...theme.trees, terrain }) : null;
+  // The trees near a camera are models, put in place before each view.
+  scene.onBeforeRender = (renderer, _scene, camera) => forest?.show(renderer, camera);
   if (theme.sidewalks) addSidewalks(group, frames, D);
   if (theme.buildings) {
     beginStream('buildings');
@@ -332,6 +334,7 @@ export function createTrack(scene, world, materials, def) {
   layGround(group);
 
   function dispose() {
+    scene.onBeforeRender = () => {};
     scene.remove(group);
     disposeObject3D(group);
     for (const b of bodies) world.removeBody(b);
