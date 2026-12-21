@@ -897,7 +897,9 @@ export function addSkidMarks(scene, frames, curvature, lineOffset, arcLens) {
           ROAD_LIFT + roadCrownY(l, hw) + 0.006,
           f.pos.z + f.left.z * l
         );
-        colors.push(0.09, 0.09, 0.10, a);
+        // Black, so the blend only ever takes light away. The material is
+        // unlit: a mark with any brightness of its own glows in shade.
+        colors.push(0, 0, 0, a);
       }
       if (k > i0) {
         const v = base + (k - i0) * 2;
@@ -955,13 +957,17 @@ export function addSkidMarks(scene, frames, curvature, lineOffset, arcLens) {
 
 /**
  * Aggregate: a height field of stamped stone chips, turned into a normal map
- * and a roughness map. One octave of generic fractal noise (what this used to
- * be) has no chips in it at all — it reads as crumpled paper. Stamping actual
- * ellipses gives each chip a facet that catches the low sun as a directional
- * highlight, and lets the size distribution be right (a lot of 5 mm fines,
- * a few 20 mm stones).
+ * with the roughness in its alpha. One octave of generic fractal noise (what
+ * this used to be) has no chips in it at all — it reads as crumpled paper.
+ * Stamping actual ellipses gives each chip a facet that catches the low sun as
+ * a directional highlight, and lets the size distribution be right (a lot of
+ * 5 mm fines, a few 20 mm stones).
+ *
+ * The gloss has to sit on the same chips as the relief. It used to be a second
+ * texture stretched to nearly five times their size, so toward the sun the
+ * road broke out in pale blobs a quarter of a metre across.
  */
-function makeAggregateMaps(size = 512) {
+function makeAggregateMap(size = 512) {
   const h = new Float32Array(size * size);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -993,45 +999,31 @@ function makeAggregateMaps(size = 512) {
     }
   }
 
-  const mk = (fn) => {
-    const c = document.createElement('canvas');
-    c.width = c.height = size;
-    const ctx = c.getContext('2d');
-    const img = ctx.createImageData(size, size);
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        const px = fn(x, y);
-        const i = (y * size + x) * 4;
-        img.data[i] = px[0] * 255;
-        img.data[i + 1] = px[1] * 255;
-        img.data[i + 2] = px[2] * 255;
-        img.data[i + 3] = 255;
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-    const t = new THREE.CanvasTexture(c);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.needsUpdate = true;
-    return t;
-  };
-
   const at = (x, y) => h[((y % size) + size) % size * size + (((x % size) + size) % size)];
   const strength = 2.6;
-  const normalTex = mk((x, y) => {
-    const dx = (at(x + 1, y) - at(x - 1, y)) * strength;
-    const dy = (at(x, y + 1) - at(x, y - 1)) * strength;
-    const len = Math.hypot(-dx, -dy, 1);
-    return [(-dx / len) * 0.5 + 0.5, (-dy / len) * 0.5 + 0.5, (1 / len) * 0.5 + 0.5];
-  });
-  const roughTex = mk((x, y) => {
-    // Chip faces are polished by tyres; the bitumen matrix between them is
-    // dead matt. Plus a slow macro sheen so the whole road is not one gloss.
-    const chip = Math.min(1, at(x, y) * 1.3);
-    const macro = fractalNoise(x / size * 2.5 + 4, y / size * 2.5 + 9, 3);
-    const v = 0.97 - chip * 0.26 - macro * 0.10;
-    return [v, v, v];
-  });
-  return { normalTex, roughTex };
+  // Rows run up the texture's v axis here. A canvas would be flipped on
+  // upload, which turns the green channel over and lights every chip as a pit.
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (at(x + 1, y) - at(x - 1, y)) * strength;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * strength;
+      const len = Math.hypot(dx, dy, 1);
+      const o = (y * size + x) * 4;
+      data[o] = (-dx / len * 0.5 + 0.5) * 255;
+      data[o + 1] = (-dy / len * 0.5 + 0.5) * 255;
+      data[o + 2] = (1 / len * 0.5 + 0.5) * 255;
+      // Chip faces are polished by tyres; the bitumen between them is matt.
+      data[o + 3] = (0.98 - Math.min(1, at(x, y) * 1.3) * 0.24) * 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 export function makeAsphaltMaterial() {
@@ -1047,41 +1039,58 @@ export function makeAsphaltMaterial() {
     // hairline cracks that cover any asphalt over a few years old.
     const cz = fractalNoise(x * 9 + 21, y * 9 + 13, 3);
     const crack = 1 - smoothstep(0.0, 0.022, Math.abs(cz - 0.5));
-    let v = 0.116 + grain * 0.074 + patch * 0.030;
-    if (speck > 0.70) v += 0.085;     // limestone chip catching light
-    if (speck < 0.15) v -= 0.038;     // bitumen void
+    // Worn asphalt reflects about a tenth of the light that reaches it. At
+    // the quarter of that this once had, the road was too near black for a
+    // shadow, a skid mark or the racing line to darken it any further.
+    let v = 0.297 + grain * 0.066 + patch * 0.028;
+    if (speck > 0.70) v += 0.075;     // limestone chip catching light
+    if (speck < 0.15) v -= 0.045;     // bitumen void
     v -= crack * 0.045;
-    // Asphalt aggregate is slate, a hair blue of neutral. The sky fill adds
-    // its own blue in shade, so any more than this reads as a navy road.
-    return [v * 0.985, v * 0.99, v * 1.015];
+    // Neutral: the sky fill adds its own blue, and any in here on top of it
+    // reads as a navy road.
+    return [v, v * 0.994, v * 0.984];
   }, 0.12), 'asphalt');
   colorTex.wrapS = colorTex.wrapT = THREE.RepeatWrapping;
   colorTex.anisotropy = 16;
   colorTex.colorSpace = THREE.SRGBColorSpace;
 
-  // The road's UVs are in 4 m tile units, so these repeats are in tiles: the
-  // aggregate wants a much tighter footprint than the albedo, and the gloss
-  // variation a much looser one. (Per-map transforms; three has had separate
-  // uv transforms per texture slot since r151 — makeGrassMaterial already
-  // relies on it.)
-  const { normalTex, roughTex } = makeAggregateMaps(512);
-  normalTex.repeat.set(2.6, 2.6);
-  normalTex.anisotropy = 8;
-  roughTex.repeat.set(0.55, 0.55);
+  // The road's UVs are in 4 m tile units, so this repeat is in tiles: the
+  // aggregate wants a much tighter footprint than the albedo.
+  const chips = makeAggregateMap(512);
+  chips.repeat.set(2.6, 2.6);
+  chips.anisotropy = 8;
 
-  return new THREE.MeshStandardMaterial({
+  const material = new THREE.MeshStandardMaterial({
     map: colorTex,
     vertexColors: true,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(1.05, 1.05),
-    roughnessMap: roughTex,
+    normalMap: chips,
+    normalScale: new THREE.Vector2(0.8, 0.8),
     roughness: 0.92,
     metalness: 0.0,
-    envMapIntensity: 0.55,
+    envMapIntensity: 0.3,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', /* glsl */`
+	vec4 chip = texture2D( normalMap, vNormalMapUv );
+	vec3 mapN = chip.xyz * 2.0 - 1.0;
+	float chipLen = min( length( mapN ), 0.999 );
+	mapN.xy *= normalScale;
+	normal = normalize( tbn * mapN );
+	// Rubber and sealant are smoother than dry stone, and they are what
+	// darkens the vertex colour, so the racing line shines toward the sun.
+	roughnessFactor *= chip.a - 0.30 * ( 1.0 - min( vColor.g, 1.0 ) );
+	// Where the chips are too small to see, their mip averages to a shorter
+	// normal. That missing length is the spread of the facets, and it belongs
+	// in the roughness: left out, the distant road goes glossy and sparkles.
+	float chipSpread = ( 1.0 - chipLen * chipLen ) / ( chipLen * ( 3.0 - chipLen * chipLen ) );
+	roughnessFactor = pow( min( pow( roughnessFactor, 4.0 ) + chipSpread * normalScale.x * normalScale.x, 1.0 ), 0.25 );
+`);
+  };
+  material.customProgramCacheKey = () => 'asphalt';
+  return material;
 }
 
 /**

@@ -151,6 +151,8 @@ export function createTrack(scene, world, materials, def) {
   );
   lineRight.position.y = 0.016;
   group.add(lineRight);
+  // Without this the paint stays sunlit where a shadow crosses the road.
+  lineLeft.receiveShadow = lineRight.receiveShadow = true;
 
   // ---- Profiled 3D kerbs with rumble ripples at every corner ----
   // Threshold ≈ corners tighter than ~150 m radius, padded a few frames out.
