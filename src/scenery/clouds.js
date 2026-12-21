@@ -645,6 +645,7 @@ function buildBatch(quads, texture, center, renderOrder) {
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.renderOrder = renderOrder;
+  mesh.name = 'cloudscape';
   mesh.matrixAutoUpdate = false;
   hideFromOverridePasses(mesh);
   return mesh;

@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { GRAPHICS, renderPixelRatio, createGraphicsController } from './graphics.js';
 import { DepthAOPass, FinishPass } from './postfx.js';
 import { createSky, SKY_DEFAULTS } from './sky.js';
+import { createWeather } from './rain/index.js';
 
 /**
  * Colour grade, folded into the tone-mapping function so every path gets it
@@ -115,7 +116,16 @@ function aerialFogChunks(sunColor) {
 	#else
 		float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
 		vec3 fogTint = fogColor;
-		if ( fogFar >= ${AERIAL_MIN_FOG_FAR.toFixed(1)} ) {
+		if ( fogNear < 0.0 ) {
+			// Rain (rain/index.js): falling water hangs in the air from the lens
+			// outward, with no clear stretch first, and it is the same grey in
+			// every direction. The near distance carries the mean free path.
+			fogFactor = 1.0 - exp( length( vFogRay ) / fogNear );
+			#ifdef TONE_MAPPING
+				fogTint = toneMapping( fogTint );
+			#endif
+			fogTint = linearToOutputTexel( vec4( fogTint, 1.0 ) ).rgb;
+		} else if ( fogFar >= ${AERIAL_MIN_FOG_FAR.toFixed(1)} ) {
 			float fogDist = length( vFogRay );
 			// Optical depth through air whose density falls off exponentially
 			// with height, relative to a level ray at the ground.
@@ -205,13 +215,19 @@ export function createScene(canvas) {
   scene.add(sun);
   scene.add(sun.target);
 
-  const sunDir = sunPos.clone().normalize();
+  const sunDir = new THREE.Vector3(), shadowRight = new THREE.Vector3(), shadowUp = new THREE.Vector3();
   let shadowTexel = (2 * s) / 1024;
-  // The shadow camera looks down -sunDir with world up as its up vector, so
-  // the axes of the shadow map's image are fixed for the whole race (three's
-  // lookAt: right = up x z, up' = z x right).
-  const shadowRight = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), sunDir).normalize();
-  const shadowUp = new THREE.Vector3().crossVectors(sunDir, shadowRight).normalize();
+  // Which way the light comes from. The shadow camera looks down -sunDir with
+  // world up as its up vector, so the axes of the shadow map's image stay the
+  // same until the weather changes (three's lookAt: right = up x z, up' = z x
+  // right). Returns the direction in use.
+  function aimSun(direction) {
+    if (direction) sunDir.copy(direction).normalize();
+    shadowRight.crossVectors(new THREE.Vector3(0, 1, 0), sunDir).normalize();
+    shadowUp.crossVectors(sunDir, shadowRight).normalize();
+    return sunDir;
+  }
+  aimSun(sunPos);
   // How far ahead of the car, along the camera's view over the ground, the
   // shadowed square is centred. Centred on the car, half the map was spent
   // on road the chase camera has already passed; led by 40 m, shadows reach
@@ -258,14 +274,17 @@ export function createScene(canvas) {
   const envScene = new THREE.Scene();
   envScene.add(new THREE.Mesh(sky.mesh.geometry, sky.mesh.material).copy(sky.mesh));
   const ENV = { uIntensity: 3.2, uDisc: 6, uSaturation: 0.45, uGroundMix: 1 };
-  const shown = {};
-  for (const k in ENV) { shown[k] = sky.uniforms[k].value; sky.uniforms[k].value = ENV[k]; }
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  pmrem.compileCubemapShader();
-  const env = pmrem.fromScene(envScene, 0.04).texture;
+  function captureEnv(settings = ENV) {
+    const shown = {};
+    for (const k in settings) { shown[k] = sky.uniforms[k].value; sky.uniforms[k].value = settings[k]; }
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const env = pmrem.fromScene(envScene, 0.04).texture;
+    pmrem.dispose();
+    for (const k in settings) sky.uniforms[k].value = shown[k];
+    return env;
+  }
+  const env = captureEnv();
   scene.environment = env;
-  pmrem.dispose();
-  for (const k in ENV) sky.uniforms[k].value = shown[k];
 
   // Atmospheric haze, pushed far back so the circuit itself stays crisp and
   // only the distant scenery melts into the horizon. Each circuit replaces
@@ -276,11 +295,27 @@ export function createScene(canvas) {
   // are allocated lazily for High, then released when leaving it.
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  composer.addPass(new FinishPass());
+  const finish = new FinishPass();
+  composer.addPass(finish);
   // No pass swaps buffers, so this is where the scene is always drawn.
   const sceneTarget = composer.readBuffer;
   let gtao = null, bloom = null;
   let activePreset = 'balanced', activeScale = 1;
+
+  const weather = finish.weather = createWeather({
+    renderer, scene, camera, sky, sun, hemi, fill, aimSun, captureEnv, dryEnv: env, sceneTarget, finish,
+    onChange: keepDepth,
+  });
+
+  // The occlusion pass and the rain both read the scene's depth, so while
+  // either is on it has to be a texture. Disposing the target makes three
+  // rebuild it with, or without, the attachment.
+  function keepDepth() {
+    const wanted = activePreset === 'high' || (weather.raining && activePreset !== 'performance');
+    if (wanted === !!sceneTarget.depthTexture) return;
+    sceneTarget.dispose();
+    sceneTarget.depthTexture = wanted ? new THREE.DepthTexture(sceneTarget.width, sceneTarget.height) : null;
+  }
 
   function resize() {
     const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
@@ -296,11 +331,8 @@ export function createScene(canvas) {
 
   function applyGraphics(preset, scale) {
     activePreset = preset; activeScale = scale;
+    keepDepth();
     if (preset === 'high' && !gtao) {
-      // AO samples the scene's depth, so it has to be a texture while High is
-      // on. Disposing the target makes three rebuild it with the attachment.
-      sceneTarget.depthTexture = new THREE.DepthTexture();
-      sceneTarget.dispose();
       gtao = new DepthAOPass(scene, camera);
       bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.12, 0.5, 1.05);
       composer.insertPass(gtao, 1);
@@ -309,8 +341,6 @@ export function createScene(canvas) {
       composer.removePass(gtao); composer.removePass(bloom);
       gtao.dispose(); bloom.dispose();
       gtao = null; bloom = null;
-      sceneTarget.dispose();          // takes the depth texture with it
-      sceneTarget.depthTexture = null;
     }
     const shadowSize = GRAPHICS[preset].shadow;
     if (sun.shadow.mapSize.x !== shadowSize) {
@@ -325,10 +355,12 @@ export function createScene(canvas) {
   const graphics = createGraphicsController(applyGraphics, saved);
   const renderComposer = composer.render.bind(composer);
   composer.render = (dt) => {
-    if (activePreset === 'performance') renderer.render(scene, camera);
-    else renderComposer(dt);
+    if (activePreset === 'performance') {
+      renderer.render(scene, camera);
+      weather.drawDirect(camera, renderer.domElement.width, renderer.domElement.height);
+    } else renderComposer(dt);
   };
   window.addEventListener('resize', resize);
 
-  return { renderer, scene, camera, composer, sun, updateShadowTarget, graphics };
+  return { renderer, scene, camera, composer, sun, updateShadowTarget, graphics, weather };
 }

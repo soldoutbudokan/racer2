@@ -1,0 +1,189 @@
+import * as THREE from 'three';
+import { rainNoise } from './noise.js';
+import { storm, wet, GROUND_ORDER } from './shared.js';
+import { createMirror } from './mirror.js';
+import { createSpray } from './spray.js';
+import { createLamps } from './lamps.js';
+import { createRainfall } from './rainfall.js';
+import { makeHeadlight } from '../carModels/carMaterials.js';
+
+/**
+ * The weather switch, and the order of a rainy frame.
+ *
+ *   sky, scenery and cars   as in the dry, under the rain cloud's light
+ *   mirror                  what the wet ground reflects, worked out from the
+ *                           frame so far (mirror.js)
+ *   road, paint and kerbs   drawn last of the solid things, reading the mirror
+ *   spray and lamp glows    gathered into a small buffer (spray.js, lamps.js)
+ *   final colour pass       looks at the frame through that buffer (postfx.js)
+ *   falling rain            over the finished picture (rainfall.js)
+ *
+ * Performance and split screen draw straight to the canvas and have no frame
+ * to read back: there the road mirrors the sky alone, and spray, glows and
+ * rain are blended over it.
+ *
+ * Everything here is created when it starts to rain and freed when it stops.
+ */
+
+const RAIN = {
+  // Light comes from the whole cloud. What little direction it has is from
+  // nearly overhead, so shadows are pools under things, not shapes beside them.
+  sunDir: new THREE.Vector3(0.20, 1, 0.13).normalize(),
+  sun: 0xe2e9ee, sunIntensity: 1.15,
+  hemiSky: 0xc2ccd3, hemiGround: 0x34372f, hemi: 0.95,
+  ground: 0x2b2e2c,
+  // Metres of falling rain that hide 63 % of what is behind them.
+  visibility: 430,
+};
+
+export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, aimSun, dryEnv, captureEnv, sceneTarget, finish, onChange }) {
+  const dry = {
+    sunDir: aimSun().clone(), sun: sun.color.clone(), sunIntensity: sun.intensity,
+    hemiSky: hemi.color.clone(), hemiGround: hemi.groundColor.clone(), hemi: hemi.intensity,
+    fill: fill.intensity, headlight: makeHeadlight().emissiveIntensity,
+  };
+  const rainFog = new THREE.Fog(0x000000, -RAIN.visibility, 1e6);
+  const soft = { tDepth: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) }, uNearFar: { value: new THREE.Vector2(1, 2) } };
+  const over = { tDepth: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) }, uNearFar: { value: new THREE.Vector2(1, 2) } };
+  const size = { w: 1, h: 1 };
+  let kind = 'dry', track = null, clouds = [], wetEnv = null, fx = null, now = 0;
+
+  // An empty draw that sorts between the scenery and the ground: by the time
+  // it comes up the frame holds all there is to reflect.
+  const barrier = new THREE.Mesh(
+    new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(9), 3)),
+    new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false }));
+  barrier.name = 'rain-mirror-barrier';
+  barrier.frustumCulled = false;
+  barrier.renderOrder = GROUND_ORDER - 1;
+  barrier.visible = false;
+  barrier.onBeforeRender = (r, _scene, cam) => {
+    if (fx && r.getRenderTarget() === sceneTarget) fx.mirror.render(r, cam, sceneTarget, fx.spray.target.texture);
+    else wet.uWetScreen.value.z = 0;
+  };
+  scene.add(barrier);
+
+  function start() {
+    storm.tStormNoise.value = rainNoise();
+    const lamps = createLamps(soft);
+    const spray = createSpray({ lamps: lamps.uniforms, soft });
+    const mirror = createMirror(lamps.uniforms);
+    const rainfall = createRainfall(over);
+    spray.scene.add(lamps.glows);
+    const drops = new THREE.Scene();
+    drops.add(rainfall.streaks);
+    fx = { lamps, spray, mirror, rainfall, drops };
+    // Spray is lit by the cloud from every side, and by its own neighbours.
+    spray.uniforms.uSky.value.copy(storm.uStormLow.value).lerp(storm.uStormHigh.value, 0.12).multiplyScalar(1.5);
+    if (!wetEnv) {
+      const ground = sky.uniforms.uGround.value, was = ground.getHex();
+      ground.setHex(RAIN.ground);
+      wetEnv = captureEnv();
+      ground.setHex(was);
+    }
+    resize();
+  }
+  function stop() {
+    for (const part of ['lamps', 'spray', 'mirror', 'rainfall']) fx[part].dispose();
+    fx = null;
+  }
+
+  function resize() {
+    if (!fx) return;
+    fx.mirror.setSize(size.w, size.h);
+    fx.spray.setSize(size.w, size.h);
+    over.uTexel.value.set(1 / size.w, 1 / size.h);
+    const u = finish.mist;
+    u.uMist.value = 1;
+    u.tThick.value = fx.spray.target.texture;
+    u.uThickSize.value.set(fx.spray.target.width, fx.spray.target.height);
+  }
+
+  function apply() {
+    const rain = kind === 'rain', look = rain ? RAIN : dry;
+    sky.uniforms.uStorm.value = rain ? 1 : 0;
+    wet.uWet.value = rain ? 1 : 0;
+    if (rain && !fx) start();
+    if (!rain && fx) stop();
+    finish.mist.uMist.value = rain ? 1 : 0;
+    aimSun(look.sunDir);
+    sun.color.set(look.sun); sun.intensity = look.sunIntensity;
+    hemi.color.set(look.hemiSky); hemi.groundColor.set(look.hemiGround); hemi.intensity = look.hemi;
+    fill.intensity = rain ? 0 : dry.fill;
+    makeHeadlight().emissiveIntensity = rain ? 7 : dry.headlight;
+    scene.environment = rain ? wetEnv : dryEnv;
+    rainFog.color.copy(storm.uStormLow.value);
+    if (rain) scene.fog = rainFog;
+    else if (track?.fog) scene.fog = track.fog;
+    for (const cloud of clouds) cloud.visible = !rain;
+    barrier.visible = rain;
+  }
+
+  function direct(on) {
+    fx.spray.useDirect(on); fx.lamps.useDirect(on); fx.rainfall.useDirect(on);
+  }
+
+  return {
+    get kind() { return kind; },
+    get raining() { return kind === 'rain'; },
+    set(next) {
+      next = next === 'rain' ? 'rain' : 'dry';
+      if (next === kind) return;
+      kind = next;
+      apply();
+      onChange?.();
+    },
+    /** Take over a newly built circuit's sky and fog. */
+    fitTrack(next) {
+      track = next;
+      clouds = [];
+      track.group.traverse((o) => { if (o.name === 'cloudscape') clouds.push(o); });
+      apply();
+      this.clear();
+    },
+    setSize(w, h) { size.w = w; size.h = h; resize(); },
+    /** Once per frame, after the cars and cameras have moved. */
+    update(dt, cars, sprayScale) {
+      if (!fx) return;
+      now += dt;
+      storm.uStormTime.value = now;
+      fx.spray.update(dt, now, cars, sprayScale);
+      fx.lamps.update(cars, camera, now);
+    },
+    /** The field has been put back on the grid: nothing hangs in the air. */
+    clear() { fx?.spray.clear(); fx?.lamps.clear(); },
+
+    // ---- Called by the final pass, with the frame drawn into `from` ----
+    gather(r, from) {
+      if (!fx) return;
+      direct(false);
+      soft.tDepth.value = over.tDepth.value = finish.mist.tDepth.value = from.depthTexture;
+      soft.uNearFar.value.set(camera.near, camera.far);
+      over.uNearFar.value.copy(soft.uNearFar.value);
+      finish.mist.uNearFar.value.copy(soft.uNearFar.value);
+      fx.spray.upload();
+      fx.spray.render(r, camera);
+    },
+    overlay(r, into) {
+      if (!fx) return;
+      fx.rainfall.aim(camera, now, into.width, into.height);
+      const auto = r.autoClear;
+      r.autoClear = false;            // the picture is already in there
+      r.setRenderTarget(into);
+      r.render(fx.drops, camera);
+      r.autoClear = auto;
+    },
+    /** Over a frame that went straight to the canvas. */
+    drawDirect(view, width, height) {
+      if (!fx) return;
+      const auto = renderer.autoClear;
+      renderer.autoClear = false;
+      direct(true);
+      fx.spray.upload();
+      renderer.render(fx.spray.scene, view);
+      fx.rainfall.aim(view, now, width, height);
+      renderer.render(fx.drops, view);
+      renderer.autoClear = auto;
+    },
+  };
+}

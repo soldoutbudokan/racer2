@@ -1,0 +1,312 @@
+import * as THREE from 'three';
+import { makeRandom } from '../scenery/rng.js';
+import { storm } from './shared.js';
+import { MAX_LAMPS } from './mirror.js';
+
+/**
+ * Water thrown up by the cars.
+ *
+ * Each puff is a soft ball of mist that knows where and when it was born; the
+ * vertex shader works out where it has drifted to, so a puff costs the CPU one
+ * write in its life. Two kinds are laid along the road by distance, not by
+ * time, so a plume has no gaps at speed and no clumps when a frame runs long:
+ *
+ *   sheet  low, bright and torn, straight off the tyres
+ *   wake   the big slow cloud the car's own wake lifts behind it
+ *
+ * Puffs are not blended as pictures of smoke. Each adds its thickness, and its
+ * thickness times its light, to a small buffer; the frame is then dimmed once
+ * by the total. The result does not depend on drawing order, so nothing pops
+ * as puffs pass each other, and a hundred thin layers read as one volume.
+ */
+const CAPACITY = 2600;
+
+const VERTEX = /* glsl */`
+attribute vec4 aFrom;     // where it was born, and when
+attribute vec4 aSpeed;    // how fast it left, and how long it lasts
+attribute vec4 aForm;     // size at birth, size at the end, thickness, a random number
+uniform float uNow;
+uniform vec3 uWind;
+uniform vec3 uSky;
+uniform vec4 uLampAt[ ${MAX_LAMPS} ];
+uniform vec4 uLampGlow[ ${MAX_LAMPS} ];
+uniform vec4 uLampAim[ ${MAX_LAMPS} ];
+uniform int uLampCount;
+varying vec2 vAt;
+varying vec4 vPuff;       // thickness, size, distance, random number
+varying vec3 vLight;
+varying float vLift;
+void main() {
+	float age = uNow - aFrom.w, t = age / aSpeed.w;
+	vAt = position.xy;
+	if ( age < 0.0 || t >= 1.0 ) { gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 ); return; }
+	// Flung with the car, then slowed by the air until it only drifts.
+	const float DRAG = 0.42;
+	vec3 at = aFrom.xyz + uWind * age + ( aSpeed.xyz - uWind ) * DRAG * ( 1.0 - exp( - age / DRAG ) );
+	at.y -= 0.16 * age * age;
+	float size = mix( aForm.x, aForm.y, 1.0 - exp( - 2.4 * t ) ) * ( 1.0 + 0.35 * t );
+	at.y = max( at.y, size * 0.30 );
+	vec4 mv = viewMatrix * vec4( at, 1.0 );
+
+	// Young puffs are drawn out along the way they are flying.
+	vec2 flight = ( viewMatrix * vec4( aSpeed.xyz, 0.0 ) ).xy;
+	float pace = length( flight );
+	vec2 axis = pace > 0.5 ? flight / pace : vec2( 1.0, 0.0 );
+	float young = 1.0 - t;
+	float stretch = 1.0 + min( pace * 0.035, 1.6 ) * young * young;
+	mv.xy += ( axis * vAt.x * stretch + vec2( - axis.y, axis.x ) * vAt.y ) * size;
+	gl_Position = projectionMatrix * mv;
+
+	float away = - mv.z;
+	float thick = aForm.z * pow( aForm.x / size, 1.15 );
+	thick *= smoothstep( 0.0, 0.07, t ) * pow( young, 1.4 );
+	thick *= smoothstep( 1.2, 5.5, away );        // never a wall right at the lens
+	vPuff = vec4( thick, size, away, aForm.w );
+	vLift = ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).y;
+
+	vec3 light = uSky * ( 0.80 + 0.28 * smoothstep( 0.0, 2.4, at.y ) ) * ( 0.93 + 0.14 * aForm.w );
+	for ( int i = 0; i < ${MAX_LAMPS}; i ++ ) {
+		if ( i >= uLampCount ) break;
+		vec3 off = at - uLampAt[ i ].xyz;
+		float d2 = dot( off, off );
+		float lit = 0.30 + 0.70 * max( dot( off / sqrt( d2 + 1e-3 ), uLampAim[ i ].xyz ), 0.0 );
+		light += uLampGlow[ i ].rgb * uLampAim[ i ].w * lit / ( d2 + 0.55 * size * size + 0.35 );
+	}
+	vLight = light;
+}
+`;
+
+const FRAGMENT = /* glsl */`
+uniform sampler2D tStormNoise;
+uniform float uNow;
+#ifdef SOFT
+uniform highp sampler2D tDepth;
+uniform vec2 uTexel;
+uniform vec2 uNearFar;
+#endif
+varying vec2 vAt;
+varying vec4 vPuff;
+varying vec3 vLight;
+varying float vLift;
+void main() {
+	float d2 = dot( vAt, vAt );
+	if ( d2 > 1.0 ) discard;
+	float body = exp( - 3.0 * d2 ) - 0.0498;
+	// Torn by the air: billows, with threads pulled upward through them.
+	vec2 q = vAt * ( 0.10 + 0.035 * vPuff.y ) + vec2( vPuff.w * 7.3, vPuff.w * 3.1 );
+	float billow = texture2D( tStormNoise, q + vec2( 0.0, - uNow * 0.035 ) ).r;
+	float thread = texture2D( tStormNoise, q * vec2( 2.6, 1.1 ) + vec2( 0.31, - uNow * 0.06 ) ).b;
+	float torn = smoothstep( 0.22, 0.80, billow * 0.62 + thread * 0.38 );
+	float thick = vPuff.x * body * mix( 0.35, 1.75, torn );
+	#ifdef SOFT
+		// Only the part of the ball in front of whatever is behind it counts.
+		float z = texture2D( tDepth, gl_FragCoord.xy * uTexel ).x;
+		float behind = uNearFar.x * uNearFar.y / ( uNearFar.y - z * ( uNearFar.y - uNearFar.x ) );
+		thick *= clamp( ( behind - vPuff.z ) / ( vPuff.y * 1.1 ) + 0.5, 0.0, 1.0 );
+	#endif
+	vec3 light = vLight * ( 1.0 + 0.10 * vAt.y );
+	#ifdef SOFT
+		gl_FragColor = vec4( light * thick, thick );
+	#else
+		float cover = 1.0 - exp( - thick );
+		gl_FragColor = vec4( light, 1.0 );
+		#include <tonemapping_fragment>
+		#include <colorspace_fragment>
+		gl_FragColor = vec4( gl_FragColor.rgb * cover, cover );
+	#endif
+}
+`;
+
+/**
+ * The frame seen through the gathered spray: a function for the final colour
+ * pass (postfx.js), which is GLSL ES 1.0 and so has no `textureSize`.
+ *
+ * The small buffer has to be brought up to the frame's size. Of the four small
+ * pixels round this one, those that looked at the same distance count for more,
+ * so a car's outline is not fringed with mist from beyond it.
+ */
+export const MIST_GLSL = /* glsl */`
+uniform float uMist;
+uniform sampler2D tThick;
+uniform highp sampler2D tDepth;
+uniform vec2 uThickSize;
+uniform vec2 uNearFar;
+float mistRange( const in vec2 uv ) {
+	float z = texture2D( tDepth, uv ).x;
+	return uNearFar.x * uNearFar.y / ( uNearFar.y - z * ( uNearFar.y - uNearFar.x ) );
+}
+vec3 throughMist( const in vec3 color, const in vec2 uv ) {
+	vec2 at = uv * uThickSize - 0.5, base = floor( at ), f = at - base;
+	float here = mistRange( uv );
+	vec4 sum = vec4( 0.0 );
+	float total = 0.0;
+	for ( int y = 0; y < 2; y ++ ) for ( int x = 0; x < 2; x ++ ) {
+		vec2 o = vec2( float( x ), float( y ) );
+		vec2 p = ( base + o + 0.5 ) / uThickSize;
+		vec2 w = mix( 1.0 - f, f, o );
+		float weight = ( w.x * w.y + 0.002 ) / ( 0.02 + abs( mistRange( p ) - here ) / here );
+		sum += texture2D( tThick, p ) * weight;
+		total += weight;
+	}
+	sum /= total;
+	// Light added along the way, dimmed by the mist in front of it: with no
+	// mist at all (a lamp's glow in clear air) it is simply added.
+	return color * exp( - sum.a ) + sum.rgb * ( sum.a > 1e-3 ? ( 1.0 - exp( - sum.a ) ) / sum.a : 1.0 );
+}
+`;
+
+export function createSpray({ lamps, soft }) {
+  const random = makeRandom('spray');
+  const between = (a, b) => a + (b - a) * random();
+
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  const attributes = ['aFrom', 'aSpeed', 'aForm'].map((name) => {
+    const a = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 4), 4);
+    a.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute(name, a);
+    return a;
+  });
+  const [aFrom, aSpeed, aForm] = attributes;
+  aFrom.array.fill(-1e3);
+  geometry.instanceCount = 0;
+
+  const uniforms = {
+    uNow: { value: 0 }, uWind: { value: new THREE.Vector3(1.6, 0.15, 0.9) },
+    uSky: { value: new THREE.Color() },
+    uLampAt: lamps.uLampAt, uLampGlow: lamps.uLampGlow, uLampAim: lamps.uLampAim, uLampCount: lamps.uLampCount,
+    tStormNoise: storm.tStormNoise,
+    ...soft,
+  };
+  const common = {
+    uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor,
+  };
+  const gather = new THREE.ShaderMaterial({
+    ...common, name: 'spray-gather', defines: { SOFT: '' }, depthTest: false,
+    blendDst: THREE.OneFactor, blendDstAlpha: THREE.OneFactor,
+  });
+  const direct = new THREE.ShaderMaterial({
+    ...common, name: 'spray-direct', depthTest: true,
+    blendDst: THREE.OneMinusSrcAlphaFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+  });
+  const puffs = new THREE.Mesh(geometry, gather);
+  puffs.frustumCulled = false;
+  const scene = new THREE.Scene();
+  scene.add(puffs);
+
+  const thick = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+
+  let next = 0, used = 0, firstDirty = -1, dirty = 0;
+  function puff(x, y, z, born, vx, vy, vz, life, from, to, thickness) {
+    const i = next * 4;
+    aFrom.array.set([x, y, z, born], i);
+    aSpeed.array.set([vx, vy, vz, life], i);
+    aForm.array.set([from, to, thickness, random()], i);
+    if (firstDirty < 0) firstDirty = next;
+    dirty++;
+    next = (next + 1) % CAPACITY;
+    used = Math.min(CAPACITY, used + 1);
+  }
+
+  // Metres of road between puffs, per tyre and per car.
+  const SHEET_GAP = 0.62, WAKE_GAP = 1.15;
+  const trails = new Map();     // car -> metres driven since its last puffs
+  const right = new THREE.Vector3(), ahead = new THREE.Vector3();
+
+  function emit(car, dt, now, amountScale) {
+    const v = car.body.velocity, speed = Math.hypot(v.x, v.z);
+    let trail = trails.get(car);
+    if (!trail) trails.set(car, trail = { sheet: 0, wake: 0, side: 1 });
+    const amount = THREE.MathUtils.smoothstep(speed, 5, 58) * amountScale;
+    if (speed < 4 || amount <= 0) { trail.sheet = trail.wake = 0; return; }
+    const pose = car.pose, wheels = car.visual.wheels;
+    ahead.set(v.x / speed, 0, v.z / speed);
+    right.set(-ahead.z, 0, ahead.x);
+    const driven = speed * dt;
+
+    trail.sheet += driven;
+    while (trail.sheet >= SHEET_GAP) {
+      trail.sheet -= SHEET_GAP;
+      const ago = trail.sheet / speed;
+      for (let w = 0; w < 4; w++) {
+        const front = w < 2;
+        if (front && random() > 0.45) continue;
+        const p = wheels[w].position;
+        const out = Math.sign((p.x - pose.position.x) * right.x + (p.z - pose.position.z) * right.z) || 1;
+        const push = between(0.2, 1.7) * out, up = between(0.5, 2.1) * (0.5 + amount * 0.6);
+        const keep = between(0.42, 0.78);
+        puff(
+          p.x - v.x * ago - ahead.x * 0.30, 0.10, p.z - v.z * ago - ahead.z * 0.30, now - ago,
+          v.x * keep + right.x * push, up, v.z * keep + right.z * push,
+          between(0.55, 1.0), between(0.14, 0.24), between(0.7, 1.15), (front ? 0.55 : 1.0) * amount * 1.15);
+      }
+    }
+    trail.wake += driven;
+    while (trail.wake >= WAKE_GAP) {
+      trail.wake -= WAKE_GAP;
+      const ago = trail.wake / speed;
+      trail.side = -trail.side;
+      const across = trail.side * between(0.1, 0.95), back = between(1.7, 2.5);
+      const keep = between(0.20, 0.42), up = between(1.4, 5.2) * amount * (car.spec?.wakeLift ?? 1);
+      puff(
+        pose.position.x - v.x * ago - ahead.x * back + right.x * across, between(0.25, 0.7),
+        pose.position.z - v.z * ago - ahead.z * back + right.z * across, now - ago,
+        v.x * keep + right.x * across * 0.9, up, v.z * keep + right.z * across * 0.9,
+        between(2.0, 3.9), between(0.45, 0.8), between(1.9, 3.3), amount * 0.62);
+    }
+  }
+
+  // Once per picture, not per step: several steps can pass between two draws,
+  // and each one's puffs have to reach the GPU.
+  function upload() {
+    if (!dirty) return;
+    for (const a of attributes) {
+      a.clearUpdateRanges();
+      if (dirty < CAPACITY) {
+        const tail = Math.min(dirty, CAPACITY - firstDirty);
+        a.addUpdateRange(firstDirty * 4, tail * 4);
+        if (dirty > tail) a.addUpdateRange(0, (dirty - tail) * 4);
+      }
+      a.needsUpdate = true;
+    }
+    geometry.instanceCount = used;
+    firstDirty = -1; dirty = 0;
+  }
+
+  return {
+    uniforms, scene,
+    target: thick,
+    update(dt, now, cars, scaleFor) {
+      uniforms.uNow.value = now;
+      for (const car of cars) emit(car, dt, now, scaleFor(car));
+    },
+    upload,
+    clear() {
+      used = next = 0; dirty = 0; firstDirty = -1;
+      geometry.instanceCount = 0;
+      aFrom.array.fill(-1e3);
+      trails.clear();
+    },
+    setSize(width, height) {
+      const w = Math.max(1, Math.round(width / 3)), h = Math.max(1, Math.round(height / 3));
+      thick.setSize(w, h);
+      uniforms.uTexel.value.set(1 / w, 1 / h);
+    },
+    /** Gather the thickness in front of the frame whose depth is in `soft`. */
+    render(renderer, camera) {
+      const clearAlpha = renderer.getClearAlpha();
+      renderer.setClearAlpha(0);
+      renderer.setRenderTarget(thick);
+      renderer.clear(true, false, false);
+      renderer.render(scene, camera);
+      renderer.setClearAlpha(clearAlpha);
+    },
+    /** Straight onto the canvas there is no depth to soften against. */
+    useDirect(on) { puffs.material = on ? direct : gather; },
+    dispose() {
+      geometry.dispose(); gather.dispose(); direct.dispose(); thick.dispose();
+    },
+  };
+}

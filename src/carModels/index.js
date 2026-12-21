@@ -9,6 +9,7 @@ import { HUB_LOCAL_Y, stanceFor } from '../stance.js';
 import { getCarSpec } from '../carSpecs.js';
 import { cutWheelWells } from './wheelWells.js';
 import { appendShadowCaster, castAsWhole } from './shadowCaster.js';
+import { findLamps } from './lampPoints.js';
 
 import * as gtCoupe from './gtCoupe.js';
 import * as muscle from './muscle.js';
@@ -124,6 +125,9 @@ export function buildVisualCar(archetypeKey = 'gt', bodyColor = 0xc8161d, { hubL
     castAsWhole(hull);
   }
 
+  // Where the lamps are, while each is still a mesh of its own (rain/lamps.js).
+  const lamps = findLamps(root, deco.brakeLights);
+
   // Collapse the many small decoration meshes into one mesh per material.
   // Hull (shared geo), glass/lenses (transparent) and the brake light are
   // left as their own meshes.
@@ -153,6 +157,7 @@ export function buildVisualCar(archetypeKey = 'gt', bodyColor = 0xc8161d, { hubL
     wheels,
     shadow,
     brakeLights: deco.brakeLights,
+    lamps,
     _brakeLevel: 0,
     dispose() {
       // Hulls, wheel templates, paint and trim are cached across cars, as is

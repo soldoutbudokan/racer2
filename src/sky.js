@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { storm, STORM_SKY_GLSL } from './rain/shared.js';
 
 /**
- * Art-directed clear-afternoon sky.
+ * Art-directed clear-afternoon sky, with a rain cloud to swap in (`uStorm`).
  *
  * three's Preetham `Sky` is tuned for a tone-mapping exposure near 0.5; the
  * game's lights are tuned for 1.0, and at 1.0 that sky rendered almost white
@@ -42,7 +43,9 @@ const fragmentShader = /* glsl */`
   uniform float uDisc;
   uniform float uSaturation;
   uniform float uGroundMix;
+  uniform float uStorm;
   varying vec3 vWorldPosition;
+  ${STORM_SKY_GLSL}
 
   float hash(vec2 p) {
     return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
@@ -73,6 +76,8 @@ const fragmentShader = /* glsl */`
     // A small solar disc inside a broad atmospheric glow. The former 3°
     // disc read as an oversized white spotlight in the driving view.
     col += uSunColor * smoothstep(0.999975, 0.999989, cosT) * uDisc;
+
+    if (uStorm > 0.5) col = stormSky(dir, 1.0);
 
     // Below the horizon: ground bounce, reached quickly so reflections get a
     // crisp horizon line. Only the environment capture uses it; the visible
@@ -112,6 +117,8 @@ export function createSky(sunDir) {
     uDisc: { value: 26 },
     uSaturation: { value: 1 },
     uGroundMix: { value: 0 },
+    uStorm: { value: 0 },
+    ...storm,
   };
   const material = new THREE.ShaderMaterial({
     name: 'sky',

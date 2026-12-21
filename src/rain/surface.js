@@ -1,0 +1,158 @@
+import { storm, wet, STORM_SKY_GLSL } from './shared.js';
+export { GROUND_ORDER } from './shared.js';
+
+/**
+ * Ground that can get wet.
+ *
+ * Wet tarmac is close to black and nearly everything seen on it is
+ * reflection: silver where it mirrors the sky, dark where it mirrors the
+ * trees, with the stones breaking both up into short sideways glints. So in
+ * the rain the material keeps a darkened version of its own colour and swaps
+ * the environment map's highlight for the real thing: a lookup into the mirror
+ * image worked out in mirror.js, bent by the tilt of the water at this pixel
+ * and weighted by the Fresnel term of a water film.
+ *
+ * One program covers both weathers. Dry, it costs one comparison.
+ */
+const PARS = /* glsl */`
+uniform float uWet;
+uniform sampler2D tMirror;
+uniform sampler2D tMirrorSoft;
+uniform vec4 uWetScreen;
+uniform vec2 uWetFocal;
+${STORM_SKY_GLSL}
+
+float wetGloss = 0.0;             // 0: thin film over the stones, 1: standing water
+vec2 wetTilt = vec2( 0.0 );       // which way the water leans, world x and z
+
+float wetHash( const in vec2 p ) {
+	vec3 q = fract( vec3( p.xyx ) * 0.1031 );
+	q += dot( q, q.yzx + 33.33 );
+	return fract( ( q.x + q.y ) * q.z );
+}
+// Rings from raindrops: one drop per cell, kept inside it so no neighbour has
+// to be looked at. Returns the lean of the water.
+vec2 wetRings( const in vec2 p, const in float t ) {
+	vec2 cell = floor( p );
+	float seed = wetHash( cell ), age = fract( t + seed );
+	float turn = floor( t + seed );
+	vec2 at = vec2( 0.36 ) + 0.28 * vec2( wetHash( cell + turn * 7.1 ), wetHash( cell + turn * 3.7 + 19.0 ) );
+	vec2 d = fract( p ) - at;
+	float r = length( d ), front = r - age * 0.36;
+	float wave = sin( front * 62.0 ) * exp( - front * front * 520.0 );
+	return d / max( r, 1e-3 ) * wave * ( 1.0 - age ) * ( 1.0 - age );
+}
+`;
+
+// Earth and grass soak the water up: deeper in colour, with no mirror.
+const SOAK = /* glsl */`
+if ( uWet > 0.0 ) {
+	float grey = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+	diffuseColor.rgb = max( mix( vec3( grey ), diffuseColor.rgb, 1.18 ), 0.0 ) * 0.80;
+	roughnessFactor = min( roughnessFactor, 0.72 );
+}
+`;
+
+// What the water does here. Runs once the material has its colour, roughness
+// and normal, before any light is added.
+const PREPARE = (kind) => /* glsl */`
+if ( uWet > 0.0 ) {
+	vec3 wetAt = cameraPosition - ( vec4( vViewPosition, 0.0 ) * viewMatrix ).xyz;
+	vec3 wetN = ( vec4( normal, 0.0 ) * viewMatrix ).xyz;
+	vec2 lean = wetN.xz / max( wetN.y, 0.25 );
+	float film;
+	${kind === 'asphalt' ? /* glsl */`
+	// Tyres groom the water along the track: long parallel lines, some swept
+	// thin and rough, some left deeper and smooth. Metres across and along.
+	vec2 lane = vMapUv * 4.0;
+	float broad = texture2D( tStormNoise, vec2( lane.x * 0.110, lane.y * 0.0035 ) ).r;
+	float fine = texture2D( tStormNoise, vec2( lane.x * 0.520, lane.y * 0.0070 ) ).g;
+	film = smoothstep( 0.30, 0.72, broad * 0.55 + fine * 0.45 );
+	// Standing water gathers in broad shallow dips.
+	float dip = texture2D( tStormNoise, wetAt.xz * 0.021 ).r + ( broad - 0.5 ) * 0.22;
+	float pool = smoothstep( 0.60, 0.68, dip );
+	wetGloss = max( pool, film * 0.45 );
+	lean *= mix( 0.26, 0.10, film ) * ( 1.0 - pool );
+	` : kind === 'paving' ? /* glsl */`
+	film = 0.5;
+	wetGloss = smoothstep( 0.50, 0.66, texture2D( tStormNoise, wetAt.xz * 0.043 ).r );
+	lean *= 0.4 * ( 1.0 - wetGloss );
+	` : /* glsl */`
+	film = 0.5;
+	wetGloss = 0.35;
+	lean *= 0.6;
+	`}
+	float near = 1.0 - smoothstep( 9.0, 24.0, length( vViewPosition ) );
+	if ( near > 0.0 ) {
+		vec2 rings = wetRings( wetAt.xz * 2.9, uStormTime * 1.7 )
+			+ wetRings( wetAt.zx * 4.3 + 5.2, uStormTime * 2.1 + 0.37 );
+		lean += rings * near * mix( 0.05, 0.16, wetGloss );
+	}
+	wetTilt = lean;
+	// Water fills the pores and stops light getting back out of them.
+	diffuseColor.rgb *= ${kind === 'paint' ? '0.72' : 'mix( 0.42, 0.26, wetGloss )'};
+	roughnessFactor = mix( 0.42, 0.16, wetGloss );
+}
+`;
+
+// The film's own reflection, in place of the environment map's.
+const REFLECT = /* glsl */`
+if ( uWet > 0.0 ) {
+	vec3 toEye = ( vec4( normalize( vViewPosition ), 0.0 ) * viewMatrix ).xyz;
+	vec2 fwd = normalize( toEye.xz + 1e-5 );
+	float along = dot( wetTilt, fwd ), across = dot( wetTilt, vec2( fwd.y, - fwd.x ) );
+	float graze = clamp( toEye.y, 0.012, 1.0 );
+	float facing = clamp( ( graze + along * sqrt( 1.0 - graze * graze ) ) / sqrt( 1.0 + dot( wetTilt, wetTilt ) ), 0.0, 1.0 );
+	float fresnel = 0.025 + 0.975 * pow( 1.0 - facing, 5.0 );
+	vec3 seen;
+	if ( uWetScreen.z > 0.5 ) {
+		// A lean of the surface swings the reflected ray by twice as much, and
+		// the image by that times how far off the thing reflected is.
+		vec2 uv = gl_FragCoord.xy * uWetScreen.xy;
+		float reach = texture2D( tMirrorSoft, uv ).a;
+		vec2 shift = 2.0 * reach * uWetFocal * vec2( across * graze, - along );
+		seen = mix( texture2D( tMirrorSoft, uv + shift ).rgb, texture2D( tMirror, uv + shift ).rgb, wetGloss * wetGloss );
+	} else {
+		// No mirror: the sky, over a dark band where trees and stands would be.
+		vec3 up = reflect( - toEye, normalize( vec3( wetTilt.x, 1.0, wetTilt.y ) ) );
+		seen = stormSky( up, 0.0 ) * mix( 0.38, 1.0, smoothstep( 0.03, 0.16, up.y ) );
+	}
+	reflectedLight.indirectSpecular = seen * fresnel;
+	reflectedLight.directSpecular *= 0.25;
+	reflectedLight.directDiffuse *= 1.0 - fresnel;
+	reflectedLight.indirectDiffuse *= 1.0 - fresnel;
+}
+`;
+
+function patch(source, from, to) {
+  if (!source.includes(from)) throw new Error(`wet surface: shader text not found: ${from}`);
+  return source.replace(from, to);
+}
+
+/**
+ * Let a standard material get wet. `kind` is 'asphalt' for the road (its uvs
+ * have to run across and along the track in 4 m units), 'paint' for the lines,
+ * kerbs and coated run-off laid on it, 'paving' for footpaths and 'soil' for
+ * grass and earth.
+ */
+export function wetSurface(material, kind = 'asphalt') {
+  // The key first: a material with no hook of its own answers with the hook's
+  // source text, which is about to become this one's.
+  const base = material.customProgramCacheKey(), compile = material.onBeforeCompile;
+  material.onBeforeCompile = function (shader, renderer) {
+    compile.call(this, shader, renderer);
+    Object.assign(shader.uniforms, wet, storm);
+    let f = shader.fragmentShader;
+    if (kind === 'soil') {
+      f = patch(f, '#include <common>', '#include <common>\nuniform float uWet;');
+      f = patch(f, '#include <lights_physical_fragment>', `${SOAK}\n#include <lights_physical_fragment>`);
+    } else {
+      f = patch(f, '#include <common>', `#include <common>\n${PARS}`);
+      f = patch(f, '#include <lights_physical_fragment>', `${PREPARE(kind)}\n#include <lights_physical_fragment>`);
+      f = patch(f, '#include <aomap_fragment>', `#include <aomap_fragment>\n${REFLECT}`);
+    }
+    shader.fragmentShader = f;
+  };
+  material.customProgramCacheKey = () => `${base}|wet-${kind}`;
+  return material;
+}

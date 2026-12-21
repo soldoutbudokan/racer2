@@ -13,6 +13,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
 import { makeRandom } from './scenery/rng.js';
+import { MIST_GLSL } from './rain/spray.js';
 
 /** Replace text in a three shader, loudly if an upgrade has moved it. */
 function patch(source, from, to) {
@@ -42,6 +43,19 @@ export class FinishPass extends Pass {
     super();
     this.needsSwap = false;
     this.output = new OutputPass();
+    // In the rain the frame is seen through the spray gathered in a small
+    // buffer (rain/spray.js): done here, it costs no pass of its own.
+    this.mist = {
+      uMist: { value: 0 }, tThick: { value: null }, tDepth: { value: null },
+      uThickSize: { value: new THREE.Vector2(1, 1) }, uNearFar: { value: new THREE.Vector2(1, 2) },
+    };
+    const { material } = this.output;
+    Object.assign(material.uniforms, this.mist);
+    material.fragmentShader = patch(patch(material.fragmentShader,
+      'void main() {', `${MIST_GLSL}\nvoid main() {`),
+      'gl_FragColor = texture2D( tDiffuse, vUv );', `gl_FragColor = texture2D( tDiffuse, vUv );
+      if ( uMist > 0.5 ) gl_FragColor.rgb = throughMist( gl_FragColor.rgb, vUv );`);
+    this.weather = null;
     this.fxaa = new ShaderPass({
       ...FXAAShader,
       fragmentShader: patch(FXAAShader.fragmentShader,
@@ -52,11 +66,14 @@ export class FinishPass extends Pass {
 
   setSize(width, height) {
     this.graded.setSize(width, height);
+    this.weather?.setSize(width, height);
     this.fxaa.uniforms.resolution.value.set(1 / width, 1 / height);
   }
 
   render(renderer, writeBuffer, readBuffer) {
+    this.weather?.gather(renderer, readBuffer);
     this.output.render(renderer, this.graded, readBuffer);
+    this.weather?.overlay(renderer, this.graded);
     this.fxaa.renderToScreen = this.renderToScreen;
     this.fxaa.render(renderer, writeBuffer, this.graded);
   }

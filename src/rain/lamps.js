@@ -1,0 +1,124 @@
+import * as THREE from 'three';
+import { MAX_LAMPS } from './mirror.js';
+
+/**
+ * Car lamps in the rain: which ones matter to this frame, and the glow round
+ * each. The same short list lights the spray (spray.js), draws the streaks on
+ * the wet road (mirror.js) and places the glows below.
+ */
+const HEAD = new THREE.Color(1.0, 0.93, 0.80), TAIL = new THREE.Color(1.0, 0.045, 0.03);
+const RANGE = 170;
+
+const VERTEX = /* glsl */`
+attribute vec4 aLamp;       // world position, size
+attribute vec4 aTint;       // colour on the screen, strength
+varying vec2 vAt;
+varying vec3 vTint;
+varying float vRange;
+void main() {
+	vec4 mv = viewMatrix * vec4( aLamp.xyz, 1.0 );
+	float away = - mv.z;
+	// Never smaller than a couple of pixels, or it would twinkle far away.
+	float size = max( aLamp.w, away * 0.0032 / projectionMatrix[ 1 ][ 1 ] * 1.6 );
+	vAt = position.xy;
+	vTint = aTint.rgb * aTint.a * min( 1.0, aLamp.w / size );
+	// Drawn a little in front of the lamp, clear of the bodywork round it.
+	mv.xyz *= ( away - 0.35 ) / away;
+	vRange = away - 0.35;
+	mv.xy += position.xy * size;
+	gl_Position = projectionMatrix * mv;
+}
+`;
+const FRAGMENT = /* glsl */`
+#ifdef SOFT
+uniform highp sampler2D tDepth;
+uniform vec2 uTexel;
+uniform vec2 uNearFar;
+#endif
+varying vec2 vAt;
+varying vec3 vTint;
+varying float vRange;
+void main() {
+	float r = length( vAt );
+	if ( r > 1.0 ) discard;
+	// A hot core and a long thin skirt, like a lamp seen through wet air.
+	float glow = 0.055 / ( r * r + 0.045 ) - 0.0526;
+	#ifdef SOFT
+		float z = texture2D( tDepth, gl_FragCoord.xy * uTexel ).x;
+		float behind = uNearFar.x * uNearFar.y / ( uNearFar.y - z * ( uNearFar.y - uNearFar.x ) );
+		glow *= smoothstep( vRange - 0.25, vRange + 0.15, behind );
+	#endif
+	gl_FragColor = vec4( vTint * max( glow, 0.0 ), 0.0 );
+}
+`;
+
+export function createLamps(soft) {
+  const list = (n) => ({ value: Array.from({ length: n }, () => new THREE.Vector4()) });
+  const uniforms = {
+    uLampAt: list(MAX_LAMPS), uLampGlow: list(MAX_LAMPS), uLampAim: list(MAX_LAMPS), uLampCount: { value: 0 },
+  };
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  const aLamp = new THREE.InstancedBufferAttribute(new Float32Array(MAX_LAMPS * 4), 4);
+  const aTint = new THREE.InstancedBufferAttribute(new Float32Array(MAX_LAMPS * 4), 4);
+  geometry.setAttribute('aLamp', aLamp.setUsage(THREE.DynamicDrawUsage));
+  geometry.setAttribute('aTint', aTint.setUsage(THREE.DynamicDrawUsage));
+
+  const common = { vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor };
+  const overFrame = new THREE.ShaderMaterial({ ...common, name: 'lamp-glow', defines: { SOFT: '' }, uniforms: soft, depthTest: false });
+  const direct = new THREE.ShaderMaterial({ ...common, name: 'lamp-glow-direct' });
+  const glows = new THREE.Mesh(geometry, overFrame);
+  glows.frustumCulled = false;
+  glows.renderOrder = 1;
+
+  const at = new THREE.Vector3(), aim = new THREE.Vector3(), eye = new THREE.Vector3(), found = [];
+
+  return {
+    uniforms, glows,
+    useDirect(on) { glows.material = on ? direct : overFrame; },
+    update(cars, camera, now) {
+      found.length = 0;
+      camera.getWorldPosition(eye);
+      for (const car of cars) {
+        const lamps = car.visual.lamps;
+        if (!lamps) continue;
+        const { position, quaternion } = car.pose;
+        // The single-seaters' rain light flashes; road-car tail lamps stay lit.
+        const single = lamps.tail.length === 1;
+        const flash = single ? (Math.sin(now * 22) > -0.2 ? 1 : 0.12) : 1;
+        const brake = Math.min(1, car.telemetry.brake ?? 0);
+        for (const [kind, points] of [['head', lamps.head], ['tail', lamps.tail]]) {
+          aim.set(0, 0, kind === 'head' ? 1 : -1).applyQuaternion(quaternion);
+          for (const lamp of points) {
+            at.copy(lamp.at).applyQuaternion(quaternion).add(position);
+            const dx = eye.x - at.x, dy = eye.y - at.y, dz = eye.z - at.z, d = Math.hypot(dx, dy, dz);
+            if (d > RANGE) continue;
+            const facing = (dx * aim.x + dy * aim.y + dz * aim.z) / d;
+            const strength = kind === 'head' ? 1 : flash * (single ? 1 : 0.55 + 0.9 * brake);
+            found.push({ kind, x: at.x, y: at.y, z: at.z, radius: lamp.radius, ax: aim.x, ay: aim.y, az: aim.z, d, facing, strength });
+          }
+        }
+      }
+      // Nearest first; lamps pointing away only matter for the spray they light.
+      found.sort((a, b) => (a.d + (a.facing < 0 ? 40 : 0)) - (b.d + (b.facing < 0 ? 40 : 0)));
+      const n = Math.min(MAX_LAMPS, found.length);
+      for (let i = 0; i < n; i++) {
+        const l = found[i], c = l.kind === 'head' ? HEAD : TAIL;
+        const seen = THREE.MathUtils.smoothstep(l.facing, l.kind === 'head' ? 0.05 : -0.05, 0.75) * l.strength;
+        uniforms.uLampAt.value[i].set(l.x, l.y, l.z, l.radius);
+        const streak = (l.kind === 'head' ? 9 : 3.2) * seen;
+        uniforms.uLampGlow.value[i].set(c.r * streak, c.g * streak, c.b * streak, seen);
+        uniforms.uLampAim.value[i].set(l.ax, l.ay, l.az, (l.kind === 'head' ? 0.05 : 0.22) * l.strength);
+        aLamp.array.set([l.x, l.y, l.z, (l.kind === 'head' ? 0.62 : 0.55) * (0.6 + 0.4 * seen)], i * 4);
+        aTint.array.set([c.r, c.g, c.b, (l.kind === 'head' ? 0.85 : 0.62) * seen], i * 4);
+      }
+      uniforms.uLampCount.value = n;
+      geometry.instanceCount = n;
+      aLamp.needsUpdate = aTint.needsUpdate = true;
+    },
+    clear() { uniforms.uLampCount.value = 0; geometry.instanceCount = 0; },
+    dispose() { geometry.dispose(); overFrame.dispose(); direct.dispose(); },
+  };
+}

@@ -27,6 +27,7 @@ import { segmentsForLength } from './tracks.js';
 import { getCarSpec } from './carSpecs.js';
 import { idealLineFor } from './idealLine.js';
 import { roadMarkingGeometry } from './scenery/roadMarkings.js';
+import { wetSurface, GROUND_ORDER } from './rain/surface.js';
 
 // Stable per-circuit seed so a track's hills are the same every reload.
 function strSeed(s) {
@@ -95,6 +96,7 @@ export function createTrack(scene, world, materials, def) {
     seed: strSeed(def.id),
     material: groundMat,
   });
+  terrain.mesh.userData.wet = 'soil';
   group.add(terrain.mesh);
   D.terrain = terrain;
 
@@ -120,6 +122,7 @@ export function createTrack(scene, world, materials, def) {
   const road = new THREE.Mesh(roadGeo, asphaltMat);
   road.position.y = 0.01;
   road.receiveShadow = true;
+  road.userData.wet = 'asphalt';
   group.add(road);
 
   // Skid marks at the heavy corners, following the groove.
@@ -153,6 +156,7 @@ export function createTrack(scene, world, materials, def) {
   group.add(lineRight);
   // Without this the paint stays sunlit where a shadow crosses the road.
   lineLeft.receiveShadow = lineRight.receiveShadow = true;
+  lineLeft.userData.wet = lineRight.userData.wet = 'paint';
 
   // ---- Profiled 3D kerbs with rumble ripples at every corner ----
   // Threshold ≈ corners tighter than ~150 m radius, padded a few frames out.
@@ -172,6 +176,7 @@ export function createTrack(scene, world, materials, def) {
       // collision slabs built from the same runs (physics-test.mjs).
       kerb.name = 'kerb';
       kerb.userData.side = side;
+      kerb.userData.wet = 'paint';
       group.add(kerb);
     }
     kerbShapes = buildKerbPhysics(
@@ -189,6 +194,7 @@ export function createTrack(scene, world, materials, def) {
       );
       verge.position.y = 0.004;
       verge.receiveShadow = true;
+      verge.userData.wet = 'soil';
       group.add(verge);
     }
   }
@@ -220,6 +226,7 @@ export function createTrack(scene, world, materials, def) {
       polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
     }));
     runoff.name = 'painted-runoff'; runoff.receiveShadow = true;
+    runoff.userData.wet = 'paint';
     group.add(runoff);
   }
 
@@ -237,6 +244,7 @@ export function createTrack(scene, world, materials, def) {
   const sf = new THREE.Mesh(roadMarkingGeometry(frames[0], ROAD_WIDTH, 1.6, ROAD_WIDTH / 2), sfMat);
   sf.name = 'road-marking-finish';
   sf.receiveShadow = true;
+  sf.userData.wet = 'paint';
   group.add(sf);
 
   // Painted starting grid behind the line, seated on the same crown.
@@ -308,7 +316,8 @@ export function createTrack(scene, world, materials, def) {
   buildBarrierPhysics(world, frames, ARMCO_OFFSET, materials, bodies);
 
   // ---- Atmosphere: per-circuit fog tint/depth ----
-  if (theme.fog) scene.fog = new THREE.Fog(theme.fog[0], theme.fog[1], theme.fog[2]);
+  const fog = theme.fog ? new THREE.Fog(theme.fog[0], theme.fog[1], theme.fog[2]) : scene.fog;
+  scene.fog = fog;
   // The sky's horizon IS the fog colour, so far terrain melts into it.
   scene.userData.sky?.setAtmosphere({ horizon: theme.fog?.[0], ...theme.sky });
 
@@ -319,6 +328,8 @@ export function createTrack(scene, world, materials, def) {
       .add(new THREE.Vector3(0, 1.0, 0)),
     yaw: Math.atan2(frames[0].tan.x, frames[0].tan.z),
   };
+
+  layGround(group);
 
   function dispose() {
     scene.remove(group);
@@ -333,6 +344,7 @@ export function createTrack(scene, world, materials, def) {
     // walk the built scenery (physics-test fingerprints it to prove the
     // scatter is reproducible); dispose() tears down this same group.
     group,
+    fog,
     curve,
     frames,
     spawn,
@@ -356,6 +368,21 @@ export function createTrack(scene, world, materials, def) {
     length: curve.getLength(),
     dispose,
   };
+}
+
+// Everything laid flat on the ground is drawn after the scenery and the cars,
+// and can get wet: in the rain it mirrors what is already in the frame (see
+// rain/surface.js). Bare earth and grass only darken.
+function layGround(group) {
+  const wetted = new Set();
+  const lay = (o, kind) => {
+    if (o.isMesh && kind) {
+      if (kind !== 'soil') o.renderOrder = GROUND_ORDER;
+      if (!wetted.has(o.material)) { wetted.add(o.material); wetSurface(o.material, kind); }
+    }
+    for (const child of o.children) lay(child, child.userData.wet ?? kind);
+  };
+  lay(group, null);
 }
 
 // Tear down a track group: dispose every geometry, material and texture it
@@ -1177,6 +1204,7 @@ function addStartingGrid(scene, startFrame, roadWidth) {
     }));
     mesh.name = name;
     mesh.receiveShadow = true;
+    mesh.userData.wet = 'paint';
     scene.add(mesh);
     geometries.forEach(g => g.dispose());
   }
@@ -1838,6 +1866,7 @@ function addSidewalks(scene, frames, D) {
       buildEdgeLineGeometry(frames, sign * (D.armco + 2.1), 3.4), paveMat);
     walk.position.y = 0.02;
     walk.receiveShadow = true;
+    walk.userData.wet = 'paving';
     scene.add(walk);
     const kerb = new THREE.Mesh(
       buildEdgeLineGeometry(frames, sign * (D.armco + 0.28), 0.35), kerbMat);

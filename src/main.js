@@ -100,7 +100,7 @@ async function bootstrap() {
   await frame();
 
   const canvas = document.getElementById('game');
-  const { renderer, scene, camera, composer, updateShadowTarget, graphics } = createScene(canvas);
+  const { renderer, scene, camera, composer, updateShadowTarget, graphics, weather } = createScene(canvas);
 
   setProgress(0.25, 'Building physics world');
   await frame();
@@ -109,6 +109,7 @@ async function bootstrap() {
   setProgress(0.45, 'Laying asphalt');
   await frame();
   const track = createTrack(scene, world, materials, getTrackById(DEFAULT_TRACK_ID));
+  weather.fitTrack(track);
 
   setProgress(0.7, 'Calibrating telemetry');
   await frame();
@@ -129,7 +130,7 @@ async function bootstrap() {
   // ---- Mode selection ----
   const ctx = {
     renderer, scene, camera, camera2, composer, world, materials, track, hud,
-    racingLine, graphics,
+    racingLine, graphics, weather,
     selectedTrackId: DEFAULT_TRACK_ID,
     lineAid: false,
     updateShadowTarget,
@@ -234,6 +235,7 @@ async function bootstrap() {
     ctx.track.dispose();
     ctx.racingLine.dispose();
     ctx.track = createTrack(scene, world, materials, def);
+    weather.fitTrack(ctx.track);
     ctx.racingLine = createRacingLine(scene, ctx.track);
     ctx.racingLine.setVisible(false);
     ctx.hud.buildMinimap(ctx.track);
@@ -265,6 +267,21 @@ async function bootstrap() {
     graphics.select(qualitySelect.value);
     try { localStorage.setItem('racer2.graphics', graphics.choice); } catch { /* Optional preference. */ }
     qualityDescription();
+    ctx.renderGarage();
+  });
+  const weatherSelect = document.getElementById('weather');
+  const forecast = { dry: 'A dry afternoon.', rain: 'Standing water, spray and lights on.' };
+  function chooseWeather(kind) {
+    weather.set(kind);
+    weatherSelect.value = weather.kind;
+    document.getElementById('weather-description').textContent = forecast[weather.kind];
+  }
+  let savedWeather = 'dry';
+  try { savedWeather = localStorage.getItem('racer2.weather') || 'dry'; } catch { /* Private browsing. */ }
+  chooseWeather(savedWeather);
+  weatherSelect.addEventListener('change', () => {
+    chooseWeather(weatherSelect.value);
+    try { localStorage.setItem('racer2.weather', weather.kind); } catch { /* Optional preference. */ }
     ctx.renderGarage();
   });
   window.addEventListener('resize', () => { if (!ctx.mode) ctx.renderGarage(); });
@@ -794,6 +811,7 @@ function destroyCars(ctx) {
     c.car.visual.wheels.forEach((w) => ctx.scene.remove(w));
   }
   ctx.cars = [];
+  ctx.weather.clear();
 }
 
 // ---------- Time-trial ghost ----------
@@ -940,6 +958,7 @@ function tick(ctx, dt, now) {
           // A new grid must not inherit a previous pass, lane or recovery.
           if (cc.ai) cc.ai = createAIDriver(ctx.track, { skill: cc.skill });
         }
+        ctx.weather.clear();
         ctx.state.finishOrder = [];
         ctx.state.finishShown = false;
         // Back on the grid — run the lights again.
@@ -999,6 +1018,8 @@ function tick(ctx, dt, now) {
     const speedKmh = Math.hypot(v.x, v.y, v.z) * 3.6;
     c.chase.update(dt, c.car.pose, speedKmh);
   }
+
+  ctx.weather.update(dt, allCars, (car) => sprayScale(ctx, car));
 
   // Keep the tight shadow frustum on the primary car, led up the road the
   // camera is looking along. Split screen aims it for each view as it draws.
@@ -1074,6 +1095,13 @@ function tick(ctx, dt, now) {
   render(ctx);
 }
 
+// How much water a car throws up, as drawn. The chase camera rides inside its
+// own car's plume, where the full amount would hide the race.
+function sprayScale(ctx, car) {
+  const own = ctx.cars.find((c) => c.car === car);
+  return own?.isPlayer ? 0.35 : 1;
+}
+
 function render(ctx) {
   if (ctx.mode === 'two-player') {
     renderSplitScreen(ctx);
@@ -1100,6 +1128,7 @@ function renderSplitScreen(ctx) {
   ctx.camera.aspect = halfW / h;
   ctx.camera.updateProjectionMatrix();
   ctx.renderer.render(ctx.scene, ctx.camera);
+  ctx.weather.drawDirect(ctx.camera, halfW, h);
 
   // Right — player 2
   ctx.updateShadowTarget(two.car.pose.position, ctx.camera2);
@@ -1108,6 +1137,7 @@ function renderSplitScreen(ctx) {
   ctx.camera2.aspect = (w - halfW) / h;
   ctx.camera2.updateProjectionMatrix();
   ctx.renderer.render(ctx.scene, ctx.camera2);
+  ctx.weather.drawDirect(ctx.camera2, w - halfW, h);
 
   // Restore for any subsequent full-screen passes (the next 1P render).
   ctx.renderer.setScissorTest(false);
