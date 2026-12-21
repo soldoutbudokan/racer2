@@ -26,7 +26,7 @@ import * as THREE from 'three';
 import { fractalNoise, ridgedNoise, smoothstep } from './noise.js';
 
 // Metres of world per repeat of the ground colour texture. Terrain UVs are in
-// metres, so materials divide by this (see makeGroundMaterial in track.js).
+// metres, so materials divide by this.
 export const TERRAIN_UV_METRES = 1;
 
 // What a closed wood leaves of the grass colour (linear multiplier).
@@ -221,9 +221,7 @@ export function makeTerrain(frames, opts = {}) {
     }
   }
 
-  // Vertex colours: the single cheapest cure for "obviously tiled ground".
-  // A very low-frequency wash (macro patches of dry/lush) plus height and
-  // slope shading breaks the repeat long before the texture tile does.
+  // Vertex colours: height and slope shading.
   for (let j = 0; j < NZ; j++) {
     for (let i = 0; i < NX; i++) {
       const o = j * NX + i;
@@ -236,20 +234,18 @@ export function makeTerrain(frames, opts = {}) {
                    Math.max(1e-3, zs[jp] - zs[jm]);
       const steep = Math.min(1, Math.hypot(dhdx, dhdz) * 1.7);
 
-      // Macro wash — two decorrelated very-low-frequency fields.
-      const macro = fractalNoise((x + S) / 620 + 3.3, (z - S) / 620 - 1.7, 3);
-      const patch = fractalNoise((x - S) / 195 - 6.1, (z + S) / 195 + 2.4, 3);
-
       base.set(0xffffff);
       // Crests catch sun and dry out; hollows hold moisture and shade.
       const hn = Math.max(-1, Math.min(1, h / (P.ampFar || 1) * 1.6));
       tmp.copy(hn >= 0 ? crest : hollow);
       base.lerp(tmp, Math.abs(hn) * 0.34);
-      base.lerp(dry, Math.max(0, macro - 0.44) * 0.95 + Math.max(0, patch - 0.56) * 0.7);
-      // ...and the wet ground between the dry patches goes darker and
-      // greener, so the field is a patchwork rather than one green with
-      // some straw in it.
-      base.lerp(hollow, Math.max(0, 0.42 - macro) * 0.9);
+      // Stains on the concrete. On land the drift from moist to dry belongs to
+      // the material (ground/land.js), where it is finer than these cells.
+      if (P.ampFar === 0) {
+        const macro = fractalNoise((x + S) / 620 + 3.3, (z - S) / 620 - 1.7, 3), patch = fractalNoise((x - S) / 195 - 6.1, (z + S) / 195 + 2.4, 3);
+        base.lerp(dry, Math.max(0, macro - 0.44) * 0.95 + Math.max(0, patch - 0.56) * 0.7);
+        base.lerp(hollow, Math.max(0, 0.42 - macro) * 0.9);
+      }
       // Steep faces shed soil to bare earth/rock.
       base.lerp(dry, steep * 0.5);
       // Small-scale brightness jitter so adjacent cells never match exactly.

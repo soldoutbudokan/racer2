@@ -1,43 +1,23 @@
 /**
- * Ground cover — the mid-detail layer between the barrier and the tree line.
+ * The country between the barrier and the tree line: field boundaries on
+ * authored, meandering lines (hedge, post and wire, gateways with five-bar
+ * gates), a telegraph route with sagging wires, a farm track or two, and in
+ * the mountains boulders and scree.
  *
- * Before this module the strip from the run-off edge out to the treeline was
- * bare terrain: one flat green sheet with trees standing on it. That single
- * empty band is what made every trackside shot read as a diorama, because at
- * cockpit height it is most of the frame.
+ * They are what makes the rolling ground legible. A bare displaced mesh has
+ * no scale, so it reads as a smooth bedsheet; a hedge line rising and dipping
+ * over the same ground reads as hills. The grass itself is ground/meadow.js,
+ * and the hedges are planted with the rest of the bushes (trees.js), along the
+ * lines worked out here first by `planFields`.
  *
- * What goes where is banded by TRUE distance to the circuit (not by the local
- * frame's lateral offset — a point 15 m left of one frame can be sitting on
- * the road three corners later, which is the bug that once put buttes on the
- * guardrail):
- *
- *   0-40 m   unmown rough: grass tufts (alpha-cutout cards), densest right at
- *            the run-off edge, thinning outward. This is the eye-level cue.
- *   3-80 m   wildflower / dry-grass colour drifts, in patches of one colour.
- *   8-150 m  low shrubs and bramble clumps, in irregular drifts.
- *   24 m+    field structure: hedgerows and post-and-wire fences on authored
- *            meandering lines, with gateways and five-bar gates; telegraph
- *            poles with sagging wires; a farm track or two.
- *
- * The field structure is what makes the rolling terrain legible. A bare
- * displaced mesh has no scale reference, so it reads as a smooth bedsheet; a
- * hedge line rising and dipping over the same ground reads as hills. Every
- * hedge segment is therefore seated AND pitched on `terrain.height`.
- *
- * Budget discipline: six meshes total (five on alpine), all instanced or
- * merged. Draw calls, not triangles, are this project's constraint.
- *
- *   tufts | flowers | shrubs | hedges-or-boulders | merged timber/wire | tracks
- *
- * 'sand' returns early (addScrub already owns the desert) and 'city' returns
- * early (there is no rough on a street circuit).
+ * Placement goes by TRUE distance to the circuit, not by a frame's lateral
+ * offset: a point 15 m left of one frame can be on the road three corners on.
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { fractalNoise, smoothstep, hideFromOverridePasses } from './noise.js';
+import { fractalNoise, smoothstep } from './noise.js';
 import { rand } from './rng.js';
 import { addVenueScenery } from './venues.js';
-import { shadeAsFoliage } from './foliage.js';
 
 // ---------------------------------------------------------------------------
 // Authored layout data
@@ -94,138 +74,8 @@ const TRACK_ROUTES = [
 ];
 
 // ---------------------------------------------------------------------------
-// Per-ground palettes. Under an 11-degree sun with ACES tone mapping, dark
-// albedos crush to black on anything facing up, so every "dark" green here is
-// deliberately lighter than the colour it is meant to read as.
-// ---------------------------------------------------------------------------
-const PALETTES = {
-  grass: {
-    tuftHue: [0.20, 0.30], tuftSat: [0.24, 0.46], tuftLum: [0.21, 0.34],
-    strawFrac: 0.20,
-    shrub: [0.24, 0.32], shrubSat: [0.26, 0.46], shrubLum: [0.12, 0.21],
-    hedge: 0x4a5a2c,
-    flowers: [0xe6c848, 0xe4e2d4, 0xb2452e, 0x8d7bbc, 0xd8c98e],
-    dry: 0xc7ac6c,
-  },
-  alpine: {
-    // High pasture: shorter, bluer, more olive than lowland grass.
-    tuftHue: [0.18, 0.27], tuftSat: [0.16, 0.34], tuftLum: [0.19, 0.31],
-    strawFrac: 0.30,
-    shrub: [0.26, 0.34], shrubSat: [0.20, 0.38], shrubLum: [0.10, 0.18],
-    hedge: 0x3f4d2e,
-    flowers: [0x8f92cc, 0xe0e4dc, 0xd9c65a, 0xb2733f, 0xc8b6a0],
-    dry: 0xbfae87,
-  },
-};
-
-// ---------------------------------------------------------------------------
 // Textures
 // ---------------------------------------------------------------------------
-
-/**
- * 2x2 atlas of four different grass tufts. Four silhouettes is the cheapest
- * cure for "the same card stamped 5000 times": the crossed pair in one tuft
- * samples two DIFFERENT cells, so no two faces of an instance match and the
- * clump reads as a tussock rather than an X of identical cards.
- *
- * Blades are filled opaque so alphaTest gets a crisp edge; the only partial
- * alpha is the antialiased rim, which erodes gracefully in the mip chain (and
- * that erosion is what fades distant tufts out — free LOD).
- */
-function makeTuftTexture(pal) {
-  const size = 256, half = size / 2;
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, size, size);
-
-  for (let cell = 0; cell < 4; cell++) {
-    const ox = (cell % 2) * half;
-    const oy = ((cell / 2) | 0) * half;
-    const blades = 15 + Math.floor(rand() * 11);
-    // One cell is deliberately sparse and one deliberately dense.
-    const bias = [1.0, 0.65, 1.35, 0.9][cell];
-    for (let b = 0; b < blades * bias; b++) {
-      const bx = ox + half * (0.5 + (rand() - 0.5) * 0.42);
-      const by = oy + half * 0.975;
-      const lean = (rand() - 0.5) * 1.05;
-      const len = half * (0.32 + rand() * 0.56) * bias;
-      const tipX = Math.min(ox + half - 5, Math.max(ox + 5, bx + lean * len));
-      const tipY = Math.max(oy + 5, by - len);
-      const cx = bx + lean * len * 0.30;
-      const cy = by - len * 0.60;
-      const w = half * (0.019 + rand() * 0.020);
-
-      const straw = rand() < pal.strawFrac;
-      const g = ctx.createLinearGradient(bx, by, tipX, tipY);
-      if (straw) {
-        g.addColorStop(0, 'rgb(74,62,32)');
-        g.addColorStop(0.5, 'rgb(140,122,66)');
-        g.addColorStop(1, 'rgb(196,178,110)');
-      } else {
-        const hj = Math.floor(rand() * 22);
-        g.addColorStop(0, `rgb(${34 + hj},${44 + hj},${18})`);
-        g.addColorStop(0.55, `rgb(${64 + hj},${92 + hj},${34})`);
-        g.addColorStop(1, `rgb(${118 + hj},${146 + hj},${62})`);
-      }
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.moveTo(bx - w, by);
-      ctx.quadraticCurveTo(cx - w * 0.6, cy, tipX, tipY);
-      ctx.quadraticCurveTo(cx + w * 0.6, cy, bx + w, by);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
-}
-
-/**
- * Flower / seedhead spray on near-white so the per-instance colour does all
- * the tinting: one texture serves buttercup drifts, ox-eye drifts and dry
- * seedhead patches.
- */
-function makeFlowerTexture() {
-  const size = 128;
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, size, size);
-
-  // stems first, so the heads sit on top of them
-  ctx.strokeStyle = 'rgb(96,110,58)';
-  ctx.lineWidth = 1.6;
-  const heads = [];
-  for (let i = 0; i < 26; i++) {
-    const bx = size * (0.5 + (rand() - 0.5) * 0.7);
-    const by = size * 0.99;
-    const hx = Math.min(size - 6, Math.max(6, bx + (rand() - 0.5) * size * 0.42));
-    const hy = size * (0.12 + rand() * 0.62);
-    ctx.beginPath();
-    ctx.moveTo(bx, by);
-    ctx.quadraticCurveTo((bx + hx) / 2 + (rand() - 0.5) * 8, (by + hy) / 2, hx, hy);
-    ctx.stroke();
-    heads.push({ x: hx, y: hy, r: 2.6 + rand() * 3.4 });
-  }
-  for (const h of heads) {
-    const g = ctx.createRadialGradient(h.x, h.y, 0.4, h.x, h.y, h.r);
-    g.addColorStop(0, 'rgba(255,255,250,1)');
-    g.addColorStop(0.6, 'rgba(238,236,222,1)');
-    g.addColorStop(1, 'rgba(214,212,196,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
 
 /** Two worn wheel ruts with a grassy strip up the middle. */
 function makeFarmTrackTexture(ground) {
@@ -494,329 +344,11 @@ function resample(worldPts, spacing) {
 }
 
 // ---------------------------------------------------------------------------
-// Layer: grass tufts
-// ---------------------------------------------------------------------------
-
-function buildTuftGeometry() {
-  // Crossed pair, pivot at the base, each quad on a different atlas cell.
-  const parts = [];
-  const cells = [0, 3];
-  for (let k = 0; k < 2; k++) {
-    const q = new THREE.PlaneGeometry(1.2, 1.0);
-    q.translate(0, 0.5, 0);
-    const uv = q.getAttribute('uv');
-    const col = cells[k] % 2, row = (cells[k] / 2) | 0;
-    // flipY on a CanvasTexture puts canvas row 0 in the UPPER half of v.
-    const uOff = col * 0.5, vOff = row === 0 ? 0.5 : 0.0;
-    const INSET = 0.006;
-    for (let i = 0; i < uv.count; i++) {
-      uv.setXY(i,
-        uOff + INSET + uv.getX(i) * (0.5 - INSET * 2),
-        vOff + INSET + uv.getY(i) * (0.5 - INSET * 2));
-    }
-    q.rotateY(k * (Math.PI / 2) + 0.24);
-    parts.push(q);
-  }
-  const geo = mergeGeometries(parts);
-  // Tilt the card normals up toward the sky. Pure plane normals make one card
-  // of the cross flare in the low sun while its partner goes black (the same
-  // striping the tree canopies had); pure +Y kills the golden rim entirely.
-  // The blend keeps a rim on the sunward faces without the strobe.
-  const nAttr = geo.getAttribute('normal');
-  for (let v = 0; v < nAttr.count; v++) {
-    const nx = nAttr.getX(v) * 0.55, ny = nAttr.getY(v) * 0.55 + 0.85, nz = nAttr.getZ(v) * 0.55;
-    const l = Math.hypot(nx, ny, nz) || 1;
-    nAttr.setXYZ(v, nx / l, ny / l, nz / l);
-  }
-  nAttr.needsUpdate = true;
-  return geo;
-}
-
-function addTufts(scene, frames, D, pal, ground, keepOut, terrain, count) {
-  const spots = clumpedBand(frames, keepOut, count, {
-    inner: D.armco + 1.0, outer: D.armco + 40,
-    bias: 2.4, per: 26, rad: [2.5, 11], clumped: 0.84, solid: 5, fade: 0.86,
-  });
-  // An InstancedMesh allocated with count 1 and no matrix written leaves an
-  // identity instance sitting at the world origin — a lone tuft in the middle
-  // of the map. Bail instead.
-  if (!spots.length) return;
-
-  const geo = buildTuftGeometry();
-  const mat = shadeAsFoliage(new THREE.MeshStandardMaterial({
-    map: makeTuftTexture(pal),
-    alphaTest: 0.44,
-    side: THREE.DoubleSide,
-    roughness: 0.96,
-    metalness: 0,
-    envMapIntensity: 0.45,
-  }));
-  const inst = new THREE.InstancedMesh(geo, mat, spots.length);
-  inst.name = 'grassTufts';
-  inst.castShadow = false;      // 5k alpha cards in the shadow map is not worth it
-  inst.receiveShadow = true;
-  hideFromOverridePasses(inst);
-
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const e = new THREE.Euler();
-  const s = new THREE.Vector3();
-  const p = new THREE.Vector3();
-  const col = new THREE.Color();
-  const [h0, h1] = pal.tuftHue, [s0, s1] = pal.tuftSat, [l0, l1] = pal.tuftLum;
-  for (let i = 0; i < spots.length; i++) {
-    const sp = spots[i];
-    // Rough is tallest where nothing mows it — right against the barrier —
-    // and gets shorter and patchier out toward the fields.
-    const near = 1 - smoothstep(D.armco + 2, D.armco + 34, sp.d);
-    // Capped at ~1.0 m: the 1.2 x 1.0 m card scaled past 1.3 stopped reading
-    // as a tussock and started reading as a pale tent pitched in the field.
-    const sc = (ground === 'alpine' ? 0.26 : 0.32) + rand() * (0.34 + near * 0.42);
-    s.set(sc * (0.8 + rand() * 0.7), sc * (0.7 + rand() * 0.9), sc);
-    e.set((rand() - 0.5) * 0.22, rand() * Math.PI * 2, (rand() - 0.5) * 0.22);
-    q.setFromEuler(e);
-    p.set(sp.x, terrain.height(sp.x, sp.z) - 0.06, sp.z);
-    m.compose(p, q, s);
-    inst.setMatrixAt(i, m);
-    const hue = h0 + rand() * (h1 - h0);
-    const sat = s0 + rand() * (s1 - s0);
-    const lit = rand();
-    col.setHSL(hue, sat, l0 + lit * (l1 - l0));
-    // The palette's lightness was chosen as if it were the tuft's colour, but
-    // an instance colour MULTIPLIES the painted blades, which already carry
-    // the green: at 0.2-0.35 the rough rendered about eight times darker than
-    // the mown grass around it, as black spikes. Keep the palette's hue and
-    // saturation spread and its relative lightness, as a tint around 1.
-    const lum = col.r * 0.2126 + col.g * 0.7152 + col.b * 0.0722;
-    col.multiplyScalar((0.72 + 0.55 * lit) / lum);
-    inst.setColorAt(i, col);
-  }
-  inst.instanceMatrix.needsUpdate = true;
-  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-  scene.add(inst);
-}
-
-// ---------------------------------------------------------------------------
-// Layer: wildflower / dry-grass colour drifts
-// ---------------------------------------------------------------------------
-
-function addFlowerDrifts(scene, frames, D, pal, keepOut, terrain, count) {
-  // Drifts are the point: a real meadow shows patches of ONE colour, twenty
-  // metres across, not a confetti mix. So the colour is chosen per drift.
-  const n = frames.length;
-  const drifts = [];
-  const dry = new THREE.Color(pal.dry);
-  for (let i = 0; i < 90 && drifts.length < 34; i++) {
-    const f = frames[(rand() * n) | 0];
-    const side = rand() < 0.5 ? 1 : -1;
-    const off = D.armco + 3 + Math.pow(rand(), 1.5) * 70;
-    const x = f.pos.x + f.left.x * side * off;
-    const z = f.pos.z + f.left.z * side * off;
-    if (keepOut(x, z)) continue;
-    if (distToTrack(frames, x, z) < D.armco + 2.5) continue;
-    const isDry = rand() < 0.34;
-    drifts.push({
-      x, z,
-      r: isDry ? 9 + rand() * 16 : 4 + rand() * 11,
-      col: isDry ? dry : new THREE.Color(pal.flowers[(rand() * pal.flowers.length) | 0]),
-      dry: isDry,
-    });
-  }
-  if (!drifts.length) return;
-
-  const placed = [];
-  const cols = [];
-  for (let i = 0; i < count * 4 && placed.length < count; i++) {
-    const dr = drifts[(rand() * drifts.length) | 0];
-    const a = rand() * Math.PI * 2;
-    const rad = (rand() + rand()) * 0.5 * dr.r;
-    const x = dr.x + Math.cos(a) * rad;
-    const z = dr.z + Math.sin(a) * rad;
-    if (keepOut(x, z)) continue;
-    if (distToTrack(frames, x, z) < D.armco + 2.0) continue;
-    placed.push({ x, z, dry: dr.dry });
-    cols.push(dr.col);
-  }
-  if (!placed.length) return;
-
-  const geo = new THREE.PlaneGeometry(1, 1);
-  geo.translate(0, 0.5, 0);
-  {
-    // Same normal treatment as the tufts: mostly skyward so a card cannot
-    // strobe between blown-out and black as the low sun swings past it.
-    const nAttr = geo.getAttribute('normal');
-    for (let v = 0; v < nAttr.count; v++) {
-      const nx = nAttr.getX(v) * 0.5, ny = 0.85, nz = nAttr.getZ(v) * 0.5;
-      const l = Math.hypot(nx, ny, nz) || 1;
-      nAttr.setXYZ(v, nx / l, ny / l, nz / l);
-    }
-    nAttr.needsUpdate = true;
-  }
-  const mat = new THREE.MeshStandardMaterial({
-    map: makeFlowerTexture(),
-    alphaTest: 0.40,
-    side: THREE.DoubleSide,
-    roughness: 0.95,
-    metalness: 0,
-    envMapIntensity: 0.55,
-  });
-
-  const inst = new THREE.InstancedMesh(geo, mat, placed.length);
-  inst.name = 'flowerDrifts';
-  inst.castShadow = false;
-  inst.receiveShadow = true;
-  hideFromOverridePasses(inst);
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const e = new THREE.Euler();
-  const s = new THREE.Vector3();
-  const p = new THREE.Vector3();
-  const col = new THREE.Color();
-  for (let i = 0; i < placed.length; i++) {
-    const sp = placed[i];
-    const sc = (sp.dry ? 0.42 : 0.34) + rand() * 0.34;
-    s.set(sc * (0.8 + rand() * 0.5), sc * (0.85 + rand() * 0.6), sc);
-    e.set(0, rand() * Math.PI * 2, (rand() - 0.5) * 0.3);
-    q.setFromEuler(e);
-    p.set(sp.x, terrain.height(sp.x, sp.z) - 0.04, sp.z);
-    m.compose(p, q, s);
-    inst.setMatrixAt(i, m);
-    // brightness jitter inside the drift so the patch isn't a flat colour blob
-    col.copy(cols[i]).multiplyScalar(0.78 + rand() * 0.36);
-    inst.setColorAt(i, col);
-  }
-  inst.instanceMatrix.needsUpdate = true;
-  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-  scene.add(inst);
-}
-
-// ---------------------------------------------------------------------------
-// Layer: low shrubs and bramble clumps
-// ---------------------------------------------------------------------------
-
-function buildShrubGeometry() {
-  // Three squashed lobes at different heights: a bramble is a mound of
-  // overlapping domes, and one dome at one scale is the "stamped shape" the
-  // owner has rejected before. Detail 0 keeps it at 20 tris a lobe.
-  const lobes = [
-    { r: 1.0, x: 0, y: 0.0, z: 0, sy: 0.52 },
-    { r: 0.72, x: 0.78, y: -0.10, z: 0.34, sy: 0.44 },
-    { r: 0.62, x: -0.55, y: -0.06, z: -0.52, sy: 0.50 },
-  ];
-  const parts = [];
-  for (const lo of lobes) {
-    const g = new THREE.IcosahedronGeometry(lo.r, 0);
-    const pos = g.getAttribute('position');
-    for (let v = 0; v < pos.count; v++) {
-      const d = 1 + (fractalNoise(pos.getX(v) * 2.1 + 7, pos.getZ(v) * 2.1 - 3, 3) - 0.5) * 0.55;
-      pos.setXYZ(v, pos.getX(v) * d, pos.getY(v) * d, pos.getZ(v) * d);
-    }
-    g.scale(1, lo.sy, 1);
-    g.translate(lo.x, lo.y + lo.r * lo.sy * 0.75, lo.z);
-    parts.push(g);
-  }
-  const geo = mergeGeometries(parts);
-  // Vertex colours: dark, damp undersides and sunlit crowns, so a single
-  // instanced material still shades like a real bush.
-  const pos = geo.getAttribute('position');
-  const cols = new Float32Array(pos.count * 3);
-  for (let v = 0; v < pos.count; v++) {
-    const t = smoothstep(-0.1, 0.9, pos.getY(v));
-    const k = 0.50 + t * 0.55;
-    cols[v * 3] = k * (0.92 + rand() * 0.14);
-    cols[v * 3 + 1] = k * (0.98 + rand() * 0.10);
-    cols[v * 3 + 2] = k * 0.82;
-  }
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-  geo.computeVertexNormals();
-  return geo;
-}
-
-function addShrubs(scene, frames, D, pal, keepOut, terrain, count) {
-  const spots = clumpedBand(frames, keepOut, count, {
-    inner: D.armco + 8, outer: D.armco + 150,
-    bias: 1.5, per: 9, rad: [6, 26], clumped: 0.8, solid: 20, fade: 0.7,
-  });
-  if (!spots.length) return;
-
-  const geo = buildShrubGeometry();
-  const mat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.99,
-    metalness: 0,
-    flatShading: true,      // a faceted read is right for a low-poly bramble
-    envMapIntensity: 0.28,
-  });
-  const inst = new THREE.InstancedMesh(geo, mat, spots.length);
-  inst.name = 'shrubs';
-  inst.castShadow = true;
-  inst.receiveShadow = true;
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const e = new THREE.Euler();
-  const s = new THREE.Vector3();
-  const p = new THREE.Vector3();
-  const col = new THREE.Color();
-  const [h0, h1] = pal.shrub, [s0, s1] = pal.shrubSat, [l0, l1] = pal.shrubLum;
-  for (let i = 0; i < spots.length; i++) {
-    const sp = spots[i];
-    const sc = 0.42 + Math.pow(rand(), 1.8) * 1.05;
-    s.set(sc * (0.75 + rand() * 0.6), sc * (0.55 + rand() * 0.75), sc * (0.75 + rand() * 0.6));
-    e.set((rand() - 0.5) * 0.16, rand() * Math.PI * 2, (rand() - 0.5) * 0.16);
-    q.setFromEuler(e);
-    // Sunk a little so the base never shows a hovering rim on rolling ground.
-    p.set(sp.x, terrain.height(sp.x, sp.z) - 0.16 * sc, sp.z);
-    m.compose(p, q, s);
-    inst.setMatrixAt(i, m);
-    col.setHSL(h0 + rand() * (h1 - h0),
-               s0 + rand() * (s1 - s0),
-               l0 + rand() * (l1 - l0));
-    inst.setColorAt(i, col);
-  }
-  inst.instanceMatrix.needsUpdate = true;
-  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-  scene.add(inst);
-}
-
-// ---------------------------------------------------------------------------
 // Layer: hedgerows, fences, gates, telegraph routes
 // ---------------------------------------------------------------------------
 
-function buildHedgeGeometry(step) {
-  // Segments overlap their neighbours by ~20% so a change of heading or a
-  // lumpy displacement can never open daylight at a joint.
-  const geo = new THREE.BoxGeometry(step * 1.22, 1.0, 1.35, 3, 2, 1);
-  const pos = geo.getAttribute('position');
-  for (let v = 0; v < pos.count; v++) {
-    const x = pos.getX(v), y = pos.getY(v), z = pos.getZ(v);
-    const grow = 1 + (fractalNoise(x * 1.4 + 11, z * 1.4 + y * 2.2 - 5, 4) - 0.5) * 0.55;
-    // ends stay put (they butt into the neighbouring segment), sides and top
-    // get the browsed, uneven profile of a real hedge
-    const keepX = Math.abs(x) > step * 0.5 ? 1 : grow;
-    pos.setXYZ(v, x * keepX, y > 0 ? y * grow : y, z * grow);
-  }
-  geo.computeVertexNormals();
-  const cols = new Float32Array(pos.count * 3);
-  for (let v = 0; v < pos.count; v++) {
-    // Bottom of a hedge is bare twiggy shade, top is sunlit leaf.
-    const t = smoothstep(-0.5, 0.5, pos.getY(v));
-    const k = 0.44 + t * 0.86;
-    cols[v * 3] = k * 0.92;
-    cols[v * 3 + 1] = k;
-    cols[v * 3 + 2] = k * 0.72;
-  }
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-  // Sit the box so its top is at y=0.78 and its base at y=-0.22: the instance
-  // Y-scale is then (near enough) the hedge's height in metres, and the base
-  // is buried proportionally. The skirt matters — the terrain MESH chords
-  // across 11 m cells under terrain.height()'s smooth curve, so a hedge seated
-  // exactly on the height field would show daylight beneath it on a crest.
-  geo.translate(0, 0.5 - 0.22, 0);
-  return geo;
-}
-
 /**
- * Walk the authored field lines, emitting hedge instances and merged
+ * Walk the authored field lines, noting where bushes go and building merged
  * timber/wire geometry. The run-length state machine is what stops the result
  * looking generated: a boundary is hedge for 40-120 m, then post-and-wire for
  * a while, then a gateway with a five-bar gate, and it simply stops wherever
@@ -888,12 +420,7 @@ function buildFieldLines(frames, D, ctx, cfg) {
       if (runType === 'hedge' && ctx.hedges.length >= cfg.hedgeCap) runType = 'fence';
 
       if (runType === 'hedge') {
-        const pitch = Math.asin(Math.max(-0.7, Math.min(0.7, (yb - ya) / len)));
-        ctx.hedges.push({
-          x: mx, y: (ya + yb) / 2, z: mz, yaw, pitch,
-          h: 2.0 + rand() * 1.1,     // ~1.3-2.8 m of hedge above ground
-          w: 0.85 + rand() * 0.55,
-        });
+        ctx.hedges.push([a.x, a.z], [mx, mz]);
       } else {
         if (ctx.posts >= cfg.postCap) continue;
         buildFencePost(ctx, a.x, ya, a.z, b.x, yb, b.z);
@@ -1205,125 +732,54 @@ function addFarmTracks(scene, frames, D, ground, cfg) {
 // ---------------------------------------------------------------------------
 
 /**
- * @param {THREE.Object3D} scene  the track group
- * @param {Array} frames          centreline frames (pos/tan/left)
- * @param {object} D              { road, kerb, runoff, armco, terrain }
- * @param {object} opts           { ground, density, terrain }
+ * Work out the field lines. Has to come before the trees, which plant the
+ * hedges on them.
+ *
+ * @param {Array} frames  centreline frames (pos/tan/left)
+ * @param {object} D      { road, kerb, runoff, armco, terrain }
+ * @param {string} ground 'grass' | 'alpine'; the desert and the city have none
+ * @returns {{ hedges: number[][] }}  plus what addGroundCover needs
  */
-export function addGroundCover(scene, frames, D, opts = {}) {
-  const ground = opts.ground || 'grass';
-  // The desert already has addScrub (brush + saguaros) and a street circuit
-  // has no rough at all — doubling up would just cost draw calls.
-  if (ground === 'sand' || ground === 'city') {
-    addVenueScenery(scene, frames, D);
-    return;
-  }
-  if (!frames || frames.length < 8) return;
-
-  const density = opts.density ?? 1;
-  const pal = PALETTES[ground] || PALETTES.grass;
-  const src = opts.terrain || D.terrain || { height: () => 0, slope: () => 0 };
+export function planFields(frames, D, ground) {
+  if (ground === 'sand' || ground === 'city') return { ground, hedges: [] };
+  const src = D.terrain;
   // Everything downstream seats on this, never on the raw field (see makeSeat).
-  const terrain = {
-    height: makeSeat(src),
-    slope: (x, z) => (src.slope ? src.slope(x, z) : 0),
-  };
-  const keepOut = makeKeepOut(frames, D);
-  const stats = circuitStats(frames);
-  // Counts follow lap length: a 1.6 km circuit needs more rough than a 1.1 km
-  // one to look equally dressed.
-  const lapScale = Math.max(0.65, Math.min(1.35, stats.lap / 1400)) * density;
-
+  const terrain = { height: makeSeat(src), slope: (x, z) => src.slope(x, z) };
+  const keepOut = makeKeepOut(frames, D), stats = circuitStats(frames);
   const cfg = {
-    stats, keepOut, terrain,
-    allowHedge: ground !== 'alpine',
-    lineCount: 4,
-    routeCount: 1,
-    trackCount: ground === 'alpine' ? 1 : 2,
-    hedgeCap: Math.round(340 * density),
-    postCap: Math.round(340 * density),
+    stats, keepOut, terrain, allowHedge: ground !== 'alpine',
+    lineCount: 4, routeCount: 1, trackCount: ground === 'alpine' ? 1 : 2, hedgeCap: 680, postCap: 340,
   };
-
-  // --- field structure (one merged mesh for all of it) ---
   const ctx = {
-    geos: [],
-    hedges: [],
-    posts: 0,
-    timber: new THREE.Color(0x6d5a41),
-    gateWood: new THREE.Color(0x8b7a5e),
-    wire: new THREE.Color(0x4a4640),
-    pole: new THREE.Color(0x5c4c38),
-    insulator: new THREE.Color(0x8f9aa0),
-    logs: new THREE.Color(0x8a6a45),
+    geos: [], hedges: [], posts: 0,
+    timber: new THREE.Color(0x6d5a41), gateWood: new THREE.Color(0x8b7a5e), wire: new THREE.Color(0x4a4640),
+    pole: new THREE.Color(0x5c4c38), insulator: new THREE.Color(0x8f9aa0), logs: new THREE.Color(0x8a6a45),
   };
   buildFieldLines(frames, D, ctx, cfg);
   buildPoleRoutes(frames, D, ctx, cfg);
   if (ground === 'alpine') buildLogPiles(frames, D, ctx, cfg, 9);
+  return { ground, hedges: ctx.hedges, geos: ctx.geos, cfg };
+}
 
-  if (ctx.geos.length) {
-    const merged = mergeGeometries(ctx.geos);
-    if (merged) {
-      const mesh = new THREE.Mesh(merged, new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        roughness: 0.9,
-        metalness: 0.05,
-        // The wire ribbons are single quads; DoubleSide makes their winding a
-        // non-issue and costs the closed timber parts nothing visible.
-        side: THREE.DoubleSide,
-        envMapIntensity: 0.35,
-      }));
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.name = 'fieldStructure';
-      scene.add(mesh);
-    }
+/**
+ * @param {THREE.Object3D} scene  the track group
+ * @param {Array} frames          centreline frames (pos/tan/left)
+ * @param {object} D              { road, kerb, runoff, armco, terrain }
+ * @param {object} fields         from planFields
+ */
+export function addGroundCover(scene, frames, D, { ground, geos = [], cfg }) {
+  if (geos.length) {
+    const mesh = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.9, metalness: 0.05, envMapIntensity: 0.35,
+      side: THREE.DoubleSide,       // the wires are single quads
+    }));
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.name = 'fieldStructure';
+    scene.add(mesh);
   }
-
-  // --- hedgerows ---
-  if (ctx.hedges.length) {
-    const geo = buildHedgeGeometry(3.6);
-    const mat = new THREE.MeshStandardMaterial({
-      color: pal.hedge, vertexColors: true,
-      roughness: 0.98, metalness: 0, envMapIntensity: 0.25,
-    });
-    const inst = new THREE.InstancedMesh(geo, mat, ctx.hedges.length);
-    inst.name = 'hedgerows';
-    inst.castShadow = true;      // long hedge shadows across the fields at 11 degrees
-    inst.receiveShadow = true;
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const s = new THREE.Vector3();
-    const p = new THREE.Vector3();
-    const col = new THREE.Color();
-    for (let i = 0; i < ctx.hedges.length; i++) {
-      const h = ctx.hedges[i];
-      // Ry(yaw) * Rz(pitch): the segment's long axis is local +X, so pitching
-      // about local Z rides the slope and the hedge line traces the ground's
-      // roll — which is the whole reason the mid-field reads as hills.
-      q.setFromEuler(new THREE.Euler(0, h.yaw, h.pitch, 'YZX'));
-      s.set(1, h.h, h.w);
-      p.set(h.x, h.y, h.z);
-      m.compose(p, q, s);
-      inst.setMatrixAt(i, m);
-      col.setHSL(0.235 + rand() * 0.055, 0.24 + rand() * 0.2, 0.42 + rand() * 0.16);
-      inst.setColorAt(i, col);
-    }
-    inst.instanceMatrix.needsUpdate = true;
-    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-    scene.add(inst);
+  if (cfg) {
+    if (ground === 'alpine') addAlpineRocks(scene, frames, D, cfg.keepOut, cfg.terrain, Math.round(460 * Math.max(0.65, Math.min(1.35, cfg.stats.lap / 1400))));
+    addFarmTracks(scene, frames, D, ground, cfg);
   }
-
-  // --- alpine rock instead of hedgerows ---
-  if (ground === 'alpine') {
-    addAlpineRocks(scene, frames, D, keepOut, terrain, Math.round(460 * lapScale));
-  }
-
-  // --- rough, drifts and scrub ---
-  addTufts(scene, frames, D, pal, ground, keepOut, terrain, Math.round(5000 * lapScale));
-  addFlowerDrifts(scene, frames, D, pal, keepOut, terrain, Math.round(2200 * lapScale));
-  addShrubs(scene, frames, D, pal, keepOut, terrain, Math.round(340 * lapScale));
-
-  // --- farm tracks ---
-  addFarmTracks(scene, frames, D, ground, cfg);
   addVenueScenery(scene, frames, D);
 }

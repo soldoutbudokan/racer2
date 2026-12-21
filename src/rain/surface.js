@@ -94,7 +94,7 @@ if ( uWet > 0.0 ) {
 	}
 	wetTilt = lean;
 	// Water fills the pores and stops light getting back out of them.
-	diffuseColor.rgb *= ${kind === 'paint' ? '0.72' : 'mix( 0.42, 0.26, wetGloss )'};
+	diffuseColor.rgb *= ${kind === 'paint' ? '0.72' : kind === 'asphalt' ? 'mix( 0.27, 0.165, wetGloss )' : 'mix( 0.42, 0.26, wetGloss )'};
 	roughnessFactor = mix( 0.42, 0.16, wetGloss );
 }
 `;

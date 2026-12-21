@@ -6,12 +6,17 @@ import {
   hideFromOverridePasses,
 } from './scenery/noise.js';
 import { makeTerrain } from './scenery/terrain.js';
+import { makeLand } from './scenery/ground/land.js';
+import { makeGroundMap } from './scenery/ground/map.js';
+import { makeMeadow } from './scenery/ground/meadow.js';
+import { prepaintGround } from './scenery/ground/textures.js';
+import { makeStripMaterial } from './scenery/ground/strip.js';
 import { addDistantMountains } from './scenery/mountains.js';
 import { addCloudscape } from './scenery/clouds.js';
 import { scatterTrees } from './scenery/trees.js';
 import { addArmco, addTireStacks, addConcreteWall } from './scenery/barriers.js';
 import { addGrandstands, addPitComplex } from './scenery/stands.js';
-import { addGroundCover } from './scenery/groundcover.js';
+import { planFields, addGroundCover } from './scenery/groundcover.js';
 import { addGroundDetail } from './scenery/groundDetail.js';
 import { addMesas } from './scenery/mesas.js';
 import { addCityDistrict } from './scenery/city.js';
@@ -20,8 +25,9 @@ import { createCityArchitecture, cityBuildingStyle } from './scenery/cityArchite
 import {
   roadCrownY, buildRoadGeometry, buildEdgeLineGeometry, buildKerb3DGeometry,
   buildKerbCollision,
-  addSkidMarks, makeAsphaltMaterial, makeKerbMaterial, makeVergeMaterial,
+  addSkidMarks, makeKerbMaterial,
 } from './scenery/roadwork.js';
+import { makeAsphaltMaterial } from './scenery/ground/asphalt.js';
 import { rand, seedCircuit, beginStream } from './scenery/rng.js';
 import { segmentsForLength } from './tracks.js';
 import { getCarSpec } from './carSpecs.js';
@@ -89,7 +95,9 @@ export function createTrack(scene, world, materials, def) {
   // Rolling displaced terrain, dead flat inside the circuit corridor (see
   // scenery/terrain.js). `terrain.height(x, z)` is the seat every scenery
   // builder must use so nothing floats over a hollow or sinks into a rise.
-  const groundMat = makeGroundMaterial(theme.ground || 'grass');
+  // A street circuit stands on concrete; the others on land.
+  const land = theme.ground === 'city' ? null : makeLand(theme.ground || 'grass');
+  const groundMat = land ? land.material : makeCityGroundMaterial();
   const terrain = makeTerrain(frames, {
     ground: theme.ground || 'grass',
     armco: ARMCO_OFFSET,
@@ -183,55 +191,20 @@ export function createTrack(scene, world, materials, def) {
       world, frames, arcLens, ROAD_WIDTH, KERB_WIDTH, kerbActive, materials, bodies);
   }
 
-  // ---- Dirt verge just outside the kerb line (natural-surface circuits) ----
-  if ((theme.ground || 'grass') !== 'city') {
-    const vergeMat = makeVergeMaterial(theme.ground || 'grass');
-    const vergeCenter = ROAD_WIDTH / 2 + KERB_WIDTH + 0.7;
-    for (const side of [+1, -1]) {
-      const verge = new THREE.Mesh(
-        buildEdgeLineGeometry(frames, side * vergeCenter, 1.6),
-        vergeMat
-      );
-      verge.position.y = 0.004;
-      verge.receiveShadow = true;
-      verge.userData.wet = 'soil';
-      group.add(verge);
-    }
+  // ---- What lies beside the road (natural-surface circuits) ----
+  // A coated strip behind each kerb, gravel outside the hardest corners, and
+  // the map the ground and its grass are drawn from.
+  let map = null;
+  if (land) {
+    const STRIP = 1.1, foot = KERB_WIDTH + 0.08;
+    if (kerbActive) addStrip(group, frames, arcLens, kerbActive, ROAD_WIDTH / 2 + foot, STRIP, makeStripMaterial(theme.ground));
+    map = makeGroundMap(frames, {
+      half: ROAD_WIDTH / 2, armco: ARMCO_OFFSET, line: lineOffset,
+      beside: (k) => (kerbActive?.[k] ? foot + STRIP : 0),
+      traps: theme.gravel ? findGravelTraps(frames, curvature, gravelFrames) : [],
+    });
+    land.lay(map);
   }
-
-  // Painted runoff beside rumble strips makes the course legible at speed.
-  // One merged ribbon, no extra physics or per-frame work; gravel stays clear.
-  if (theme.kerbs !== false && theme.ground !== 'city') {
-    const pos = [];
-    const tint = theme.ground === 'sand' ? 0x27596a : 0x255a52;
-    const offset = ROAD_WIDTH / 2 + KERB_WIDTH + 0.08;
-    const width = theme.ground === 'pine' ? 0.65 : 1.1;
-    for (let i = 0; i < frames.length; i++) {
-      const j = (i + 1) % frames.length;
-      if (!kerbActive?.[i] || !kerbActive?.[j]) continue;
-      for (const side of [-1, 1]) {
-        const quad = [];
-        for (const [f, d] of [[frames[i], offset], [frames[j], offset],
-          [frames[j], offset + width], [frames[i], offset + width]]) {
-          quad.push([f.pos.x + f.left.x * d * side, 0.012, f.pos.z + f.left.z * d * side]);
-        }
-        for (const k of (side === 1 ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3])) pos.push(...quad[k]);
-      }
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.computeVertexNormals();
-    const runoff = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
-      color: tint, roughness: 0.94, side: THREE.DoubleSide, envMapIntensity: 0.6,
-      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
-    }));
-    runoff.name = 'painted-runoff'; runoff.receiveShadow = true;
-    runoff.userData.wet = 'paint';
-    group.add(runoff);
-  }
-
-  // ---- Gravel traps on the outside of the heavy-braking corners ----
-  if (theme.gravel) addGravelTraps(group, frames, curvature, gravelFrames, D);
 
   // Start/finish line
   const sfTex = makeStartFinishTexture();
@@ -272,6 +245,7 @@ export function createTrack(scene, world, materials, def) {
 
   // Pit complex + debris fencing along the main straight
   // D: complex slides out on wide circuits
+  const firstBuilding = group.children.length;
   if (theme.pit) { beginStream('pit'); addPitComplex(group, frames[0], D); }
   if (theme.catchFence) addCatchFence(group, frames, D);
 
@@ -279,9 +253,14 @@ export function createTrack(scene, world, materials, def) {
   if (theme.brakeMarkers) addBrakeMarkers(group, frames, curvature, D);
 
   // ---- Scenery (theme-selected) ----
-  const forest = theme.trees ? scatterTrees(group, frames, { ...theme.trees, terrain }) : null;
-  // The trees near a camera are models, put in place before each view.
-  scene.onBeforeRender = (renderer, _scene, camera) => forest?.show(renderer, camera);
+  beginStream('groundCover');
+  const fields = planFields(frames, D, theme.ground || 'grass');
+  const shade = (cover) => { terrain.shade(cover); map?.wood(cover); };
+  const forest = theme.trees ? scatterTrees(group, frames, { ...theme.trees, hedges: fields.hedges, terrain: { ...terrain, shade } }) : null;
+  const meadow = land && theme.ground !== 'sand' ? makeMeadow(group, { land, terrain }) : null;
+  // The trees near a camera are models, and grass stands only near it: both
+  // are put in place before each view.
+  scene.onBeforeRender = (renderer, _scene, camera) => { forest?.show(renderer, camera); meadow?.show(camera); };
   if (theme.sidewalks) addSidewalks(group, frames, D);
   if (theme.buildings) {
     beginStream('buildings');
@@ -304,8 +283,9 @@ export function createTrack(scene, world, materials, def) {
   if (theme.farmland) { beginStream('farmland'); addFarmland(group, frames, D); }
   if (theme.huts) { beginStream('huts'); addAlpineHuts(group, frames, D); }
   if (theme.marshals) addMarshalPosts(group, frames, curvature, D);
-  beginStream('groundCover');
-  addGroundCover(group, frames, D, { ground: theme.ground || 'grass', terrain });
+  beginStream('fieldwork');
+  addGroundCover(group, frames, D, fields);
+  if (map) for (const o of group.children.slice(firstBuilding)) map.build(o);
   if (theme.clouds !== false) {
     addCloudscape(group, {
       id: def.id,
@@ -361,6 +341,8 @@ export function createTrack(scene, world, materials, def) {
     // The gantry's start-light rig: `set(n)` lights the first n of five red
     // columns (0 = all out = go). Driven by the race-start sequence in main.js.
     startLights,
+    // What lies where on the ground (scenery/ground/map.js); null in the city.
+    ground: map,
     armcoOffset: ARMCO_OFFSET,
     // Lateral offset (m, +left) of the baked racing groove per frame: the
     // GT3's ideal line. The aid and the AI take each car's own from
@@ -395,7 +377,8 @@ function disposeObject3D(root) {
   root.traverse(o => {
     if (o.isInstancedMesh) o.dispose();
     if (o.geometry) geometries.add(o.geometry);
-    for (const material of (o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [])) {
+    for (const material of [o.material, o.customDepthMaterial].flat()) {
+      if (!material) continue;
       materials.add(material);
       for (const value of Object.values(material)) if (value?.isTexture) textures.add(value);
     }
@@ -472,192 +455,60 @@ function computeKerbActive(curvature, threshold, dilate) {
   return out;
 }
 
-// Force a flat strip's triangles to face UP, measured rather than reasoned
-// about. Which index order points up depends on the handedness of `left` and
-// on which side of the track the strip was mirrored onto, and this project has
-// now shipped that bug three times (gravel traps as charcoal slabs, the white
-// edge lines drawing as nothing, a seam ribbon visible only through the glass).
-// Building the strip either way and flipping if the result faces down is
-// immune to all of it.
-function ensureFaceUp(geo) {
-  const pos = geo.getAttribute('position');
-  const idx = geo.getIndex();
-  if (!pos || !idx) return geo;
-  let sum = 0;
-  for (let t = 0; t + 2 < idx.count; t += 3) {
-    const i0 = idx.getX(t), i1 = idx.getX(t + 1), i2 = idx.getX(t + 2);
-    const ax = pos.getX(i0), az = pos.getZ(i0);
-    const ux = pos.getX(i1) - ax, uz = pos.getZ(i1) - az;
-    const vx = pos.getX(i2) - ax, vz = pos.getZ(i2) - az;
-    sum += uz * vx - ux * vz;          // y component of u x v
+// Gravel outside the corners that are braked for hardest: which frames, on
+// which side. `gravelFrames` is what a wheel off the road asks (surfaces.js).
+function findGravelTraps(frames, curvature, gravelFrames) {
+  const n = frames.length, zones = [];
+  for (let i = 0; i < n;) {
+    if (curvature[i] <= 0.0045) { i++; continue; }
+    let j = i, peak = 0;
+    while (j < n && curvature[j] > 0.002) peak = Math.max(peak, curvature[j++]);
+    if (j - i > 6) zones.push({ from: Math.max(0, i - 14), to: Math.min(n - 1, j + 8), peak });
+    i = j + 10;
   }
-  if (sum < 0) {
-    const a = idx.array;
-    for (let t = 0; t + 2 < a.length; t += 3) { const tmp = a[t + 1]; a[t + 1] = a[t + 2]; a[t + 2] = tmp; }
-    idx.needsUpdate = true;
-  }
-  geo.computeVertexNormals();
-  return geo;
+  return zones.sort((a, b) => b.peak - a.peak).slice(0, 6).map(({ from, to }) => {
+    const mid = Math.floor((from + to) / 2), t1 = frames[mid].tan, t2 = frames[(mid + 1) % n].tan;
+    for (let k = from; k <= to; k++) gravelFrames.add(k % n);
+    return { from, to, side: t1.x * t2.z - t1.z * t2.x > 0 ? 1 : -1 };     // away from the turn
+  });
 }
 
-function addGravelTraps(scene, frames, curvature, gravelFrames, D) {
-  const n = frames.length;
-  // strongest corner clusters
-  const zones = [];
-  let i = 0;
-  while (i < n) {
-    if (curvature[i] > 0.0045) {
-      let j = i;
-      let peak = 0;
-      while (j < n && curvature[j] > 0.002) {
-        if (curvature[j] > peak) peak = curvature[j];
-        j++;
+// The coated strip behind the kerbs: one ribbon per run, metres in its uvs.
+function addStrip(group, frames, arcLens, active, offset, width, material) {
+  const n = frames.length, position = [], uv = [], index = [], total = arcLens[n - 1] + frames[n - 1].pos.distanceTo(frames[0].pos);
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    if (!active[i] || !active[j]) continue;
+    for (const side of [1, -1]) {
+      const o = position.length / 3;
+      for (const [f, along] of [[frames[i], arcLens[i]], [frames[j], j ? arcLens[j] : total]]) for (const d of [offset, offset + width]) {
+        position.push(f.pos.x + f.left.x * d * side, 0.012, f.pos.z + f.left.z * d * side); uv.push(d - offset, along);
       }
-      if (j - i > 6) zones.push({ i0: Math.max(0, i - 14), i1: Math.min(n - 1, j + 8), peak });
-      i = j + 10;
-    } else i++;
-  }
-  zones.sort((a, b) => b.peak - a.peak);
-  // Six traps on a 2.7 km F1-derived lap (was four on the 1.3 km layouts).
-  const picked = zones.slice(0, 6);
-
-  const mat = makeGravelMaterial();
-  for (const z of picked) {
-    // outside of the corner = opposite to the turn direction
-    const mid = Math.floor((z.i0 + z.i1) / 2);
-    const t1 = frames[mid].tan;
-    const t2 = frames[(mid + 1) % n].tan;
-    const crossY = t1.x * t2.z - t1.z * t2.x;
-    const sign = crossY > 0 ? +1 : -1;   // turning right → trap on the left side
-
-    const inner = D.road / 2 + D.kerb + 0.3;
-    const outer = D.armco - 0.6;
-    const positions = [];
-    const uvs = [];
-    const indices = [];
-    let vi = 0;
-    for (let k = z.i0; k <= z.i1; k++) {
-      const f = frames[k % n];
-      gravelFrames.add(k % n);
-      const a = f.pos.clone().add(f.left.clone().multiplyScalar(sign * inner));
-      const b = f.pos.clone().add(f.left.clone().multiplyScalar(sign * outer));
-      positions.push(a.x, 0.006, a.z, b.x, 0.006, b.z);
-      uvs.push(0, k * 0.5, 3, k * 0.5);
-      // Winding is fixed up after the fact by ensureFaceUp(): mirroring the
-      // lateral offset mirrors the strip, and the hand-written per-side flip
-      // that used to live here was wrong for one of the two branches — three
-      // of parco's four traps rendered unlit as charcoal slabs on the grass.
-      if (k > z.i0) indices.push(vi - 2, vi, vi - 1, vi - 1, vi, vi + 1);
-      vi += 2;
+      index.push(...(side > 0 ? [o, o + 1, o + 2, o + 1, o + 3, o + 2] : [o, o + 2, o + 1, o + 1, o + 2, o + 3]));
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
-    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvs), 2));
-    g.setIndex(indices);
-    ensureFaceUp(g);
-    const mesh = new THREE.Mesh(g, mat);
-    mesh.receiveShadow = true;
-    scene.add(mesh);
   }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geometry.setIndex(index); geometry.computeVertexNormals();
+  const strip = new THREE.Mesh(geometry, material);
+  strip.name = 'painted-runoff'; strip.receiveShadow = true; strip.userData.wet = 'paint';
+  group.add(strip);
 }
 
 // ---------- Materials ----------
 
-// The ground tiles: colour functions of nothing but the hash noise, so each is
-// painted once per page (makeNoiseTexture's key) and, for the circuits not yet
-// built, ahead of need (prepaintGroundTiles).
-const GROUND_TILES = {
-  grass: makeTileable((x, y) => {
-    const blades = fractalNoise(x * 65, y * 65, 5);
-    const patch = fractalNoise(x * 5 + 9, y * 5 + 3, 4);
-    const dry = fractalNoise(x * 11 + 31, y * 11 + 17, 3);
-    const lush = fractalNoise(x * 3 + 2, y * 3 + 7, 3);   // large wet/dry patches
-    // Soft mowing stripes (smooth, not hard-edged) — a groundskept circuit
-    // infield reads as alternating light/dark bands of cut grass.
-    const mow = 1 + 0.018 * Math.sin(x * Math.PI * 8);
-    // Richer, slightly darker base with bigger wet/dry swings so the field
-    // isn't a single flat green from the cockpit. Stronger dry-yellow patches
-    // and more macro contrast break up the uniform "video-game green".
-    let g = (0.205 + blades * 0.15 + patch * 0.15 + lush * 0.11 + dry * 0.05) * mow;
-    let r = g * (0.56 + dry * 0.40);
-    let b = g * (0.37 + lush * 0.10);
-    return [r, g, b];
-  }),
-  'city-ground': makeTileable((x, y) => {
-    const grain = fractalNoise(x * 30, y * 30, 4);
-    const patch = fractalNoise(x * 5 + 2, y * 5 + 9, 3);
-    const stain = fractalNoise(x * 2 + 7, y * 2 + 1, 3);
-    // Light urban concrete — the old 0.205 base rendered as a black void
-    // around the whole circuit.
-    const v = 0.315 + grain * 0.07 + patch * 0.06 - stain * 0.06;
-    return [v * 0.99, v, v * 1.03];
-  }),
-  sand: makeTileable((x, y) => {
-    const grain = fractalNoise(x * 40, y * 40, 4);
-    const dune = fractalNoise(x * 3 + 5, y * 3 + 2, 3);
-    const ripple = 0.5 + 0.5 * Math.sin(y * Math.PI * 58 + dune * 6);
-    let v = 0.52 + grain * 0.10 + dune * 0.10;
-    v *= 0.97 + 0.05 * ripple;
-    return [v * 1.08, v * 0.93, v * 0.66];
-  }),
-};
+// The street circuit's ground: broad, light urban concrete.
+const cityTile = makeTileable((x, y) => {
+  const grain = fractalNoise(x * 30, y * 30, 4), patch = fractalNoise(x * 5 + 2, y * 5 + 9, 3), stain = fractalNoise(x * 2 + 7, y * 2 + 1, 3);
+  const v = 0.315 + grain * 0.07 + patch * 0.06 - stain * 0.06;
+  return [v * 0.99, v, v * 1.03];
+});
 
-/** Paint the ground tiles of the circuits not yet visited in idle time. */
+/** Paint the ground of the circuits not yet visited in idle time. */
 export function prepaintGroundTiles() {
-  for (const [key, fn] of Object.entries(GROUND_TILES)) prepaintNoiseTexture(1024, fn, key);
-}
-
-function makeGrassMaterial() {
-  // Multi-scale grass: micro blade noise, macro patchiness, dry/wet variation,
-  // subtle mowing bands. Richer saturation for a well-maintained circuit.
-  // makeTileable folds the noise across the tile edges — the raw texture
-  // repeats ~38× over the terrain and every seam printed a plaid grid on
-  // overhead views.
-  const tex = makeNoiseTexture(1024, GROUND_TILES.grass, 'grass');
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(38, 38);
-  tex.anisotropy = 16;
-  tex.colorSpace = THREE.SRGBColorSpace;
-
-  // Normal map adds micro-terrain detail — blades catching light at grazing angles.
-  const grassNormal = makeNormalTexture(256, 0.9);
-  grassNormal.wrapS = grassNormal.wrapT = THREE.RepeatWrapping;
-  grassNormal.repeat.set(80, 80);
-
-  return new THREE.MeshStandardMaterial({
-    map: tex,
-    normalMap: grassNormal,
-    normalScale: new THREE.Vector2(0.45, 0.45),
-    roughness: 0.95,
-    metalness: 0.0,
-    envMapIntensity: 0.3,
-    polygonOffset: true,
-    polygonOffsetFactor: 2,
-    polygonOffsetUnits: 2,
-  });
-}
-
-function makeGravelMaterial() {
-  const tex = makeNoiseTexture(512, (x, y) => {
-    const n = fractalNoise(x * 40, y * 40, 4);
-    const rake = 1 + 0.05 * Math.sin(y * Math.PI * 50);
-    // Pale limestone gravel: with the low sun, horizontal surfaces live off
-    // ambient light, so the albedo must be bright for the trap to read sandy.
-    const v = (0.62 + n * 0.24) * rake;
-    return [v * 1.04, v * 0.96, v * 0.74];
-  }, 'gravel');
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 8;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshStandardMaterial({
-    map: tex,
-    roughness: 1.0,
-    metalness: 0,
-    envMapIntensity: 0.55,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
+  prepaintGround();
+  prepaintNoiseTexture(1024, cityTile, 'city-ground');
 }
 
 function makeStartFinishTexture() {
@@ -1621,65 +1472,20 @@ function buildBarrierPhysics(world, frames, offset, materials, bodies) {
 
 // ---------- Ground materials (theme-selected) ----------
 
-function makeGroundMaterial(kind) {
-  let mat, colourTileM, normalTileM;
-  if (kind === 'city') {
-    mat = makeCityGroundMaterial(); colourTileM = 26; normalTileM = 5.5;
-  } else if (kind === 'sand') {
-    mat = makeSandMaterial(); colourTileM = 42; normalTileM = 9;
-  } else {
-    mat = makeGrassMaterial(); colourTileM = 34; normalTileM = 6.5;
-    // Alpine: same lush grass map, multiplied toward a cooler, deeper meadow.
-    if (kind === 'alpine') mat.color = new THREE.Color(0xaec4a6);
-  }
-  // The terrain mesh carries UVs in world METRES (see scenery/terrain.js), so
-  // repeat is 1/tile-size rather than a count across a 0..1 plane. Tiles are
-  // deliberately much tighter than the old 4 km plane allowed (105 m per grass
-  // tile there — the reason the infield read as a smooth painted sheet).
-  mat.map.repeat.set(1 / colourTileM, 1 / colourTileM);
-  if (mat.normalMap) mat.normalMap.repeat.set(1 / normalTileM, 1 / normalTileM);
-  if (mat.roughnessMap) mat.roughnessMap.repeat.set(1 / colourTileM, 1 / colourTileM);
-  // The terrain bakes macro dry/lush patches, height and slope shading into
-  // vertex colours — this is what stops the tighter tile from reading as a
-  // repeating stamp.
-  mat.vertexColors = true;
-  // Grain for the ground right beside the camera (scenery/groundDetail.js).
-  return addGroundDetail(mat, colourTileM, kind === 'city' ? 0.4 : kind === 'sand' ? 0.5 : 0.8);
-}
-
-// Broad expanse of city pavement/plaza concrete around a street circuit.
+// The terrain's uvs are world metres (scenery/terrain.js), so a texture's
+// repeat is one over the size of its tile.
 function makeCityGroundMaterial() {
-  const tex = makeNoiseTexture(1024, GROUND_TILES['city-ground'], 'city-ground');
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(60, 60);
-  tex.anisotropy = 8;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const normal = makeNormalTexture(256, 1.1);
-  normal.wrapS = normal.wrapT = THREE.RepeatWrapping;
-  normal.repeat.set(120, 120);
-  return new THREE.MeshStandardMaterial({
-    map: tex, normalMap: normal, normalScale: new THREE.Vector2(0.3, 0.3),
+  const TILE = 26, map = makeNoiseTexture(1024, cityTile, 'city-ground'), normalMap = makeNormalTexture(256, 1.1);
+  for (const t of [map, normalMap]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; }
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.repeat.setScalar(1 / TILE); normalMap.repeat.setScalar(1 / 5.5);
+  return addGroundDetail(new THREE.MeshStandardMaterial({
+    map, normalMap, normalScale: new THREE.Vector2(0.3, 0.3), vertexColors: true,
     roughness: 0.9, metalness: 0.0, envMapIntensity: 0.4,
     polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2,
-  });
+  }), TILE, 0.4);
 }
 
-// Warm desert sand with faint wind ripples.
-function makeSandMaterial() {
-  const tex = makeNoiseTexture(1024, GROUND_TILES.sand, 'sand');
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(50, 50);
-  tex.anisotropy = 8;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const normal = makeNormalTexture(256, 1.0);
-  normal.wrapS = normal.wrapT = THREE.RepeatWrapping;
-  normal.repeat.set(90, 90);
-  return new THREE.MeshStandardMaterial({
-    map: tex, normalMap: normal, normalScale: new THREE.Vector2(0.4, 0.4),
-    roughness: 0.98, metalness: 0.0, envMapIntensity: 0.35,
-    polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2,
-  });
-}
 function addCityBuildings(scene, frames, D) {
   // The street layout is axis-aligned (Baku-style 90° blocks), so buildings
   // snap to the same axes and to a 6 m grid: real city fabric, no random-yaw
@@ -2158,6 +1964,7 @@ function addFarmland(scene, frames, D) {
       const x0 = colsX[i], x1 = colsX[i + 1];
       const z0 = rowsZ[j], z1 = rowsZ[j + 1];
       const w = x1 - x0 - 6, d = z1 - z0 - 6;          // a hedge's width apart
+      if (w < 12 || d < 12) continue;                 // the sliver left at the parish edge
       const gx = (x0 + x1) / 2, gz = (z0 + z1) / 2;   // grid space
       const px = cx + gx * cT - gz * sT, pz = cz + gx * sT + gz * cT;
       // Axis-aligned clearance test on a rotated rectangle: pad by the

@@ -222,11 +222,11 @@ export function makeFoliageAtlas() {
 // out black and the smaller mip levels blend that in: trees would darken with
 // distance. Give each gap the mean colour of its own cell. Rows are turned
 // over on the way, since a data texture starts at the bottom.
-function fillGaps(from, W, H) {
-  const to = new Uint8Array(W * H * 4);
-  for (let cell = 0; cell < COLS * ROWS; cell++) {
-    const x0 = cell % COLS * CELL, y0 = Math.floor(cell / COLS) * CELL, sum = [0, 0, 0, 0];
-    const each = (visit) => { for (let y = y0; y < y0 + CELL; y++) for (let x = x0; x < x0 + CELL; x++) visit((y * W + x) * 4, ((H - 1 - y) * W + x) * 4); };
+export function fillGaps(from, W, H, C = CELL) {
+  const to = new Uint8Array(W * H * 4), cols = W / C;
+  for (let cell = 0; cell < cols * H / C; cell++) {
+    const x0 = cell % cols * C, y0 = Math.floor(cell / cols) * C, sum = [0, 0, 0, 0];
+    const each = (visit) => { for (let y = y0; y < y0 + C; y++) for (let x = x0; x < x0 + C; x++) visit((y * W + x) * 4, ((H - 1 - y) * W + x) * 4); };
     each((i) => { const a = from[i + 3]; for (let k = 0; k < 3; k++) sum[k] += from[i + k] * a; sum[3] += a; });
     each((i, j) => { const bare = from[i + 3] < 8; for (let k = 0; k < 3; k++) to[j + k] = bare ? sum[k] / Math.max(1, sum[3]) : from[i + k]; to[j + 3] = from[i + 3]; });
   }

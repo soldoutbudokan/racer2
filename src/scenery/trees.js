@@ -59,10 +59,11 @@ function distanceField(frames, bounds) {
  *   count   - trees in the woods
  *   band    - [nearest, extent] in metres
  *   nearMin - closest to the centreline (overrides band[0])
+ *   hedges  - places for a bush along the field lines (groundcover.js)
  *   terrain - from scenery/terrain.js, or null
  * @returns the forest (forest/index.js); its `show` runs before every view
  */
-export function scatterTrees(group, frames, { type = 'broadleaf', count = 600, band = [35, 800], nearMin = band[0], terrain = null }) {
+export function scatterTrees(group, frames, { type = 'broadleaf', count = 600, band = [35, 800], nearMin = band[0], hedges = [], terrain = null }) {
   const wood = WOODS[type], extent = band[1], S = wood.spacing;
   beginStream('tree shapes');
   const forest = makeForest(group, type), { species } = forest;
@@ -137,6 +138,10 @@ export function scatterTrees(group, frames, { type = 'broadleaf', count = 600, b
       stand(x, z, rand() < 0.7 ? named('thorn') : named('hazel'), { size: rnd(0.55, 0.95), tint, crowd: 0.15 });
       if (s > tree) { stand(x, z, choose(trees), { size: rnd(0.6, 0.95), tint }); tree += rnd(24, 60); }
     }
+  }
+  if (hedges.length) {
+    const tint = standTint(wood.tints);
+    for (const [x, z] of hedges) if (allowed(x, z)) stand(x + rnd(-0.4, 0.4), z + rnd(-0.4, 0.4), rand() < 0.7 ? named('thorn') : named('hazel'), { size: rnd(0.52, 0.82), tint, crowd: 0.15 });
   }
   for (let k = 0; k < count * 0.022; k++) {
     const x = rnd(bounds.minX, bounds.maxX), z = rnd(bounds.minZ, bounds.maxZ);

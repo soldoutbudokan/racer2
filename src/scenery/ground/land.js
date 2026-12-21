@@ -1,0 +1,125 @@
+/**
+ * The ground itself: turf or sand, bare earth where wheels and feet have worn
+ * it, gravel traps, all in one material on the terrain mesh. What lies where
+ * comes from the circuit map (map.js), with every edge broken up by noise and
+ * by the grass itself, so tufts stand out into the gravel and the earth shows
+ * at the lip of the tarmac first.
+ *
+ * Seen from a car the blades of the cover tile shrink below a pixel ten metres
+ * away and average out to plain green. Growth, thicker here and thinner there
+ * at every size from a hand to a field, is what keeps turf looking like turf
+ * up the road.
+ */
+import * as THREE from 'three';
+import { forest } from '../forest/crownLight.js';
+import { makeCover, makeGritTexture } from './textures.js';
+import { MAP_GLSL } from './map.js';
+
+// Linear colours. Two tints for the cover, moist and dry, that fields drift
+// between; earth where it is worn; stones in the traps.
+const KINDS = {
+  grass: { moist: [1.2, 1.32, 1.12], dry: [1.86, 1.6, 1.24], earth: [0.25, 0.175, 0.105], stone: [0.62, 0.54, 0.45], wander: 1 },
+  alpine: { moist: [1.08, 1.28, 1.14], dry: [1.62, 1.5, 1.24], earth: [0.235, 0.2, 0.155], stone: [0.5, 0.5, 0.48], wander: 0.8 },
+  sand: { moist: [0.92, 0.9, 0.86], dry: [1.08, 1.04, 0.98], earth: [0.42, 0.3, 0.18], stone: [0.6, 0.5, 0.38], wander: 0.7 },
+};
+
+/** The colour fields share with the grass that stands on them. */
+export const TINT_GLSL = /* glsl */`
+uniform sampler2D gritMap;
+uniform vec3 uMoist, uDry;
+uniform float uWander;
+vec3 coverTint( const in vec2 p ) {
+	vec4 a = texture2D( gritMap, p / 83.0 ), b = texture2D( gritMap, p.yx / 311.0 + 0.31 );
+	float dry = smoothstep( 0.4, 0.86, a.b * 0.5 + b.a * 0.5 ) * uWander;
+	return mix( uMoist, uDry, dry ) * ( 0.88 + 0.24 * a.a );
+}
+// Where it has been left to grow: drifts across the open ground, none on the verge.
+float leftLong( const in vec2 p, const in float behind ) {
+	return smoothstep( 0.44, 0.7, texture2D( gritMap, p / 43.0 ).b ) * smoothstep( 0.2, 1.4, behind );
+}
+`;
+
+const vec = (v) => new THREE.Vector3(...v);
+
+/**
+ * @param {string} kind  'grass' | 'alpine' | 'sand'
+ * @returns {{ material, uniforms, lay(map) }}  `lay` gives it the circuit map,
+ *   which can only be drawn once the kerbs and the racing line are known.
+ */
+export function makeLand(kind) {
+  const look = KINDS[kind] ?? KINDS.grass, cover = makeCover(kind), grit = makeGritTexture();
+  const material = new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.96, metalness: 0, envMapIntensity: 0.3,
+    polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2,
+  });
+  // Own properties, so taking the circuit down finds and frees them.
+  material.coverMap = cover.texture; material.gritMap = grit;
+  const uniforms = {
+    uSunWorld: forest.uSunWorld, coverMap: { value: cover.texture }, gritMap: { value: grit }, uMean: { value: vec(cover.mean) },
+    uMoist: { value: vec(look.moist) }, uDry: { value: vec(look.dry) }, uWander: { value: look.wander }, uEarth: { value: vec(look.earth) }, uStone: { value: vec(look.stone) },
+    tGround: { value: null }, uGround: { value: new THREE.Vector4() },
+  };
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLand;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvLand = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', /* glsl */`#include <common>
+varying vec3 vLand;
+uniform sampler2D coverMap;
+uniform vec3 uMean, uEarth, uStone, uSunWorld;
+${MAP_GLSL}
+${TINT_GLSL}
+float landGrown = 1.0;
+`)
+      .replace('#include <map_fragment>', /* glsl */`{
+	vec2 p = vLand.xz;
+	vec4 at = groundAt( p );
+	// Each layer lies at its own angle, so no two repeats line up.
+	vec4 grit = texture2D( gritMap, vec2( p.x * 0.87 + p.y * 0.5, p.y * 0.87 - p.x * 0.5 ) / 2.3 ), drift = texture2D( gritMap, vec2( p.x * 0.95 - p.y * 0.31, p.y * 0.95 + p.x * 0.31 ) / 7.9 );
+	vec3 near = texture2D( coverMap, p / ${cover.metres.toFixed(2)} ).rgb;
+	const vec3 GREY = vec3( 0.3, 0.6, 0.1 );
+	float tall = dot( near, GREY ) / dot( uMean, GREY );     // light blades are the top ones
+	vec4 field = texture2D( gritMap, vec2( p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8 ) / 29.0 );
+	// Tufts, patches and pools of thicker growth, from a hand across to metres.
+	float growth = 1.0 + ( grit.b - 0.5 ) * 0.34 + ( drift.a - 0.5 ) * 0.36 + ( field.b - 0.5 ) * 0.3;
+	vec3 colour = near * coverTint( p ) * growth;
+
+	${kind === 'sand' ? '' : /* glsl */`
+	// Cut in passes along the track. Long grass is darker, for the shade in it.
+	colour *= 1.0 + 0.05 * sin( at.r * 3.3 ) * ( 1.0 - smoothstep( -0.8, 0.4, at.a ) );
+	float rank = leftLong( p, at.a );
+	colour *= mix( vec3( 1.0 ), vec3( 0.86, 0.84, 0.8 ) * ( 0.7 + 0.6 * grit.a ), rank );`}
+
+	float ragged = ( drift.b - 0.5 ) * 0.8 + ( grit.a - 0.5 ) * 0.5;
+	float lip = 1.0 - smoothstep( 0.02, 0.34, at.r - 0.2 - ragged * 0.7 );
+	float worn = smoothstep( 0.42, 0.72, at.b + ragged * 0.6 );
+	float earth = clamp( max( lip, worn ) - smoothstep( 0.9, 1.7, tall ) * 0.75, 0.0, 1.0 );
+	vec3 soil = uEarth * ( 0.55 + 0.75 * grit.r ) * ( 0.8 + 0.4 * drift.a );
+	colour = mix( colour, soil, earth );
+
+	float bed = at.g + ragged * 1.1, stones = smoothstep( -0.05, 0.12, bed - smoothstep( 1.0, 2.0, tall ) * 0.25 );
+	stones = max( stones, smoothstep( -1.1, 0.0, bed ) * step( 0.74, grit.g ) );
+	vec2 far = p / 0.62;
+	vec3 gravel = uStone * ( 0.5 + 0.72 * texture2D( gritMap, far ).g ) * ( 0.86 + 0.28 * drift.b ) * ( 1.0 + 0.06 * sin( at.g * 11.0 + drift.a * 5.0 ) );
+	colour = mix( colour, gravel, stones );
+
+	diffuseColor.rgb *= colour;
+	landGrown = ( 1.0 - earth ) * ( 1.0 - stones );
+}`)
+      // Standing blades catch a low sun that flat ground hardly feels, and
+      // glow a little when it is behind them.
+      .replace('#include <lights_fragment_end>', /* glsl */`#include <lights_fragment_end>
+	${kind === 'sand' ? '' : /* glsl */`{
+		vec2 look = normalize( vLand.xz - cameraPosition.xz ), sun = normalize( uSunWorld.xz );
+		float into = dot( look, sun );
+		reflectedLight.directDiffuse *= mix( vec3( 1.0 ), vec3( 1.28, 1.26, 1.1 ) + max( into, 0.0 ) * max( into, 0.0 ) * vec3( 0.3, 0.26, 0.0 ), landGrown );
+	}`}`);
+  };
+  material.customProgramCacheKey = () => `land:${kind}`;
+  return {
+    material, uniforms, mean: cover.mean,
+    lay(map) { material.groundMap = map.texture; uniforms.tGround.value = map.texture; uniforms.uGround.value.copy(map.uniforms.uGround.value); },
+  };
+}

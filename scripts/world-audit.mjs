@@ -248,8 +248,7 @@ async function auditWorlds() {
         // in the rendered views because its silhouette is not a solid box.
         // Scattered ground cover, rocks and desert brush must not stand
         // inside the footprint either.
-        const vegetationNames = new Set(['grassTufts', 'flowerDrifts', 'shrubs', 'alpineRock', 'hedgerows',
-          'desertScrub', 'saguaros', 'desertRocks']);
+        const vegetationNames = new Set(['alpineRock', 'desertScrub', 'saguaros', 'desertRocks']);
         const instance = new THREE.Matrix4(), transform = new THREE.Matrix4();
         track.group.traverse(object => {
           if (!object.isInstancedMesh) return;
@@ -267,6 +266,19 @@ async function auditWorlds() {
             }
           }
         });
+        // The grass stands wherever the ground map says there is open ground,
+        // so a building it missed would have a meadow growing through its floor.
+        if (track.ground) {
+          for (const site of [...venues, ...pits.map(pit => pit.site)]) {
+            let open = 0;
+            const steps = 12, cos = Math.cos(site.yaw), sin = Math.sin(site.yaw);
+            for (let a = 0; a < steps; a++) for (let b = 0; b < steps; b++) {
+              const x = ((a + 0.5) / steps - 0.5) * (site.width - 2), z = ((b + 0.5) / steps - 0.5) * (site.depth - 2);
+              if (track.ground.beyond(site.x + cos * x + sin * z, site.z - sin * x + cos * z) > 0.5) open++;
+            }
+            result.openGroundUnderBuildings = Math.max(result.openGroundUnderBuildings ?? 0, open / steps ** 2);
+          }
+        }
         // A trunk-only check missed crowns growing through the Speedway pit
         // roof. Transform the full geometry bounds for every vegetation
         // instance at every LOD into the pit's local frame. This conservative

@@ -8,6 +8,7 @@ import { createSky, SKY_DEFAULTS } from './sky.js';
 import { createWeather } from './rain/index.js';
 import { STORM_FALLOFF } from './rain/shared.js';
 import { forest } from './scenery/forest/crownLight.js';
+import { meadowReach } from './scenery/ground/meadow.js';
 
 /**
  * Colour grade, folded into the tone-mapping function so every path gets it
@@ -348,6 +349,7 @@ export function createScene(canvas) {
       gtao = null; bloom = null;
     }
     forest.uHandover.value.x = GRAPHICS[preset].trees;
+    meadowReach.value = GRAPHICS[preset].grass;
     const shadowSize = GRAPHICS[preset].shadow;
     if (sun.shadow.mapSize.x !== shadowSize) {
       sun.shadow.map?.dispose(); sun.shadow.map = null;

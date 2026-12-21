@@ -48,7 +48,10 @@ for (const id of ids) {
       // Sample up to 400 triangles: area-weighted sum of face normals, and the
       // share of "flat" (near-horizontal) area that faces downward.
       const n = idx.count / 3;
-      const step = Math.max(1, Math.floor(n / 400));
+      // A stride sharing a factor with 12, the triangles in a box, would land on
+      // the same faces of every box in a merged mesh.
+      let step = Math.max(1, Math.floor(n / 400));
+      while (step % 2 === 0 || step % 3 === 0) step++;
       let flatArea = 0, downArea = 0, sumY = 0, tot = 0;
       for (let t = 0; t < n; t += step) {
         const i0 = idx.getX(t * 3), i1 = idx.getX(t * 3 + 1), i2 = idx.getX(t * 3 + 2);

@@ -1,0 +1,196 @@
+/**
+ * What the ground is made of, painted once per page: a tile of cut turf, blade
+ * by blade, a tile of wind-blown sand, one texture of grit and noise, and the
+ * tufts that stand up out of the turf.
+ */
+import * as THREE from 'three';
+import { makeRandom } from '../rng.js';
+import { fillGaps } from '../forest/foliageAtlas.js';
+
+const TAU = Math.PI * 2, clamp = (v) => Math.max(0, Math.min(1, v)), mix = (a, b, t) => a + (b - a) * t;
+const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
+
+// Value noise that repeats after `period` cells, summed over octaves; x and y
+// run 0 to 1 across the tile. Returns about 0 to 1, 0.5 on average.
+export function tiledNoise(name, cells, octaves) {
+  const random = makeRandom(name), layers = [];
+  for (let o = 0; o < octaves; o++) { const p = cells << o, v = new Float32Array(p * p); for (let i = 0; i < v.length; i++) v[i] = random(); layers.push({ p, v }); }
+  return (x, y) => {
+    let sum = 0, amp = 0.5, all = 0;
+    for (const { p, v } of layers) {
+      const fx = x * p, fy = y * p, xi = Math.floor(fx), yi = Math.floor(fy), tx = fx - xi, ty = fy - yi, u = tx * tx * (3 - 2 * tx), w = ty * ty * (3 - 2 * ty);
+      const a = ((xi % p) + p) % p, b = (a + 1) % p, c = (((yi % p) + p) % p) * p, d = (((yi + 1) % p + p) % p) * p;
+      sum += amp * ((v[c + a] * (1 - u) + v[c + b] * u) * (1 - w) + (v[d + a] * (1 - u) + v[d + b] * u) * w); all += amp; amp *= 0.5;
+    }
+    return sum / all;
+  };
+}
+
+const once = new Map();
+const keep = (key, make) => { if (!once.has(key)) once.set(key, make()); return once.get(key); };
+
+// The average colour of a tile, linear: what its smallest mip level shows.
+function average({ data }, opaque = false) {
+  const linear = Array.from({ length: 256 }, (_, i) => (i / 255 <= 0.04045 ? i / 255 / 12.92 : ((i / 255 + 0.055) / 1.055) ** 2.4)), sum = [0, 0, 0];
+  let n = 0;
+  for (let i = 0; i < data.length; i += 28) {
+    if (opaque && data[i + 3] < 128) continue;
+    for (let k = 0; k < 3; k++) sum[k] += linear[data[i + k]];
+    n++;
+  }
+  return sum.map((v) => Math.max(1e-3, v / Math.max(1, n)));
+}
+
+// Each circuit gets its own texture over the same pixels, because a circuit
+// disposes of every texture it finds on its materials.
+function texture({ data, width, height }, { colour = false, repeat = true, anisotropy = 8 } = {}) {
+  const t = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.UnsignedByteType);
+  if (colour) t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+  t.anisotropy = anisotropy; t.needsUpdate = true;
+  return t;
+}
+
+const hsl = (h, s, l) => `hsl(${h.toFixed(0)} ${(s * 100).toFixed(0)}% ${(l * 100).toFixed(1)}%)`;
+
+function rgbOf(h, s, l) {
+  const f = (n) => { const k = (n + h / 30) % 12; return l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+  return [f(0) * 255, f(8) * 255, f(4) * 255];
+}
+
+/**
+ * Cut turf from above, blade by blade, the shaded ones at the bottom first. A
+ * mower leaves blades a few centimetres long, so close that no earth shows,
+ * leaning together in patches a hand or two across.
+ */
+const TURF_M = 2.6;
+function paintTurf() {
+  const S = 1024, N = 190000, px = new Float32Array(S * S * 3), random = makeRandom('turf'), rnd = (a, b) => a + random() * (b - a);
+  const tufts = tiledNoise('turf tufts', 24, 3), lean = tiledNoise('turf lean', 8, 2), patch = tiledNoise('turf patches', 3, 3);
+  const greens = Array.from({ length: 48 }, () => rgbOf(rnd(56, 76), rnd(0.24, 0.38), 0.5)), straws = Array.from({ length: 16 }, () => rgbOf(rnd(42, 56), rnd(0.24, 0.36), 0.62));
+  for (let i = 0; i < px.length; i += 3) { px[i] = 58; px[i + 1] = 60; px[i + 2] = 33; }
+  for (let i = 0; i < N; i++) {
+    const layer = i / N, x0 = random(), y0 = random(), t = tufts(x0, y0), p = patch(x0, y0), len = rnd(7, 16) * mix(0.75, 1.3, t);
+    const colour = random() < 0.05 + 0.22 * smooth(0.5, 0.78, p) ? straws[i % 16] : greens[i % 48];
+    const light = mix(0.44, 0.8, layer) * mix(0.88, 1.12, smooth(0.3, 0.7, t)) * rnd(0.82, 1.18), bend = rnd(-0.05, 0.05);
+    let a = lean(x0, y0) * TAU * 1.5 + rnd(-0.9, 0.9), x = x0 * S, y = y0 * S;
+    for (let k = 0; k < len; k++) {
+      x += Math.cos(a); y += Math.sin(a); a += bend;
+      const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, v = light * (0.72 + 0.46 * k / len);
+      for (let c = 0; c < 4; c++) {
+        const w = (c & 1 ? fx : 1 - fx) * (c & 2 ? fy : 1 - fy), o = ((((yi + (c >> 1)) & 1023) * S) + ((xi + (c & 1)) & 1023)) * 3;
+        px[o] += (colour[0] * v - px[o]) * w; px[o + 1] += (colour[1] * v - px[o + 1]) * w; px[o + 2] += (colour[2] * v - px[o + 2]) * w;
+      }
+    }
+  }
+  const data = new Uint8Array(S * S * 4);
+  for (let i = 0, o = 0; i < px.length; i += 3, o += 4) { data[o] = px[i]; data[o + 1] = px[i + 1]; data[o + 2] = px[i + 2]; data[o + 3] = 255; }
+  return { data, width: S, height: S };
+}
+
+/** Dry sand from above: ripples a hand apart that split and join, and grains. */
+const SAND_M = 5.0;
+function paintSand() {
+  const S = 1024, data = new Uint8Array(S * S * 4), bend = tiledNoise('sand bend', 3, 3), grain = tiledNoise('sand grain', 200, 2), broad = tiledNoise('sand broad', 5, 3), random = makeRandom('sand');
+  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+    const x = i / S, y = j / S, o = (j * S + i) * 4, phase = (y * 34 + (bend(x, y) - 0.5) * 9 + (bend(y, x) - 0.5) * 3) % 1, w = (phase + 1) % 1;
+    // A ripple climbs gently and drops off sharply.
+    const ripple = w < 0.72 ? w / 0.72 : (1 - w) / 0.28, strong = smooth(0.3, 0.62, broad(x, y));
+    const v = 0.6 + (ripple - 0.5) * 0.17 * strong + (grain(x, y) - 0.5) * 0.12 + (broad(x + 0.37, y) - 0.5) * 0.1 + (random() - 0.5) * 0.05;
+    data[o] = 255 * clamp(v * 1.06); data[o + 1] = 255 * clamp(v * 0.93); data[o + 2] = 255 * clamp(v * 0.72); data[o + 3] = 255;
+  }
+  return { data, width: S, height: S };
+}
+
+/**
+ * Four things in one texture: r crumbs of earth, g stones lying against each
+ * other, b and a two soft noises for breaking edges and tinting fields.
+ */
+function paintGrit() {
+  const S = 512, data = new Uint8Array(S * S * 4), random = makeRandom('grit');
+  const crumbs = tiledNoise('crumbs', 24, 4), one = tiledNoise('grit one', 6, 5), two = tiledNoise('grit two', 5, 5), C = 46;
+  const at = Array.from({ length: C * C }, () => ({ x: random(), y: random(), r: 0.36 + random() * 0.3, v: 0.62 + random() ** 1.5 * 0.38, tilt: random() * TAU }));
+  const stretch = (v) => clamp((v - 0.5) * 1.75 + 0.5);
+  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+    const x = i / S, y = j / S, o = (j * S + i) * 4, fx = x * C, fy = y * C, cx = Math.floor(fx), cy = Math.floor(fy);
+    let best = 9, stone = null, sx = 0, sy = 0;
+    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+      const s = at[((cy + b + C) % C) * C + (cx + a + C) % C], dx = cx + a + s.x - fx, dy = cy + b + s.y - fy, d = Math.hypot(dx, dy) / s.r;
+      if (d < best) { best = d; stone = s; sx = dx; sy = dy; }
+    }
+    const round = clamp(1 - best * best * 0.5), light = 0.5 + 0.5 * (Math.cos(stone.tilt) * sx + Math.sin(stone.tilt) * sy) + sy * 0.25;
+    data[o] = 255 * clamp(0.5 + (crumbs(x, y) - 0.5) * 2.1);
+    data[o + 1] = 255 * clamp(stone.v * (0.28 + 0.72 * Math.sqrt(round)) * (0.75 + 0.5 * light) * smooth(1.35, 0.9, best) + 0.1);
+    data[o + 2] = 255 * stretch(one(x, y));
+    data[o + 3] = 255 * stretch(two(x, y));
+  }
+  return { data, width: S, height: S };
+}
+
+/**
+ * Tufts from the side, four across: cut turf at the foot of a kerb, grass a
+ * few weeks after the mower, long grass gone to seed, and the weeds that come
+ * up in it. Root at the bottom.
+ */
+function paintTufts() {
+  const C = 256, W = C * 4, canvas = document.createElement('canvas'); canvas.width = W; canvas.height = C;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true }), random = makeRandom('tufts'), rnd = (a, b) => a + random() * (b - a);
+  const blade = (x, len, lean, width, colour, droop = 0) => {
+    const tx = x + lean * len, ty = C - 1 - len, mx = x + lean * len * 0.3, my = C - len * 0.62;
+    const g = ctx.createLinearGradient(x, C, tx, ty); g.addColorStop(0, hsl(colour[0] - 6, colour[1] * 0.8, colour[2] * 0.42)); g.addColorStop(0.45, hsl(...colour)); g.addColorStop(1, hsl(colour[0] - 5, colour[1], Math.min(0.62, colour[2] * 1.32)));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x - width, C); ctx.quadraticCurveTo(mx - width * 0.8, my, tx, ty + droop); ctx.quadraticCurveTo(mx + width * 0.8, my, x + width, C); ctx.fill();
+  };
+  const green = (l = 1) => [rnd(60, 80), rnd(0.28, 0.44), rnd(0.25, 0.37) * l], straw = () => [rnd(46, 55), rnd(0.24, 0.36), rnd(0.34, 0.45)];
+  const cell = (k, draw) => { ctx.save(); ctx.beginPath(); ctx.rect(k * C + 3, 0, C - 6, C); ctx.clip(); ctx.translate(k * C, 0); draw(); ctx.restore(); };
+  // How far up the card grass reaches at x: a ragged hump, never a flat top.
+  const humps = tiledNoise('tuft humps', 5, 3), reach = (x, k) => Math.sin(Math.max(0, Math.min(1, x / C)) * Math.PI) ** 0.6 * (0.55 + 0.75 * humps(x / C, k / 4 + 0.1));
+  // A stand of blades across the card, those at the back first and darkest.
+  const sward = (k, count, low, high, lean, dead) => { for (let i = 0; i < count; i++) { const x = rnd(8, C - 8); blade(x, rnd(low, high) * reach(x, k), rnd(-lean, lean) + (x - C / 2) / C * 0.35, rnd(0.8, 1.9), random() < dead ? straw() : green(0.66 + 0.46 * i / count)); } };
+  cell(0, () => sward(0, 420, 60, 235, 0.42, 0.12));
+  cell(1, () => sward(1, 380, 90, 250, 0.34, 0.14));
+  cell(2, () => {
+    sward(2, 330, 60, 205, 0.32, 0.26);
+    for (let i = 0; i < 26; i++) {
+      const x = rnd(34, C - 34), len = rnd(130, 236) * Math.min(1, reach(x, 2) + 0.25), lean = rnd(-0.2, 0.2) + (x - C / 2) / C * 0.25, c = [rnd(42, 52), rnd(0.22, 0.32), rnd(0.38, 0.5)];
+      blade(x, len, lean, 0.9, c);
+      ctx.strokeStyle = hsl(...c); ctx.lineWidth = 1.1;
+      for (let s = 0; s < 9; s++) { const f = 1 - s * 0.02, px = x + lean * len * f, py = C - len * f, side = s % 2 ? 1 : -1; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + side * rnd(2, 4), py - rnd(4, 8)); ctx.stroke(); }
+    }
+  });
+  cell(3, () => {
+    sward(3, 300, 50, 180, 0.4, 0.1);
+    for (let i = 0; i < 30; i++) { const x = rnd(24, C - 24); blade(x, rnd(30, 84), rnd(-1.1, 1.1), rnd(3.5, 7), [rnd(74, 92), rnd(0.28, 0.4), rnd(0.22, 0.32)]); }
+    for (let i = 0; i < 9; i++) {
+      const x = rnd(36, C - 36), len = rnd(90, 190), lean = rnd(-0.25, 0.25); blade(x, len, lean, 0.9, green());
+      const px = x + lean * len, py = C - len, r = rnd(4, 6.5); ctx.fillStyle = i % 3 ? hsl(48, 0.1, 0.8) : hsl(50, 0.72, 0.5);
+      for (let q = 0; q < 9; q++) { ctx.beginPath(); ctx.ellipse(px + Math.cos(q / 9 * TAU) * r * 0.55, py + Math.sin(q / 9 * TAU) * r * 0.3, r * 0.42, r * 0.22, q / 9 * TAU, 0, TAU); ctx.fill(); }
+      ctx.fillStyle = hsl(46, 0.7, 0.45); ctx.beginPath(); ctx.ellipse(px, py, r * 0.3, r * 0.2, 0, 0, TAU); ctx.fill();
+    }
+  });
+  return { data: fillGaps(ctx.getImageData(0, 0, W, C).data, W, C, C), width: W, height: C };
+}
+
+// The tile that covers most of the ground, how many metres it spans and its
+// average colour.
+export function makeCover(kind) {
+  const [key, paint, metres] = kind === 'sand' ? ['sand', paintSand, SAND_M] : ['turf', paintTurf, TURF_M], tile = keep(key, paint);
+  tile.mean ??= average(tile);
+  return { texture: texture(tile, { colour: true, anisotropy: 16 }), metres, mean: tile.mean };
+}
+export const makeGritTexture = () => texture(keep('grit', paintGrit));
+
+// The tufts, and what brings their colour to that of the turf they grow in.
+export function makeTuftTexture(turfMean) {
+  const tile = keep('tufts', paintTufts);
+  tile.mean ??= average(tile, true);
+  return { texture: texture(tile, { colour: true, repeat: false, anisotropy: 2 }), match: turfMean.map((v, k) => v / tile.mean[k]) };
+}
+
+/** Paint ahead of need, one tile per idle slice. */
+export function prepaintGround() {
+  const jobs = [['turf', paintTurf], ['grit', paintGrit], ['tufts', paintTufts], ['sand', paintSand]];
+  const next = () => { const job = jobs.shift(); if (!job) return; keep(...job); idle(next); };
+  const idle = (fn) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 4000 }) : setTimeout(fn, 80));
+  idle(next);
+}
