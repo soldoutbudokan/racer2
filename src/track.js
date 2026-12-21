@@ -335,6 +335,9 @@ export function createTrack(scene, world, materials, def) {
     spawn,
     width: ROAD_WIDTH,
     kerbWidth: KERB_WIDTH,
+    // The asphalt's material, so the weather (weatherFx.js) can wet it for a
+    // race and dry it again afterwards.
+    roadMaterial: asphaltMat,
     // Per-frame flag for "this bit of circuit has a kerb", plus how many
     // collision boxes they cost. Exposed so a probe can pick a kerbed corner
     // without guessing at the curvature threshold (physics-test.mjs).

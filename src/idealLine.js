@@ -51,8 +51,14 @@ export function lineBound(roadWidth, spec) {
   return Math.max(0, roadWidth / 2 - spec.trackWidth / 2 - EDGE_MARGIN);
 }
 
-/** The solved line for `spec` on `track`, solved once and kept. */
+/**
+ * The solved line for `spec` on `track`, solved once and kept. A wet spec
+ * (weather.js) shares its dry car's line: the cache is keyed on the car's id,
+ * so the line, its `profile` and its `limits` are always the dry solve's, and
+ * whoever drives it in the rain replans the speeds from the wet spec.
+ */
 export function idealLineFor(track, spec = getCarSpec()) {
+  spec = spec.dry ?? spec;
   let byCar = cache.get(track.frames);
   if (!byCar) cache.set(track.frames, byCar = new Map());
   let line = byCar.get(spec.id);
@@ -72,6 +78,7 @@ export function hasIdealLine(track, spec) {
  * getDrivingLimits(spec, 1).
  */
 export function adoptIdealLine(track, spec, line) {
+  spec = spec.dry ?? spec;
   let byCar = cache.get(track.frames);
   if (!byCar) cache.set(track.frames, byCar = new Map());
   if (!byCar.has(spec.id)) byCar.set(spec.id, { ...line, limits: getDrivingLimits(spec, 1) });
