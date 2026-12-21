@@ -208,11 +208,12 @@ function paintNormalCanvas(size, strength) {
 }
 
 /**
- * Skip a mesh during the GTAO pass's depth/normal prepasses.
+ * Skip a mesh whenever the scene is drawn with `scene.overrideMaterial`.
  *
- * That prepass swaps in `scene.overrideMaterial`, which ignores alphaTest and
- * per-mesh billboarding — so alpha-cutout foliage cards became grey AO
- * rectangles on the grass and cloud quads burned slabs into the sky.
+ * An override ignores alphaTest and per-mesh billboarding, so cut-out foliage
+ * comes out as solid cards and clouds as slabs. High's ambient occlusion was
+ * once drawn that way; it now reads the scene's own depth (postfx.js), which
+ * leaves the silhouettes in scripts/car-shapes.mjs.
  */
 export function hideFromOverridePasses(mesh) {
   const geo = mesh.geometry;

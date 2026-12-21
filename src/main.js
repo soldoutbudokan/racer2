@@ -1001,12 +1001,10 @@ function tick(ctx, dt, now) {
   }
 
   // Keep the tight shadow frustum on the primary car, led up the road the
-  // camera is looking along. Split screen shares one shadow map between two
-  // cameras, so there it stays centred on player one.
+  // camera is looking along. Split screen aims it for each view as it draws.
   const focusCar = ctx.cars[ctx.primaryPlayerIdx];
-  if (focusCar) {
-    ctx.updateShadowTarget(focusCar.car.pose.position,
-      ctx.mode === 'two-player' ? null : ctx.camera);
+  if (focusCar && ctx.mode !== 'two-player') {
+    ctx.updateShadowTarget(focusCar.car.pose.position, ctx.camera);
   }
 
   // Sound, from this frame's driving state, heard from the primary camera.
@@ -1088,10 +1086,15 @@ function renderSplitScreen(ctx) {
   const w = window.innerWidth;
   const h = window.innerHeight;
   const halfW = Math.floor(w / 2);
+  // Three redraws the shadow map for every render, so each view may as well
+  // aim it at its own car. Shared between them and centred on player one, it
+  // left player two without a single shadow once the cars were 90 m apart.
+  const [one, two] = ctx.cars;
 
   ctx.renderer.setScissorTest(true);
 
   // Left — player 1
+  ctx.updateShadowTarget(one.car.pose.position, ctx.camera);
   ctx.renderer.setViewport(0, 0, halfW, h);
   ctx.renderer.setScissor(0, 0, halfW, h);
   ctx.camera.aspect = halfW / h;
@@ -1099,6 +1102,7 @@ function renderSplitScreen(ctx) {
   ctx.renderer.render(ctx.scene, ctx.camera);
 
   // Right — player 2
+  ctx.updateShadowTarget(two.car.pose.position, ctx.camera2);
   ctx.renderer.setViewport(halfW, 0, w - halfW, h);
   ctx.renderer.setScissor(halfW, 0, w - halfW, h);
   ctx.camera2.aspect = (w - halfW) / h;

@@ -1,42 +1,10 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { GRAPHICS, renderPixelRatio, createGraphicsController } from './graphics.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
-import { makeRandom } from './scenery/rng.js';
+import { DepthAOPass, FinishPass } from './postfx.js';
 import { createSky, SKY_DEFAULTS } from './sky.js';
-
-/**
- * The 64x64 RGBA noise GTAO's poisson-denoise pass samples, built exactly the
- * way `GTAOPass.generateNoise` builds it — but from a seeded generator rather
- * than `Math.random`, so the pattern is the same on every load. Kept in step
- * with three's version: four simplex lookups per texel, offset by `size` on
- * each axis to decorrelate the channels.
- */
-function makeDenoiseNoise(size = 64) {
-  const simplex = new SimplexNoise({ random: makeRandom('gtao denoise') });
-  const data = new Uint8Array(size * size * 4);
-  for (let i = 0; i < size; i++) {
-    for (let j = 0; j < size; j++) {
-      const o = (i * size + j) * 4;
-      data[o] = (simplex.noise(i, j) * 0.5 + 0.5) * 255;
-      data[o + 1] = (simplex.noise(i + size, j) * 0.5 + 0.5) * 255;
-      data[o + 2] = (simplex.noise(i, j + size) * 0.5 + 0.5) * 255;
-      data[o + 3] = (simplex.noise(i + size, j + size) * 0.5 + 0.5) * 255;
-    }
-  }
-  const tex = new THREE.DataTexture(
-    data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.needsUpdate = true;
-  return tex;
-}
 
 /**
  * Colour grade, folded into the tone-mapping function so every path gets it
@@ -304,15 +272,13 @@ export function createScene(canvas) {
   // this with its own (track.js).
   scene.fog = new THREE.Fog(0xc9d3d6, 900, 4200);
 
-  // Balanced uses only anti-aliasing and the output transform. AO and bloom
+  // Balanced uses only the output transform and anti-aliasing. AO and bloom
   // are allocated lazily for High, then released when leaving it.
   const composer = new EffectComposer(renderer);
-  const renderPass = new RenderPass(scene, camera);
-  const fxaa = new ShaderPass(FXAAShader);
-  const output = new OutputPass();
-  composer.addPass(renderPass);
-  composer.addPass(fxaa);
-  composer.addPass(output);
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(new FinishPass());
+  // No pass swaps buffers, so this is where the scene is always drawn.
+  const sceneTarget = composer.readBuffer;
   let gtao = null, bloom = null;
   let activePreset = 'balanced', activeScale = 1;
 
@@ -324,8 +290,6 @@ export function createScene(canvas) {
     // Performance renders directly; its unused composer stays tiny.
     composer.setPixelRatio(activePreset === 'performance' ? 1 : ratio);
     composer.setSize(activePreset === 'performance' ? 1 : w, activePreset === 'performance' ? 1 : h);
-    if (gtao) gtao.setSize(Math.max(1, Math.round(w * ratio * 0.5)), Math.max(1, Math.round(h * ratio * 0.5)));
-    fxaa.uniforms.resolution.value.set(1 / (w * ratio), 1 / (h * ratio));
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   }
@@ -333,12 +297,11 @@ export function createScene(canvas) {
   function applyGraphics(preset, scale) {
     activePreset = preset; activeScale = scale;
     if (preset === 'high' && !gtao) {
-      gtao = new GTAOPass(scene, camera, 1, 1);
-      gtao.blendIntensity = 0.65;
-      gtao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1, thickness: 1, scale: 1, samples: 8 });
-      gtao.pdNoiseTexture.dispose();
-      gtao.pdNoiseTexture = makeDenoiseNoise();
-      gtao.pdMaterial.uniforms.tNoise.value = gtao.pdNoiseTexture;
+      // AO samples the scene's depth, so it has to be a texture while High is
+      // on. Disposing the target makes three rebuild it with the attachment.
+      sceneTarget.depthTexture = new THREE.DepthTexture();
+      sceneTarget.dispose();
+      gtao = new DepthAOPass(scene, camera);
       bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.12, 0.5, 1.05);
       composer.insertPass(gtao, 1);
       composer.insertPass(bloom, 2);
@@ -346,6 +309,8 @@ export function createScene(canvas) {
       composer.removePass(gtao); composer.removePass(bloom);
       gtao.dispose(); bloom.dispose();
       gtao = null; bloom = null;
+      sceneTarget.dispose();          // takes the depth texture with it
+      sceneTarget.depthTexture = null;
     }
     const shadowSize = GRAPHICS[preset].shadow;
     if (sun.shadow.mapSize.x !== shadowSize) {
