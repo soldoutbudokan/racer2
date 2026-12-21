@@ -12,6 +12,7 @@
  * from that side: the tree's true outline for two triangles.
  */
 import * as THREE from 'three';
+import { VERTEX_SHADE_GLSL } from '../../standingShade.js';
 import { forest, crownLights, CROWN_GLSL, KEEP_COVERAGE_GLSL, LEAF_ALPHA_GLSL, UNPACK_GLSL } from './crownLight.js';
 
 const VIEWS = 8, SAMPLES = 3, WIDTH = 2048;
@@ -130,8 +131,9 @@ export function makePictures(species, atlas) {
   const colour = target(WIDTH, height, true), shape = target(WIDTH / 2, height / 2, true);
   const layout = {
     uStrip: { value: species.map((s) => { const { x, y, w, h } = strips.find((t) => t.s === s); return new THREE.Vector4(x / WIDTH, y / height, w / WIDTH, h / height); }) },
-    // The crown's centre and radii, and how much it narrows toward the top.
-    uBody: { value: species.map((s) => new THREE.Vector4(s.body.y / s.height, s.body.rx / s.half, s.body.ry / s.height, s.body.cone ?? 0)) },
+    // The crown's centre and radii, and how much it narrows toward the top; or
+    // below nought, that it is all wood (-1) or all leaf (-2).
+    uBody: { value: species.map((s) => new THREE.Vector4(s.body.y / s.height, s.body.rx / s.half, s.body.ry / s.height, s.body.all ? (s.body.all === 'wood' ? -1 : -2) : s.body.cone ?? 0)) },
     uColour: { value: colour.texture }, uShape: { value: shape.texture }, uSheet: { value: new THREE.Vector2(WIDTH, height) },
   };
   const place = PLACE_GLSL.replace('%SPECIES%', species.length);
@@ -145,7 +147,7 @@ export function makePictures(species, atlas) {
       .replace('void main() {', /* glsl */`
 uniform vec2 uHandover;
 varying vec4 vFrames, vSpot, vBody; varying vec3 vRight, vUp, vToEye, vPlace, vTint; varying vec2 vSlide;
-${place}
+${place}${VERTEX_SHADE_GLSL}
 void main() {`)
       .replace('#include <color_vertex>', 'vColor = vec3( 1.0 );\nvTint = treeTint( instanceColor );')
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3( 0.0, 1.0, 0.0 );')
@@ -160,7 +162,8 @@ vSlide = sin( vec2( part, part - 1.0 ) * ${(Math.PI * 2 / VIEWS).toFixed(6)} ) *
 vRight = p.right; vUp = p.up; vToEye = p.toEye;
 vPlace = vec3( position.x * p.halfWidth, ( position.y - p.body.x ) * p.tall, p.halfWidth );
 vBody = vec4( p.body.y * p.halfWidth, p.body.z * p.tall, treeCrowd( instanceColor ), p.body.w );
-vSpot = vec4( part, smoothstep( uHandover.x - uHandover.y, uHandover.x, length( eye.xz ) ), position.y, 0.0 );
+vec2 swap = uHandover * handoverShare( p.tall );
+vSpot = vec4( part, smoothstep( swap.x - swap.y, swap.x, length( eye.xz ) ), position.y, shadeAt( tree[ 3 ].xyz + p.up * p.tall * mix( 0.12, 0.92, position.y ) ) );
 vec4 mvPosition = viewMatrix * vec4( p.world, 1.0 );
 gl_Position = vSpot.y > 0.0 ? projectionMatrix * mvPosition : vec4( 2.0, 2.0, 2.0, 1.0 );`);
     shader.fragmentShader = crownLights(shader.fragmentShader)
@@ -173,8 +176,8 @@ void main() {`)
 	float mip = min( mipOf( vFrames.xy * uSheet ), ${MIPS}.0 ), turned = smoothstep( 0.25, 0.75, vSpot.x );
 	// Turn both pictures the rest of the way, as if painted on the front of
 	// the crown, so that they agree where they overlap. The outline stays put.
-	float girth = max( 0.03, 1.0 - vBody.w * vSpot.z );
-	vec2 across = vPlace.xy / vBody.xy * vec2( 1.0 / girth, 1.0 - vBody.w );
+	float cone = max( vBody.w, 0.0 ), girth = max( 0.03, 1.0 - cone * vSpot.z );
+	vec2 across = vPlace.xy / vBody.xy * vec2( 1.0 / girth, 1.0 - cone );
 	float front = max( 0.0, 1.0 - dot( across, across ) ) * girth;
 	vec2 at = vFrames.xy + vec2( front * vSlide.x, 0.0 ), next = vFrames.zw + vec2( front * vSlide.y, 0.0 );
 	vec4 a = textureLod( uColour, at, mip ), b = textureLod( uColour, next, mip );
@@ -184,14 +187,14 @@ void main() {`)
 	vec3 painted = mix( a.rgb, b.rgb, share );
 	vec4 form = mix( textureLod( uShape, at, mip - 1.0 ), textureLod( uShape, next, mip - 1.0 ), share );
 	// Bark is the redder of the two.
-	crownLeaf = smoothstep( -0.015, 0.02, painted.g - painted.r );
+	crownLeaf = vBody.w > - 0.5 ? smoothstep( -0.015, 0.02, painted.g - painted.r ) : step( vBody.w, - 1.5 );
 	diffuseColor = vec4( painted * painted * mix( vec3( 1.0 ), vTint, 0.35 + 0.65 * crownLeaf ), 1.0 );
 	vec3 face = vec3( form.xy * 2.0 - 1.0, 0.0 );
 	face.z = sqrt( max( 0.05, 1.0 - dot( face.xy, face.xy ) ) );
 	vec3 crownNormal = normalize( vRight * face.x + vUp * face.y + vToEye * face.z );
 	float crowded = crowdShade( vBody.z, vSpot.z );
 	vec3 inCrown = vRight * vPlace.x + vUp * vPlace.y + vToEye * ( form.w * 2.0 - 1.0 ) * vPlace.z;
-	float crownSunlit = crownSun( inCrown, uSunWorld, vBody.xy ) * crowded;
+	float crownSunlit = crownSun( inCrown, uSunWorld, vBody.xy ) * crowded * vSpot.w;
 	crownAo = form.z * mix( 1.0, crowded, 0.7 );`)
       .replace('#include <alphatest_fragment>', '')
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( ( viewMatrix * vec4( crownNormal, 0.0 ) ).xyz );\n\tvec3 nonPerturbedNormal = normal;');

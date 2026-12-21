@@ -255,7 +255,7 @@ function chooseSite(frames, D, plan) {
 // scatterer that can land inside a building must be listed here. Grass is not
 // scattered: it keeps off whatever the ground map (ground/map.js) calls built.
 const VEGETATION_MARGINS = {
-  alpineRock: 2.5, desertScrub: 2.5, saguaros: 1.5,
+  alpineRock: 2.5,
   // Boulders are instanced at up to 5.5x; their reach is added per instance.
   desertRocks: 0.5,
 };

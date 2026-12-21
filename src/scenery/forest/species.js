@@ -161,7 +161,7 @@ function tube(mesh, points, radii, sides, colour, { flare = 0, ao = () => 1 } = 
 // weight at the middle when it is long. Its normals belong to the clump and
 // the crown, not to the card, so a crown is lit as a mass and not as confetti.
 const cardSide = new THREE.Vector3(), cardP = new THREE.Vector3(), cardN = new THREE.Vector3();
-function spray(mesh, { at, dir, side, length, width, cell, colour, normal, ao, sag = 0, flip = false }) {
+function spray(mesh, { at, dir, side, length, width, cell, colour, normal, ao, sag = 0, flip = false, leaf = 1 }) {
   const r = cellRect(cell), rows = sag ? 2 : 1, base = mesh.count;
   cardSide.copy(side).addScaledVector(dir, -side.dot(dir)).normalize();
   for (let j = 0; j <= rows; j++) {
@@ -171,7 +171,7 @@ function spray(mesh, { at, dir, side, length, width, cell, colour, normal, ao, s
       cardP.y -= sag * length * t * t;
       normal(cardP, cardN);
       const k = s * (flip ? -1 : 1) < 0 ? r.u0 : r.u1;
-      mesh.vertex(cardP, cardN, k, r.v0 + (r.v1 - r.v0) * t, colour, 1, ao(cardP, t));
+      mesh.vertex(cardP, cardN, k, r.v0 + (r.v1 - r.v0) * t, colour, leaf, ao(cardP, t));
     }
   }
   for (let j = 0; j < rows; j++) { const a = base + j * 2; mesh.idx.push(a, a + 1, a + 3, a, a + 3, a + 2); }
@@ -179,8 +179,8 @@ function spray(mesh, { at, dir, side, length, width, cell, colour, normal, ao, s
 
 // Dark closed mass inside a dense crown. It hides the far side's leaves, which
 // is what the eye finds there in a real one, and spares drawing them.
-function heart(mesh, crown, scale, colour, ao) {
-  const rows = 8, cols = 12, base = mesh.count, p = new THREE.Vector3(), n = new THREE.Vector3(), mid = (crown.base + crown.top) / 2;
+function heart(mesh, crown, scale, colour, ao, rows = 8, cols = 12) {
+  const base = mesh.count, p = new THREE.Vector3(), n = new THREE.Vector3(), mid = (crown.base + crown.top) / 2;
   for (let j = 0; j <= rows; j++) {
     const t = 0.03 + 0.94 * j / rows, y = mid + (crown.base + (crown.top - crown.base) * t - mid) * Math.min(0.9, scale + 0.12);
     for (let i = 0; i <= cols; i++) {
@@ -296,7 +296,7 @@ function broadleaf(o) {
 function shell(o) {
   const full = new Mesh();
   const crown = makeCrown(o.crown), body = bodyOf(crown), green = o.leaf, bark = o.bark;
-  heart(full, crown, o.heart ?? 0.66, green, 0.2);
+  heart(full, crown, o.heart ?? 0.66, green, 0.2, ...(o.small ? [4, 8] : []));
   if (o.girth) {
     const trunk = sway(o.crown.top * 0.8, 0.2, 5);
     tube(full, trunk, trunk.map((_, i) => o.girth * (1 - i / 6)), 7, bark, { flare: 0.5, ao: () => 0.55 });
@@ -374,6 +374,61 @@ function snag(o) {
   return { full, body: { y: H * 0.6, rx: 0.05, ry: 0.05 } };
 }
 
+// Brush with no trunk: stems from one root, a card to each, spreading as they
+// rise.
+function clump(o) {
+  const full = new Mesh(), H = o.height, body = { y: H * 0.5, rx: o.width / 2, ry: H * 0.6, all: o.all };
+  const dir = new THREE.Vector3(), side = new THREE.Vector3(), out = new THREE.Vector3();
+  for (let k = 0; k < o.stems; k++) {
+    const a = k * 2.4 + rnd(-0.4, 0.4), far = Math.sqrt((k + 0.4) / o.stems), lean = o.spread * far * rnd(0.85, 1.12), length = H * rnd(0.82, 1.08) / Math.max(0.62, Math.cos(lean * 0.8));
+    out.set(Math.cos(a), 0, Math.sin(a)); dir.copy(out).multiplyScalar(Math.sin(lean)).addScaledVector(UP, Math.cos(lean));
+    side.crossVectors(UP, out).addScaledVector(out, rnd(-0.9, 0.9)).normalize();
+    const tint = rnd(0.8, 1.16), warm = rnd(-0.06, 0.08);
+    spray(full, {
+      at: out.clone().multiplyScalar(o.width * 0.13 * far).addScaledVector(UP, -H * 0.03), dir, side, length, width: length * o.wide, cell: o.cells[Math.floor(rand() * o.cells.length)],
+      colour: [o.leaf[0] * tint * (1 + warm), o.leaf[1] * tint, o.leaf[2] * tint * (1 - warm)], flip: rand() < 0.5, sag: o.sag ?? 0, leaf: o.all === 'wood' ? 0 : 1,
+      normal: (p, into) => into.set(p.x / o.width * 1.7, 0.42 + 0.5 * p.y / H, p.z / o.width * 1.7).normalize(),
+      ao: (p, t) => (0.34 + 0.66 * smooth(0, 0.7, t)) * (0.72 + 0.28 * far),
+    });
+  }
+  return { full, body };
+}
+
+// A saguaro: fluted columns with round ends, the arms leaving at an elbow and
+// then growing straight up beside the trunk.
+function cactus(o) {
+  const full = new Mesh(), mid = (BARK.u0 + BARK.u1) / 2;
+  const column = (points, radius, ribs) => {
+    const base = full.count, sides = ribs * 2, dir = new THREE.Vector3(), u = new THREE.Vector3(), v = new THREE.Vector3(), n = new THREE.Vector3(), p = new THREE.Vector3(), side = new THREE.Vector3(1, 0, 0);
+    let long = 0; const run = points.map((q, i) => (long += i ? q.distanceTo(points[i - 1]) : 0));
+    points.forEach((q, i) => {
+      dir.subVectors(points[Math.min(points.length - 1, i + 1)], points[Math.max(0, i - 1)]).normalize();
+      u.copy(side).addScaledVector(dir, -side.dot(dir)).normalize(); v.crossVectors(dir, u); side.copy(u);
+      const left = long - run[i], r = radius(run[i] / long) * Math.sqrt(Math.max(0.0004, 1 - Math.max(0, 1 - left / (radius(1) * 1.5)) ** 2)), up = Math.max(0, 1 - left / radius(1));
+      const f = (run[i] / 2.4) % 2, along = BARK.v0 + (BARK.v1 - BARK.v0) * (f < 1 ? f : 2 - f);
+      for (let k = 0; k <= sides; k++) {
+        const a = k / sides * TAU, crest = k % 2;
+        n.copy(u).multiplyScalar(Math.cos(a)).addScaledVector(v, Math.sin(a));
+        p.copy(q).addScaledVector(n, r * (crest ? 1.03 : 0.9)); n.addScaledVector(dir, up * 1.4).normalize();
+        full.vertex(p, n, crest ? mid : k % 4 ? BARK.u1 : BARK.u0, along, o.skin, 0, (crest ? 1 : 0.58) * (0.72 + 0.28 * smooth(0, 1.2, q.y)));
+      }
+    });
+    const row = sides + 1;
+    for (let i = 0; i < points.length - 1; i++) for (let k = 0; k < sides; k++) { const a = base + i * row + k, b = a + 1, c = a + row, d = c + 1; full.idx.push(a, b, c, b, d, c); }
+  };
+  // The last few rings are close together: they make the round end.
+  const rise = (from, to, sway, steps, r) => { const list = [], stops = [...Array.from({ length: steps }, (_, i) => i / steps), 1 - r * 1.15 / (to - from), 1 - r * 0.6 / (to - from), 1 - r * 0.24 / (to - from), 1].filter((t, i, all) => i >= steps - 1 || t < all[steps]); for (const t of stops) list.push([t, from + (to - from) * t, sway * t * t]); return list; };
+  const H = o.height, R = o.girth, bend = rnd(0, TAU);
+  column(rise(0, H, 0.12, 8, R).map(([, y, s]) => new THREE.Vector3(Math.cos(bend) * s, y, Math.sin(bend) * s)), profile([[0, R * 0.74], [0.16, R * 0.9], [0.5, R], [0.86, R * 0.9], [1, R * 0.78]]), 16);
+  for (const [y, a, reach, tall] of o.arms) {
+    const r = R * rnd(0.62, 0.74), c = Math.cos(a), s = Math.sin(a), turn = reach * 0.62, at = (d, h) => new THREE.Vector3(c * d, y + h, s * d);
+    const elbow = [at(R * 0.4, -0.05), at(reach - turn, 0.02)];
+    for (let k = 1; k <= 4; k++) { const t = k / 4 * Math.PI / 2; elbow.push(at(reach - turn + Math.sin(t) * turn, 0.02 + (1 - Math.cos(t)) * turn)); }
+    column([...elbow, ...rise(turn + 0.05, tall, 0.06, 4, r).slice(1).map(([, h, o2]) => at(reach + o2, h))], profile([[0, r * 0.72], [0.25, r * 0.95], [0.7, r], [1, r * 0.82]]), 12);
+  }
+  return { full, body: { y: H * 0.6, rx: 0.05, ry: 0.05, all: 'wood' } };
+}
+
 const dome = (r, waist = 0.42, foot = 0.55) => { const f = profile([[0, r * foot], [waist * 0.55, r * 0.9], [waist, r], [0.74, r * 0.8], [0.92, r * 0.44], [1, r * 0.1]]); return f; };
 
 const { spray: SPRAY, loose: LOOSE, fine: FINE, hanging: HANGING, tuft: TUFT } = CELLS;
@@ -399,6 +454,18 @@ const SPECIES = {
     { name: 'snag', share: 0.1, build: () => snag({ height: 10.5, girth: 0.24, bark: [2.2, 2.05, 1.8] }) },
     { name: 'arolla', share: 0.5, build: () => broadleaf({ crown: { base: 2.2, top: 13.2, radius: dome(3.3, 0.3, 0.6), lobes: 0.36 }, trunk: 12, trunkSteps: 9, girth: 0.34, bark: [0.78, 0.62, 0.48], leaf: [0.84, 0.94, 0.8], cells: [TUFT], spray: [0.95, 1.45], sprays: 420, points: 260, kill: 0.85, step: 0.65, lift: 0.18 }) },
     { name: 'mountainPine', share: 1, under: true, build: () => shell({ crown: { base: 0.02, top: 1.9, radius: dome(2.0, 0.4, 0.92), lobes: 0.6 }, bark: [0.6, 0.52, 0.42], leaf: [0.7, 0.8, 0.68], cells: [TUFT], spray: [0.8, 1.5], sprays: 130, outward: 0.6, upward: 1.0, heart: 0.48 }) },
+  ],
+  desert: [
+    { name: 'sage', share: 1, build: () => shell({ crown: { base: 0.04, top: 1.0, radius: dome(0.72, 0.42, 0.8), lobes: 0.5 }, bark: [0.6, 0.52, 0.42], leaf: [0.94, 0.98, 0.9], cells: [CELLS.spray], spray: [0.4, 0.66], sprays: 64, outward: 0.8, upward: 0.62, heart: 0.6, small: true }) },
+    { name: 'creosote', share: 0.7, build: () => clump({ height: 1.65, width: 2.1, stems: 30, spread: 0.92, wide: 0.72, leaf: [0.9, 0.96, 0.8], cells: [CELLS.loose], sag: 0.05 }) },
+    { name: 'broom', share: 0.5, build: () => clump({ height: 0.85, width: 1.2, stems: 22, spread: 0.95, wide: 0.86, leaf: [0.98, 1.0, 0.86], cells: [CELLS.hanging], all: 'leaf' }) },
+    { name: 'straw', share: 0.8, build: () => clump({ height: 0.62, width: 0.85, stems: 16, spread: 0.85, wide: 0.86, leaf: [0.86, 0.84, 0.82], cells: [CELLS.fine], all: 'leaf' }) },
+    { name: 'dead', share: 0.22, build: () => clump({ height: 0.72, width: 1.1, stems: 14, spread: 1.0, wide: 0.92, leaf: [1.6, 1.5, 1.36], cells: [CELLS.curtain], all: 'wood' }) },
+    { name: 'pear', share: 0.12, build: () => clump({ height: 0.66, width: 1.3, stems: 11, spread: 0.75, wide: 1.2, leaf: [1.3, 1.3, 1.1], cells: [CELLS.tuft], all: 'wood' }) },
+    { name: 'juniper', share: 0, build: () => shell({ crown: { base: 0.12, top: 3.5, radius: dome(1.75, 0.45, 0.72), lobes: 0.6 }, girth: 0.16, bark: [0.9, 0.8, 0.7], leaf: [0.76, 0.8, 0.78], cells: [CELLS.fan], spray: [0.75, 1.3], sprays: 190, outward: 0.7, upward: 0.8, heart: 0.5 }) },
+    { name: 'saguaro', share: 0, build: () => cactus({ height: 8.4, girth: 0.31, skin: [1.42, 1.36, 0.94], arms: [[2.9, 0.4, 0.92, 3.1], [3.7, 3.3, 0.82, 2.2], [4.6, 5.2, 0.7, 1.2]] }) },
+    { name: 'candelabra', share: 0, build: () => cactus({ height: 7.4, girth: 0.33, skin: [1.5, 1.38, 0.92], arms: [[2.2, 1.0, 1.0, 3.2], [2.6, 2.7, 0.9, 2.5], [3.1, 4.3, 1.05, 2.9], [3.4, 5.7, 0.86, 1.7], [4.3, 0.2, 0.72, 1.1]] }) },
+    { name: 'spear', share: 0, build: () => cactus({ height: 4.3, girth: 0.25, skin: [1.3, 1.34, 0.98], arms: [] }) },
   ],
 };
 

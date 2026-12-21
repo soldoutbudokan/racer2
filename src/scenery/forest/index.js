@@ -9,10 +9,11 @@
  * stand near the camera, not on how many a circuit has.
  */
 import * as THREE from 'three';
-import { makeFoliageAtlas } from './foliageAtlas.js';
+import { makeFoliageAtlas, WOODLAND } from './foliageAtlas.js';
+import { DESERT } from './desertFoliage.js';
 import { buildSpecies } from './species.js';
 import { makePictures } from './pictures.js';
-import { forest, makeTreeMaterial, packTint } from './crownLight.js';
+import { forest, handoverShare, makeTreeMaterial, packTint } from './crownLight.js';
 
 const BATCH = 340;         // m, side of the square whose trees are drawn together
 const CELL = 30;           // m, grid the near trees are looked up in
@@ -22,12 +23,12 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 /**
  * @param {THREE.Object3D} parent
- * @param {'broadleaf'|'pine'} type
+ * @param {'broadleaf'|'pine'|'desert'} type
  * @returns `species` to choose from, `plant(sites)` to stand them up, and
  *   `show(renderer, camera)` to call before each view of the scene is drawn
  */
 export function makeForest(parent, type) {
-  const atlas = makeFoliageAtlas(), species = buildSpecies(type), pictures = makePictures(species, atlas);
+  const atlas = makeFoliageAtlas(type === 'desert' ? DESERT : WOODLAND), species = buildSpecies(type), pictures = makePictures(species, atlas);
   const batches = [];
 
   // A site is { x, y, z, kind, size, slim, yaw, up, tint, crowd }.
@@ -73,7 +74,7 @@ export function makeForest(parent, type) {
     for (const mesh of batches) for (let i = 0; i < mesh.count; i++) {
       const e = mesh.instanceMatrix.array, o = i * 16, x = e[o + 12], z = e[o + 14], key = Math.floor(x / CELL) * 4096 + Math.floor(z / CELL);
       if (!grid.has(key)) grid.set(key, []);
-      grid.get(key).push({ mesh, i, x, y: e[o + 13], z, tall: Math.hypot(e[o + 4], e[o + 5], e[o + 6]), wide: Math.hypot(e[o], e[o + 1], e[o + 2]), kind: Math.floor(mesh.instanceColor.array[i * 3] / 4), d: 0 });
+      grid.get(key).push({ mesh, i, x, y: e[o + 13], z, tall: Math.hypot(e[o + 4], e[o + 5], e[o + 6]), wide: Math.hypot(e[o], e[o + 1], e[o + 2]), kind: Math.floor(mesh.instanceColor.array[i * 3] / 4), d: 0, near: 0 });
     }
   }
 
@@ -87,8 +88,8 @@ export function makeForest(parent, type) {
     for (let i = Math.floor((ex - reach) / CELL); i <= Math.floor((ex + reach) / CELL); i++) for (let j = Math.floor((ez - reach) / CELL); j <= Math.floor((ez + reach) / CELL); j++) {
       const square = grid.get(i * 4096 + j);
       if (square) for (const t of square) {
-        t.d = (t.x - ex) ** 2 + (t.z - ez) ** 2;
-        if (t.d > reach * reach) continue;
+        t.d = (t.x - ex) ** 2 + (t.z - ez) ** 2; t.near ||= handoverShare(t.tall) ** 2;
+        if (t.d > reach * reach * t.near) continue;
         ball.center.set(t.x, t.y + t.tall / 2, t.z); ball.radius = Math.max(t.tall / 2, t.wide) * 1.2;
         if (frustum.intersectsSphere(ball)) found.push(t);
       }

@@ -20,7 +20,7 @@ import { MAP_GLSL } from './map.js';
 const KINDS = {
   grass: { moist: [1.2, 1.32, 1.12], dry: [1.86, 1.6, 1.24], earth: [0.25, 0.175, 0.105], stone: [0.62, 0.54, 0.45], wander: 1 },
   alpine: { moist: [1.08, 1.28, 1.14], dry: [1.62, 1.5, 1.24], earth: [0.235, 0.2, 0.155], stone: [0.5, 0.5, 0.48], wander: 0.8 },
-  sand: { moist: [0.92, 0.9, 0.86], dry: [1.08, 1.04, 0.98], earth: [0.42, 0.3, 0.18], stone: [0.6, 0.5, 0.38], wander: 0.7 },
+  sand: { moist: [1.0, 0.86, 0.7], dry: [1.16, 1.0, 0.82], earth: [0.42, 0.3, 0.18], stone: [0.6, 0.5, 0.38], wander: 0.7 },
 };
 
 /** The colour fields share with the grass that stands on them. */

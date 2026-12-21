@@ -1,261 +1,208 @@
 /**
- * Desert rock formations: mesas, buttes and hoodoos.
+ * Buttes, mesas and spires within reach of a desert circuit.
  *
- * The old buttes were seven `CylinderGeometry` drums with a little noise on
- * the sides — round-planned, straight-walled, no apron — which is why they
- * read as flower pots stood on the sand. A real mesa is three things stacked:
+ * Each is what is left of the plateau behind it (mountains.js), so they carry
+ * the same beds at the same heights. From the top down:
  *
- *   1. a CAPROCK table: a hard flat bed, so the top is level and the rim is a
- *      crisp edge in plan that meanders (spurs, coves, a detached corner);
- *   2. a CLIFF through the softer strata below it, near-vertical, with the
- *      beds reading as horizontal bands that step in and out as ledges;
- *   3. a TALUS APRON of everything the cliff has shed, fanning out at ~32°
- *      until it disappears under the sand — the apron is what makes the
- *      formation sit IN the desert instead of on it.
+ *   wall    hard rock, split by upright joints into blocks. Every block stands
+ *           a little in front of or behind the next, the joints between them
+ *           are cracks, and here and there the upper part of one has fallen
+ *           and left a shelf
+ *   apron   everything the wall has shed, lying as steep as it will lie, with
+ *           the edges of harder beds showing through it and gullies run down it
  *
- * Each formation is a lathe around a noisy, elongated plan (no two share one),
- * and every formation merges into ONE mesh with a shared vertex-colour
- * material, so the whole set is one draw call. Strata are keyed off absolute
- * world y (as scenery/mountains.js does for the horizon mesas), so a butte
- * and the mesa behind it carry the same beds at the same heights — they read
- * as remnants of one plateau.
+ * Wall and apron are one skin of columns and rows. Whether the sun reaches a
+ * spot past its own shoulders and its neighbours, and how much sky it sees, is
+ * worked out here once per vertex; the detail comes from the shared rock tile.
  */
 import * as THREE from 'three';
+import { wet } from '../rain/shared.js';
+import { SUN_DIR } from '../sun.js';
+import { forest } from './forest/crownLight.js';
 import { fractalNoise, smoothstep } from './noise.js';
 import { rand } from './rng.js';
+import { creased, rockTile, ROCK_LIGHT_GLSL, STRATA_GLSL } from './rock.js';
 
 const TAU = Math.PI * 2;
+const rnd = (a, b) => a + rand() * (b - a);
+const mix = (a, b, t) => a + (b - a) * t;
 
-// Sedimentary palette, bottom bed first. Slightly warmer and lighter than the
-// horizon mesas so the near formations separate from the haze behind them.
-const STRATA = [0x9a5637, 0xb37048, 0x87482f, 0xc4916a, 0x9d5c3d, 0xb07d55];
-// Lighter than the first pass (0x74483a): a dark table inside a lit rim read
-// as a crater from any high camera.
-const CAPROCK = 0xa36e4d;
-// Matched to the sand material's rendered tone (the old 0xd8bf95 read as
-// white fried eggs from any high camera).
-const SCREE = 0xa08462;
-const SAND = 0x8f7a58;
-const STRATA_H = 9;          // metres per bed
+// Metres: radius of the table, height of wall and apron, width of the blocks,
+// how far they stand in and out, how deep the joints go, columns' spacing.
+const KINDS = {
+  mesa: { n: 4, R: [58, 100], wall: [26, 40], apron: [22, 34], long: [1.15, 1.9], block: [6, 30], jut: 2.8, joint: 4.2, shelf: 6, step: 4.5, broken: 0.24 },
+  butte: { n: 7, R: [10, 24], wall: [30, 54], apron: [22, 38], long: [1.05, 1.7], block: [3, 15], jut: 1.9, joint: 2.6, shelf: 3.4, step: 2.6, broken: 0.34 },
+  spire: { n: 9, R: [2.6, 5], wall: [11, 22], apron: [4, 9], long: [1, 1.35], block: [2.4, 4.5], jut: 0.7, joint: 0.9, shelf: 1.1, step: 1.3, broken: 0.42 },
+};
+const REPOSE = 1.75;          // metres out for each metre down the apron
 
-// Vertical profile rows: [heightFraction, planRadiusMultiplier, roughness].
-// Cliff rows step in and out with the beds; the apron flares to ~2.3x the
-// rim radius. Kept as data so a butte (steeper) can borrow the same shape
-// with its own cliff fraction.
-const CLIFF_ROWS = [
-  [1.000, 1.00, 0.00], [0.985, 1.02, 0.01], [0.94, 1.03, 0.04], [0.88, 1.01, 0.06],
-  [0.82, 1.05, 0.05], [0.76, 1.03, 0.07], [0.70, 1.07, 0.06], [0.64, 1.05, 0.08],
-  [0.58, 1.09, 0.07],
-];
-const APRON_ROWS = [
-  [0.50, 1.14, 0.10], [0.40, 1.26, 0.12], [0.30, 1.40, 0.13], [0.20, 1.56, 0.14],
-  [0.11, 1.74, 0.14], [0.04, 1.90, 0.12], [0.00, 2.02, 0.08],
-];
+function design(kind, x, z, ground) {
+  const K = KINDS[kind], R = rnd(...K.R), long = rnd(...K.long), seed = rand() * 60, yaw = rand() * TAU;
+  const wall = rnd(...K.wall), apron = rnd(...K.apron);
+  // Beds in the wall, as fractions of its height, and how far each juts out.
+  const beds = [0]; while (beds[beds.length - 1] < 0.93) beds.push(beds[beds.length - 1] + rnd(0.09, 0.2)); beds[beds.length - 1] = 1;
+  const proud = beds.map((_, i) => rnd(-0.32, 0.32) * K.jut - i * 0.12 * K.jut);
+  const rim = (a) => R * (0.8 + 0.44 * fractalNoise(Math.cos(a) * 1.5 + seed, Math.sin(a) * 1.5 + seed * 0.7, 3)) / Math.hypot(Math.cos(a), Math.sin(a) / long);
 
-function rnd(a, b) { return a + rand() * (b - a); }
-
-/**
- * One formation into the shared buffers.
- * @param {object} F  {x, z, y0, R, H, elong, yaw, cliffFrac, seed, na}
- */
-function buildFormation(F, pos, col, idx, colTmp) {
-  const { x: cx, z: cz, y0, R, H, elong, yaw, seed, na } = F;
-  const cy = Math.cos(yaw), sy = Math.sin(yaw);
-  const base = pos.length / 3;
-
-  // Plan radius multiplier around the rim: an ellipse for the overall
-  // elongation, low-frequency lobes for spurs and coves, and a couple of
-  // sharper notches where a gully has cut back into the table.
-  const plan = new Float32Array(na);
-  for (let i = 0; i < na; i++) {
-    const a = (i / na) * TAU;
-    const ex = Math.cos(a), ez = Math.sin(a) / elong;
-    const ell = 1 / Math.hypot(ex, ez);
-    const lobes = fractalNoise(Math.cos(a) * 1.6 + seed, Math.sin(a) * 1.6 + seed * 0.7, 3);
-    const notch = Math.pow(fractalNoise(Math.cos(a) * 4.2 - seed, Math.sin(a) * 4.2 + seed, 2), 3);
-    plan[i] = ell * (0.82 + lobes * 0.42 - notch * 0.22);
+  const columns = [];
+  for (let a = 0; a < TAU - 1e-3;) {
+    let b = a + rnd(...K.block) / rim(a); if (TAU - b < 0.4 * (b - a)) b = TAU;
+    const out = rnd(-1, 1) * K.jut, gap = Math.min(0.2 * (b - a), 0.35 * K.joint / rim(a)), n = Math.max(1, Math.round((b - a) * rim(a) / K.step));
+    const fallen = rand() < K.broken ? beds[Math.floor(rnd(beds.length * 0.4, beds.length - 1))] : 2;
+    for (let i = 0; i <= n; i++) { const t = i / n, at = a + gap + (b - a - 2 * gap) * t; columns.push({ a: at, wall: rim(at) + out + 0.5 * K.jut * Math.sin(Math.PI * t), fallen, joint: 0 }); }
+    columns.push({ a: b, wall: rim(b) - K.joint * rnd(0.5, 1.3), fallen: Math.min(fallen, rand() < 0.3 ? beds[beds.length - 2] : 2), joint: 1 });
+    a = b;
   }
+  const F = { kind, x, z, yaw, R, long, seed, wall, apron, beds, proud, columns, rim, shelf: K.shelf, ground, wide: apron * REPOSE };
+  F.reach = R * long * 1.3 + F.wide;
+  // Radius of the wall by direction, for asking what stands over a place.
+  F.round = Float32Array.from({ length: 160 }, (_, i) => rim(i / 160 * TAU));
+  F.hard = Array.from({ length: 9 }, () => rand());
+  F.y0 = ground(x, z);
+  return F;
+}
 
-  // Rows: cliff rows are scaled to the cliff fraction, apron rows fill the
-  // rest. The cap centre and the rim get their own vertices so the table is
-  // flat-lit and the rim edge stays crisp under smooth normals.
-  const rows = [];
-  // CLIFF_ROWS run 1.0 -> 0.58: remap that span onto [1, cliffFrac]. The
-  // apron rows run 0.5 -> 0 and fill [cliffFrac, 0].
-  for (const [hf, rm, rough] of CLIFF_ROWS) {
-    rows.push([F.cliffFrac + (hf - 0.58) / 0.42 * (1 - F.cliffFrac), rm, rough]);
-  }
-  for (const [hf, rm, rough] of APRON_ROWS) rows.push([hf * F.cliffFrac / 0.5, rm, rough]);
-  rows.push([-0.10, 2.15, 0.0]);          // skirt, buried
+// Height of the formation's skin over a place, or -1e4 beyond its foot.
+function skinOver(F, x, z) {
+  const dx = x - F.x, dz = z - F.z, d2 = dx * dx + dz * dz;
+  if (d2 > F.reach * F.reach) return -1e4;
+  const r = Math.sqrt(d2); let a = Math.atan2(dz, dx) - F.yaw; a -= Math.floor(a / TAU) * TAU;
+  const w = F.round[Math.floor(a / TAU * 160) % 160], s = (r - w) / F.wide;
+  return s < 0 ? F.y0 + F.apron + F.wall : s > 1 ? -1e4 : F.y0 + F.apron * Math.pow(1 - s, 1.25);
+}
 
-  // Cap: centre vertex + rim ring (own normals, up).
-  const capRise = H * 0.03;
-  pos.push(cx, y0 + H + capRise, cz);
-  colTmp.set(CAPROCK).multiplyScalar(1.05);
-  col.push(colTmp.r, colTmp.g, colTmp.b);
-  const rimStart = pos.length / 3;
-  for (let i = 0; i < na; i++) {
-    const a = (i / na) * TAU;
-    const r = R * plan[i];
-    const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
-    const wx = cx + lx * cy - lz * sy, wz = cz + lx * sy + lz * cy;
-    pos.push(wx, y0 + H, wz);
-    const d = fractalNoise(wx * 0.08, wz * 0.08, 2);
-    colTmp.set(CAPROCK).multiplyScalar(0.9 + d * 0.25);
-    col.push(colTmp.r, colTmp.g, colTmp.b);
-  }
-  for (let i = 0; i < na; i++) {
-    // +x -> +z winds downward in Three's xz plane. Reverse the fan so the
-    // cap is an opaque upward-facing surface, not a hole from high cameras.
-    idx.push(base, rimStart + (i + 1) % na, rimStart + i);
-  }
+function build(F, near) {
+  const { columns, beds, proud } = F, rows = [];
+  // Rows from the crown of the wall to its foot, two at every bed so that each
+  // has a lip; then down the apron, two at every ledge that shows through.
+  rows.push({ part: 'top', k: 0.45 }, { part: 'top', k: 0.86 });
+  for (let i = beds.length - 1; i >= 0; i--) { if (i < beds.length - 1) rows.push({ part: 'wall', bed: i, over: 1 }); if (i > 0) rows.push({ part: 'wall', bed: i, over: 0 }); }
+  const ledges = [0.05, 0.12, 0.2, 0.3, 0.39, 0.5, 0.63];
+  rows.push({ part: 'apron', s: 0.025, ledge: 0, low: 0 });
+  ledges.forEach((s, i) => rows.push({ part: 'apron', s, ledge: i + 1, low: 0 }, { part: 'apron', s: s + 0.008, ledge: i + 1, low: 1 }, { part: 'apron', s: s + 0.045, ledge: 0, low: 0 }));
+  rows.push({ part: 'apron', s: 0.86, ledge: 0, low: 0 }, { part: 'apron', s: 1, ledge: 0, low: 0 }, { part: 'apron', s: 1.08, ledge: 0, low: 0 });
 
-  // Wall: rows from the rim down to the skirt.
-  const wallStart = pos.length / 3;
-  const NR = rows.length;
-  for (let j = 0; j < NR; j++) {
-    const [hf, rm, rough] = rows[j];
-    const y = y0 + H * hf;
-    const apron = hf < F.cliffFrac;
-    for (let i = 0; i < na; i++) {
-      const a = (i / na) * TAU;
-      // Ledges: per-bed in/out steps, so the beds read as geometry not paint.
-      const bed = Math.floor(y / STRATA_H);
-      const ledge = apron ? 0 : (fractalNoise(bed * 3.1 + seed, a * 0.9, 1) - 0.5) * 0.10;
-      // Gully relief on the wall, fanning out on the apron.
-      const g = fractalNoise(Math.cos(a) * 5.5 + seed * 2, Math.sin(a) * 5.5 + hf * 3.0, 3) - 0.5;
-      const r = R * plan[i] * (rm + ledge + g * rough);
-      const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
-      const wx = cx + lx * cy - lz * sy, wz = cz + lx * sy + lz * cy;
-      const wy = apron ? y + g * H * 0.05 : y;
-      pos.push(wx, wy, wz);
-
-      // Colour: strata by absolute elevation on the cliff, scree/sand on the
-      // apron, fake AO in the gullies, warm light on the sun-facing quadrant.
-      if (apron) {
-        const t = smoothstep(0, F.cliffFrac, hf);
-        // Toe is plain sand so the apron dissolves into the ground; scree
-        // and shed rock only up near the cliff foot.
-        colTmp.set(SAND).lerp(new THREE.Color(SCREE), t * t * 0.9);
-        const fan = fractalNoise(Math.cos(a) * 3 + seed, Math.sin(a) * 3, 2);
-        colTmp.lerp(new THREE.Color(STRATA[((bed % STRATA.length) + STRATA.length) % STRATA.length]), fan * 0.30 * t);
-      } else {
-        const sIdx = (y + g * 4) / STRATA_H;
-        const k0 = Math.floor(sIdx);
-        const frac = sIdx - k0;
-        const n = STRATA.length;
-        colTmp.set(STRATA[((k0 % n) + n) % n]);
-        if (frac > 0.85) colTmp.lerp(new THREE.Color(STRATA[(((k0 + 1) % n) + n) % n]), (frac - 0.85) / 0.15 * 0.7);
-        if (hf > 0.96) colTmp.lerp(new THREE.Color(CAPROCK), smoothstep(0.96, 1, hf));
-        // Desert varnish: dark streaks running down from the rim.
-        const varnish = Math.pow(fractalNoise(Math.cos(a) * 9 + seed, Math.sin(a) * 9, 2), 2.2);
-        colTmp.multiplyScalar(1 - varnish * 0.35 * (1 - hf * 0.5));
-      }
-      colTmp.multiplyScalar(0.82 + (g + 0.5) * 0.30);
-      col.push(colTmp.r, colTmp.g, colTmp.b);
+  const N = columns.length, position = new Float32Array((N * rows.length + 1) * 3), face = new Float32Array((N * rows.length + 1) * 2), lie = new Uint8Array((N * rows.length + 1) * 4), index = [];
+  const arc = [0]; for (let i = 1; i < N; i++) arc.push(arc[i - 1] + (columns[i].a - columns[i - 1].a) * F.rim(columns[i].a));
+  const put = (o, r, a, y, u, v, dust) => {
+    const x = F.x + Math.cos(a + F.yaw) * r, z = F.z + Math.sin(a + F.yaw) * r;
+    position.set([x, y, z], o * 3); face.set([u, v], o * 2); lie[o * 4 + 2] = Math.round(Math.max(0, Math.min(1, dust)) * 255);
+  };
+  rows.forEach((row, j) => columns.forEach((c, i) => {
+    const o = j * N + i, base = F.y0 + F.apron, nib = fractalNoise(Math.cos(c.a) * 7 + F.seed, Math.sin(c.a) * 7 + j * 0.9, 2) - 0.5;
+    if (row.part === 'apron') {
+      // The foot of a crack is filled with rubble, the rim evens out lower down.
+      const even = smoothstep(0, 0.16, row.s), gully = fractalNoise(Math.cos(c.a) * 2.7 * F.long + F.seed * 2, Math.sin(c.a) * 2.7 * F.long, 3) - 0.5, fine = fractalNoise(Math.cos(c.a) * 9 - F.seed, Math.sin(c.a) * 9, 2) - 0.5;
+      const r = mix(c.wall + 0.3, F.rim(c.a) + 0.6, even) + F.wide * row.s * (1 + 0.6 * gully * smoothstep(0, 0.5, row.s) + 0.26 * fine);
+      const x = F.x + Math.cos(c.a + F.yaw) * r, z = F.z + Math.sin(c.a + F.yaw) * r;
+      let y = mix(F.y0, F.ground(x, z), smoothstep(0.3, 1, row.s)) + (row.s > 1 ? -4 : F.apron * Math.pow(1 - row.s, 1.25)) + (row.s < 1 ? 1.6 * fine * F.apron / 26 : 0);
+      if (row.ledge) y += (row.low ? -1 : 1) * (0.3 + F.apron * (0.012 + 0.014 * F.hard[row.ledge])) * smoothstep(0.42, 0.6, fractalNoise(Math.cos(c.a) * 3.1 + row.ledge * 5.3, Math.sin(c.a) * 3.1 + F.seed, 2));
+      put(o, r, c.a, y, arc[i] * (1 + 0.8 * row.s), r + y, smoothstep(0.62, 0.99, row.s));
+    } else {
+      const gone = row.part === 'top' ? 1 : beds[row.bed];
+      const above = c.fallen < 2 && (row.part === 'top' || gone > c.fallen || (gone === c.fallen && row.over === 1));
+      const jut = row.part === 'top' ? proud[beds.length - 1] : proud[row.over ? row.bed + 1 : row.bed];
+      let r = c.wall + jut + nib * 0.5 * (row.part === 'wall' ? 1 : 0) - (above ? F.shelf : 0), y = base + F.wall * gone + (row.over ? 0.12 : 0);
+      if (row.part === 'top') { r *= row.k; y += F.wall * 0.02 * (1 - row.k) + nib; }
+      put(o, r, c.a, y, arc[i], y, 0);
     }
+  }));
+  const crown = N * rows.length; put(crown, 0, 0, F.y0 + F.apron + F.wall * 1.02, 0, 0, 0);
+  for (let i = 0; i < N; i++) {
+    const k = (i + 1) % N;
+    index.push(crown, k, i);
+    for (let j = 0; j < rows.length - 1; j++) { const a = j * N + i, b = j * N + k, c = a + N, d = b + N; index.push(a, b, c, b, d, c); }
   }
-  // Row -> row. The rim ring is duplicated: the cap fan owns one copy (normals
-  // up) and wall row 0 sits at the same height (normals out), so the table
-  // edge stays a crisp crease under smooth normals.
-  const rowStart = (j) => wallStart + j * na;
-  for (let j = 0; j < NR - 1; j++) {
-    for (let i = 0; i < na; i++) {
-      const i2 = (i + 1) % na;
-      const a = rowStart(j) + i, b = rowStart(j) + i2;
-      const c = rowStart(j + 1) + i, d = rowStart(j + 1) + i2;
-      // Outward-facing: walking i -> i+1 is counter-clockwise in xz and
-      // j -> j+1 descends, so (a, b, c) / (b, d, c) points outward.
-      idx.push(a, b, c, b, d, c);
+
+  // Light. The sun is followed out over this skin and its neighbours', and the
+  // sky is what this one leaves of it in eight directions.
+  const round = Array.from({ length: 8 }, (_, i) => [Math.cos(i / 8 * TAU), Math.sin(i / 8 * TAU)]), { x: sx, y: sy, z: sz } = SUN_DIR;
+  const blocks = near.filter((G) => { const dx = G.x - F.x, dz = G.z - F.z, ahead = (dx * sx + dz * sz) / Math.hypot(sx, sz); return G === F || (ahead > 0 && Math.sqrt(Math.max(0, dx * dx + dz * dz - ahead * ahead)) < G.reach + F.reach); });
+  const top = Math.max(...blocks.map((G) => G.y0 + G.apron + G.wall));
+  for (let o = 0; o <= crown; o++) {
+    const i = o % N, j = Math.floor(o / N), c = columns[i], a = (c?.a ?? 0) + F.yaw, wall = rows[j]?.part === 'wall', step = wall ? 1.6 : 0.4;
+    const x = position[o * 3] + Math.cos(a) * step, z = position[o * 3 + 2] + Math.sin(a) * step, y = position[o * 3 + 1] + (wall ? 0 : 1);
+    let clear = 1;
+    for (let t = 3; clear > -1 && y + sy * t < top + 1 + t * 0.03; t *= 1.42) for (let k = 0; k < blocks.length; k++) {
+      const c2 = (y + sy * t - skinOver(blocks[k], x + sx * t, z + sz * t)) / (1 + t * 0.03);
+      if (c2 < clear) clear = c2;
     }
+    let sky = 0;
+    for (let k = 0; k < 8; k++) {
+      let up = 0; for (let s = 4; s < 60; s *= 3.5) { const v = (skinOver(F, x + round[k][0] * s, z + round[k][1] * s) - y) / s; if (v > up) up = v; }
+      sky += 1 - up / Math.sqrt(1 + up * up);
+    }
+    // A wall sees half the sky at best, and that is allowed for by its normal.
+    const shut = wall && c.joint ? 0.36 : 1;
+    lie[o * 4] = Math.round(smoothstep(-0.8, 0.8, clear) * mix(shut, 1, 0.2) * 255); lie[o * 4 + 1] = Math.round(Math.min(1, sky / 8 * (wall ? 1.9 : 1.12)) * shut * 255);
+    lie[o * 4 + 3] = wall ? 255 : 0;
   }
+  return creased(position, index, { uv: { array: face, size: 2 }, lie: { array: lie, size: 4, type: Uint8Array } }, 30);
+}
+
+function wallMaterial() {
+  const material = new THREE.MeshLambertMaterial();
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, forest, { tRock: rockTile, uWet: wet.uWet });
+    const vary = 'varying vec3 vOut; varying vec4 vLie; varying vec3 vFace;\n';
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', `attribute vec4 lie;\n${vary}void main() {`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvOut = normal; vLie = lie; vFace = vec3( uv, position.y );');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', `uniform sampler2D tRock; uniform float uWet; uniform vec3 uSunWorld, uSkyUp, uSkyDown;\n${vary}${STRATA_GLSL}\nvoid main() {`)
+      .replace('#include <map_fragment>', /* glsl */`
+	vec4 coarse = texture2D( tRock, vFace.xy / 61.0 ), fine = texture2D( tRock, vFace.xy / 13.0 + 0.37 );
+	vec3 n = normalize( vOut ), side = normalize( vec3( - n.z, 0.0, n.x ) + 1e-4 ), up = cross( side, n ); up *= up.y < 0.0 ? - 1.0 : 1.0;
+	float stain = coarse.a * 0.6 + fine.a * 0.4, bare = smoothstep( 0.84, 0.66, n.y + ( stain - 0.5 ) * 0.3 );
+	// Water off the top leaves dark streaks down a wall.
+	float streak = smoothstep( 0.5, 0.8, texture2D( tRock, vec2( vFace.x / 34.0, vFace.z / 300.0 ) ).a ) * vLie.w;
+	vec3 stone = strata( vFace.z, stain ) * mix( 1.0, 0.58, streak );
+	vec3 rubble = mix( strata( vFace.z - 4.0, coarse.a ), mix( SAND_LOW, SAND_HIGH, fine.a ), 0.35 ) * ( 0.72 + 0.56 * fine.a );
+	vec3 ground = mix( mix( rubble, stone, bare ), mix( SAND_LOW, SAND_HIGH, coarse.a ), vLie.z );
+	vec2 lean = ( coarse.rg - 0.5 ) * 1.3 + ( fine.rg - 0.5 ) * 1.1;
+	n = normalize( n + ( side * lean.x + up * lean.y ) * mix( 0.5, 1.0, bare ) * ( 1.0 - 0.7 * vLie.z ) );
+	float shut = mix( 1.0, coarse.b * mix( fine.b, 1.0, 0.35 ), mix( 0.45, 1.0, bare ) );
+	diffuseColor.rgb = ground * mix( 1.0, 0.6, uWet );`)
+      .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( ( viewMatrix * vec4( n, 0.0 ) ).xyz );')
+      .replace('#include <normal_fragment_maps>', '').replace('#include <lights_lambert_fragment>', '').replace('#include <lights_fragment_maps>', '').replace('#include <lights_fragment_end>', '')
+      .replace('#include <lights_fragment_begin>', ROCK_LIGHT_GLSL('mix( vLie.x, 1.0, uWet )', 'vLie.y', 'shut'));
+  };
+  material.customProgramCacheKey = () => 'butte';
+  return material;
 }
 
 /**
- * @param {THREE.Object3D} scene  track group
- * @param {Array} frames          centreline frames
- * @param {object} D              circuit dimensions (armco, terrain)
- * @param {Function} distToTrack  (x, z) -> metres to the nearest centreline sample
+ * @param {THREE.Object3D} parent
+ * @param {Array} frames         centreline frames
+ * @param {object} D             circuit dimensions (armco, terrain)
+ * @param {Function} fromTrack   (x, z) -> metres to the centreline
+ * @returns the formations: { x, z, reach, over(x, z) }
  */
-export function addMesas(scene, frames, D, distToTrack) {
-  const groundAt = D.terrain ? (x, z) => D.terrain.height(x, z) : () => 0;
-  const cx = D.terrain?.centre?.x ?? 0;
-  const cz = D.terrain?.centre?.z ?? 0;
-  let ext = 0;
-  for (const f of frames) ext = Math.max(ext, Math.hypot(f.pos.x - cx, f.pos.z - cz));
-
-  // Wish list: a few big mesas well back, buttes closer in, hoodoos at their
-  // feet. Deliberately uneven — an evenly spaced ring reads as a stage set.
-  const WANTS = [
-    { kind: 'mesa', n: 4, R: [55, 95], H: [40, 62], cliff: [0.55, 0.62], near: [ext + 120, ext + 420] },
-    { kind: 'butte', n: 7, R: [14, 30], H: [34, 58], cliff: [0.66, 0.74], near: [ext * 0.55 + 60, ext + 260] },
-    { kind: 'hoodoo', n: 14, R: [3.5, 7], H: [9, 20], cliff: [0.72, 0.80], near: [ext * 0.5 + 40, ext + 200] },
-  ];
-
-  const placed = [];
-  const formations = [];
-  for (const W of WANTS) {
-    let made = 0;
-    for (let tries = 0; tries < 90 && made < W.n; tries++) {
-      const a = rand() * TAU;
-      const rr = rnd(W.near[0], W.near[1]);
-      const x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr;
-      const R = rnd(W.R[0], W.R[1]);
-      const elong = W.kind === 'hoodoo' ? rnd(1.0, 1.3) : rnd(1.15, 1.9);
-      const footprint = R * elong * 2.1;          // apron toe radius
-      if (distToTrack(x, z) < footprint + D.armco + 10) continue;
-      if (placed.some((p) => Math.hypot(p.x - x, p.z - z) < (p.foot + footprint) * 0.8)) continue;
-      // Hoodoos cluster at the feet of the bigger formations.
-      if (W.kind === 'hoodoo') {
-        const host = placed.filter((p) => p.kind !== 'hoodoo');
-        if (host.length && rand() < 0.7) {
-          const h = host[(rand() * host.length) | 0];
-          const ha = rand() * TAU;
-          const hx = h.x + Math.cos(ha) * (h.foot + rnd(8, 40));
-          const hz = h.z + Math.sin(ha) * (h.foot + rnd(8, 40));
-          if (distToTrack(hx, hz) < footprint + D.armco + 8) continue;
-          placed.push({ x: hx, z: hz, foot: footprint, kind: W.kind });
-          formations.push({ x: hx, z: hz, R, H: rnd(W.H[0], W.H[1]), elong, yaw: rand() * TAU,
-            cliffFrac: rnd(W.cliff[0], W.cliff[1]), seed: rand() * 40, na: 18, kind: W.kind });
-          made++;
-          continue;
-        }
-      }
-      placed.push({ x, z, foot: footprint, kind: W.kind });
-      formations.push({ x, z, R, H: rnd(W.H[0], W.H[1]), elong, yaw: rand() * TAU,
-        cliffFrac: rnd(W.cliff[0], W.cliff[1]), seed: rand() * 40,
-        na: W.kind === 'mesa' ? 56 : W.kind === 'butte' ? 34 : 18, kind: W.kind });
-      made++;
+export function addMesas(parent, frames, D, fromTrack) {
+  const ground = D.terrain ? (x, z) => D.terrain.height(x, z) : () => 0, cx = D.terrain?.centre?.x ?? 0, cz = D.terrain?.centre?.z ?? 0;
+  let ext = 0; for (const f of frames) ext = Math.max(ext, Math.hypot(f.pos.x - cx, f.pos.z - cz));
+  // Uneven on purpose: evenly spaced they look like a stage set.
+  const band = { mesa: [ext + 150, ext + 430], butte: [ext * 0.5 + 60, ext + 270], spire: [ext * 0.5 + 40, ext + 200] };
+  const standing = [];
+  for (const kind of ['mesa', 'butte', 'spire']) {
+    const K = KINDS[kind];
+    for (let tries = 0, made = 0; tries < 160 && made < K.n; tries++) {
+      let a = rand() * TAU, r = rnd(...band[kind]), x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+      const host = kind === 'spire' && rand() < 0.7 ? standing[Math.floor(rand() * standing.length)] : null;
+      if (host) { a = rand() * TAU; r = host.reach + rnd(4, 40); x = host.x + Math.cos(a) * r; z = host.z + Math.sin(a) * r; }
+      const F = design(kind, x, z, ground);
+      if (fromTrack(x, z) < F.reach + D.armco + 10 || standing.some((G) => Math.hypot(G.x - x, G.z - z) < (G.reach + F.reach) * (host === G ? 0.75 : 0.85))) continue;
+      standing.push(F); made++;
     }
   }
-
-  const pos = [], col = [], idx = [];
-  const colTmp = new THREE.Color();
-  for (const F of formations) {
-    // Seat the base a few metres under the local ground so the apron toe is
-    // always buried whatever the dunes do beneath it.
-    F.y0 = groundAt(F.x, F.z) - 4;
-    buildFormation(F, pos, col, idx, colTmp);
+  if (!standing.length) return [];
+  const material = wallMaterial();
+  for (const F of standing) {
+    const near = standing.filter((G) => Math.hypot(G.x - F.x, G.z - F.z) < G.reach + F.reach + 160);
+    const mesh = new THREE.Mesh(build(F, near), material);
+    // How it is lit itself is worked out above.
+    mesh.name = 'mesas'; mesh.castShadow = true;
+    parent.add(mesh);
   }
-  if (!pos.length) return null;
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  geo.setIndex(new THREE.Uint32BufferAttribute(idx, 1));
-  geo.computeVertexNormals();
-  geo.computeBoundingSphere();
-  const mat = new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.97, metalness: 0, envMapIntensity: 0.35,
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.name = 'mesas';
-  // Not a shadow caster: a 60 m butte under an 11-degree sun throws a 300 m
-  // shadow, and the sun's 180 m shadow box that follows the car would paint
-  // its own frustum footprint across the desert instead (see the old butte
-  // note in track.js). Receives, so the apron picks up the car's shadow.
-  mesh.castShadow = false;
-  mesh.receiveShadow = true;
-  scene.add(mesh);
-  return { mesh, formations };
+  return standing.map((F) => ({ x: F.x, z: F.z, reach: F.reach, over: (x, z) => skinOver(F, x, z) }));
 }

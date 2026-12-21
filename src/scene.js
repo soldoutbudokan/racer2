@@ -8,6 +8,7 @@ import { createSky, SKY_DEFAULTS } from './sky.js';
 import { createWeather } from './rain/index.js';
 import { STORM_FALLOFF } from './rain/shared.js';
 import { SUN_DIR } from './sun.js';
+import { createStandingShade } from './standingShade.js';
 import { forest } from './scenery/forest/crownLight.js';
 import { meadowReach } from './scenery/ground/meadow.js';
 
@@ -204,22 +205,22 @@ export function createScene(canvas) {
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.camera.near = 50;
   sun.shadow.camera.far = 1600;
-  // Tight frustum for crisp contact shadows — it FOLLOWS the player car via
-  // updateShadowTarget() each frame (it used to sit at the origin, so most of
-  // the lap had no shadows at all).
-  const s = 90;
-  sun.shadow.camera.left = -s;
-  sun.shadow.camera.right = s;
-  sun.shadow.camera.top = s;
-  sun.shadow.camera.bottom = -s;
-  sun.shadow.bias = -0.0001;
-  sun.shadow.normalBias = 0.04;
-  sun.shadow.radius = 3;
+  // The shadow map only has to hold what moves and what is close: past its
+  // edge the circuit's own shade takes over (standingShade.js). It covers a
+  // square of ground this far each way, which seen along a low sun is a wide,
+  // flat window, so no texels are spent on sky; aimSun() shapes it.
+  const SHADOW_HALF_M = 48;
+  sun.shadow.bias = -0.00004;
+  sun.shadow.normalBias = 0.03;
   scene.add(sun);
   scene.add(sun.target);
 
+  const shade = createStandingShade(scene);
+  // track.js hands it each new circuit through this.
+  scene.userData.shade = shade;
+
   const sunDir = new THREE.Vector3(), shadowRight = new THREE.Vector3(), shadowUp = new THREE.Vector3();
-  let shadowTexel = (2 * s) / 1024;
+  let halfUp = SHADOW_HALF_M;
   // Which way the light comes from. The shadow camera looks down -sunDir with
   // world up as its up vector, so the axes of the shadow map's image stay the
   // same until the weather changes (three's lookAt: right = up x z, up' = z x
@@ -228,15 +229,18 @@ export function createScene(canvas) {
     if (direction) sunDir.copy(direction).normalize();
     shadowRight.crossVectors(new THREE.Vector3(0, 1, 0), sunDir).normalize();
     shadowUp.crossVectors(sunDir, shadowRight).normalize();
+    // The ground, foreshortened, and room for a car standing on its far edge.
+    halfUp = SHADOW_HALF_M * sunDir.y + 2;
+    Object.assign(sun.shadow.camera, { left: -SHADOW_HALF_M, right: SHADOW_HALF_M, top: halfUp, bottom: -halfUp });
+    sun.shadow.camera.updateProjectionMatrix();
+    shade.aim(sunDir);
     return sunDir;
   }
   aimSun(sunPos);
   // How far ahead of the car, along the camera's view over the ground, the
-  // shadowed square is centred. Centred on the car, half the map was spent
-  // on road the chase camera has already passed; led by 40 m, shadows reach
-  // 130 m up the road instead of 90 m, with nothing lost under the car (the
-  // camera never sits more than about 10 m behind it).
-  const SHADOW_LEAD_M = 40;
+  // shadowed square is centred: far enough that little of it is spent on road
+  // the chase camera has passed (it never sits more than about 10 m behind).
+  const SHADOW_LEAD_M = 35;
   const shadowFocus = new THREE.Vector3();
   const shadowLead = new THREE.Vector3();
   function updateShadowTarget(focus, view) {
@@ -252,8 +256,8 @@ export function createScene(canvas) {
     // map's own axes: snapping world x and z (as this used to) moves the map
     // by fractions of a texel whenever the sun is not on a world axis, which
     // it never is, so every edge crawled as the car drove.
-    const u = Math.round(shadowFocus.dot(shadowRight) / shadowTexel) * shadowTexel;
-    const v = Math.round(shadowFocus.dot(shadowUp) / shadowTexel) * shadowTexel;
+    const wide = 2 * SHADOW_HALF_M / sun.shadow.mapSize.x, tall = 2 * halfUp / sun.shadow.mapSize.y;
+    const u = Math.round(shadowFocus.dot(shadowRight) / wide) * wide, v = Math.round(shadowFocus.dot(shadowUp) / tall) * tall;
     sun.target.position.copy(shadowRight).multiplyScalar(u)
       .addScaledVector(shadowUp, v)
       .addScaledVector(sunDir, shadowFocus.dot(sunDir));
@@ -355,7 +359,6 @@ export function createScene(canvas) {
     if (sun.shadow.mapSize.x !== shadowSize) {
       sun.shadow.map?.dispose(); sun.shadow.map = null;
       sun.shadow.mapSize.set(shadowSize, shadowSize);
-      shadowTexel = (2 * s) / shadowSize;
     }
     resize();
   }

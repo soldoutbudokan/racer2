@@ -34,7 +34,7 @@ function standTint(tints) {
 
 // Distance to the centreline on a 6 m grid, so asking is cheap: a circuit
 // tries tens of thousands of places.
-function distanceField(frames, bounds) {
+export function distanceField(frames, bounds) {
   const CELL = 6, REACH = 160, x0 = bounds.minX - 40, z0 = bounds.minZ - 40;
   const nx = Math.ceil((bounds.maxX + 40 - x0) / CELL) + 1, nz = Math.ceil((bounds.maxZ + 40 - z0) / CELL) + 1, r = Math.ceil(REACH / CELL);
   const grid = new Float32Array(nx * nz).fill((REACH + 1) ** 2);

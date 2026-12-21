@@ -456,8 +456,7 @@ export const TRACKS = [
       tireStacks: false, brakeMarkers: true,
       trees: false,
       mountains: 'mesa',
-      rocks: true,
-      scrub: true,             // dry brush + saguaros so the flats aren't bare
+      desert: true,            // buttes, fallen rock, brush and saguaros (scenery/desert.js)
       clouds: true,
     },
   },

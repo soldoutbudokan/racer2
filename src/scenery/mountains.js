@@ -20,36 +20,13 @@ import * as THREE from 'three';
 import { SUN_DIR } from '../sun.js';
 import { storm, STORM_SKY_GLSL, wet } from '../rain/shared.js';
 import { forest } from './forest/crownLight.js';
-import { brush, canvasFor, paint } from './paint.js';
+import { brush, canvasFor, NOISE_GLSL, paint } from './paint.js';
+import { paintRock, rockTile, STRATA_GLSL } from './rock.js';
 import { rand } from './rng.js';
 
 const ROUND = 2048, OUT = 256;                       // texels of the maps, round and outward
 const SECTORS = 8, COLUMNS = 192, ROWS = 64;         // of the mesh
 const TILE = 512;
-
-// Gradient noise with its slope, and a few things made from it.
-export const NOISE_GLSL = /* glsl */`
-uint mixed( ivec2 c ) { uvec2 q = uvec2( c ) * uvec2( 1597334673u, 3812015801u ); uint n = ( q.x ^ q.y ) * 1597334673u; return n ^ ( n >> 15 ); }
-float chance( ivec2 c ) { return float( mixed( c ) >> 8 ) / 16777216.0; }
-vec2 spoke( ivec2 c ) { float a = float( mixed( c ) ) * 1.46291808e-9; return vec2( cos( a ), sin( a ) ); }
-ivec2 wrapped( ivec2 c, ivec2 n ) { return n.x > 0 ? ( c % n + n ) % n : c; }
-// Value, -0.7 to 0.7, and slope. Repeats every n units if n is given.
-vec3 waves( vec2 p, ivec2 n ) {
-	vec2 i = floor( p ), f = p - i;
-	vec2 u = f * f * f * ( f * ( f * 6.0 - 15.0 ) + 10.0 ), du = 30.0 * f * f * ( f * ( f - 2.0 ) + 1.0 );
-	ivec2 c = ivec2( i );
-	vec2 a = spoke( wrapped( c, n ) ), b = spoke( wrapped( c + ivec2( 1, 0 ), n ) ), d = spoke( wrapped( c + ivec2( 0, 1 ), n ) ), e = spoke( wrapped( c + 1, n ) );
-	float va = dot( a, f ), vb = dot( b, f - vec2( 1.0, 0.0 ) ), vd = dot( d, f - vec2( 0.0, 1.0 ) ), ve = dot( e, f - 1.0 ), k = va - vb - vd + ve;
-	return vec3( va + u.x * ( vb - va ) + u.y * ( vd - va ) + u.x * u.y * k,
-		a + u.x * ( b - a ) + u.y * ( d - a ) + u.x * u.y * ( a - b - d + e ) + du * ( u.yx * k + vec2( vb, vd ) - va ) );
-}
-vec3 waves( vec2 p, int n ) { return waves( p, ivec2( n ) ); }
-float swells( vec2 p, int octaves ) {
-	float s = 0.0, a = 0.5;
-	for ( int i = 0; i < octaves; i ++ ) { s += a * waves( p, 0 ).x; p = mat2( 1.6, 1.2, - 1.2, 1.6 ) * p + 7.3; a *= 0.5; }
-	return s;
-}
-`;
 
 const LAND_GLSL = /* glsl */`
 precision highp float; precision highp int;
@@ -233,44 +210,6 @@ void main() {
 }`;
 
 /**
- * A rock face, 0 to 1 across and up it: chimneys and ribs, beds, and planes it
- * has broken along. Red and green hold which way the surface leans, blue how
- * much sky reaches into it, alpha its stains.
- */
-const rockShader = /* glsl */`
-precision highp float; precision highp int;
-layout( location = 0 ) out vec4 result;
-${NOISE_GLSL}
-// Broken faces: each cell is a plane with a tilt of its own.
-float planes( vec2 p, ivec2 n ) {
-	vec2 i = floor( p ), f = p - i; float best = 9.0, h = 0.0;
-	for ( int y = - 1; y <= 1; y ++ ) for ( int x = - 1; x <= 1; x ++ ) {
-		ivec2 c = wrapped( ivec2( i ) + ivec2( x, y ), n );
-		vec2 to = f - vec2( x, y ) - vec2( chance( c ), chance( c + 57 ) ) * 0.95; float d = dot( to, to );
-		if ( d < best ) { best = d; h = chance( c + 23 ) * 0.7 + dot( to, spoke( c + 91 ) ) * 0.9; }
-	}
-	return h;
-}
-float rough( vec2 p, int n, int octaves ) { float s = 0.0, a = 0.5; for ( int i = 0; i < octaves; i ++ ) { s += a * waves( p * float( n ), n ).x; n *= 2; a *= 0.55; } return s; }
-float relief( vec2 p, out float open ) {
-	vec2 bent = p + vec2( 0.030 * waves( p * 4.0, 4 ).x + 0.012 * waves( p * 11.0, 11 ).x, 0.022 * waves( p.yx * 5.0, 5 ).x );
-	// Water runs down it: clefts, wide ones and narrow ones, none of them long.
-	float c1 = abs( waves( bent * vec2( 9.0, 2.0 ), ivec2( 9, 2 ) ).x ), c2 = abs( waves( bent * vec2( 21.0, 6.0 ), ivec2( 21, 6 ) ).x ), c3 = abs( waves( bent * vec2( 47.0, 17.0 ), ivec2( 47, 17 ) ).x );
-	float cleft = min( 1.0, c1 * 3.2 ), narrow = min( 1.0, c2 * 3.0 ), thin = min( 1.0, c3 * 2.8 );
-	float bed = bent.y * 9.0 + 0.7 * waves( vec2( p.x * 3.0, p.y * 2.0 ), ivec2( 3, 2 ) ).x, k = floor( bed ), ledge = smoothstep( 0.0, 0.25, fract( bed ) - 0.55 * chance( ivec2( int( mod( k, 9.0 ) ), 5 ) ) );
-	open = ( 0.45 + 0.55 * smoothstep( 0.0, 0.5, cleft ) ) * ( 0.68 + 0.32 * smoothstep( 0.0, 0.5, narrow ) ) * ( 0.82 + 0.18 * thin );
-	return sqrt( cleft ) * 0.75 + sqrt( narrow ) * 0.34 + thin * 0.12 + ledge * 0.20
-		+ planes( bent * vec2( 11.0, 8.0 ), ivec2( 11, 8 ) ) * 0.42 + planes( bent * vec2( 31.0, 24.0 ), ivec2( 31, 24 ) ) * 0.17 + rough( p, 9, 5 ) * 0.7;
-}
-void main() {
-	vec2 p = ( gl_FragCoord.xy ) / ${TILE.toFixed(1)}; float e = 1.0 / ${TILE.toFixed(1)}, open, _;
-	float h = relief( p, open ), hx = relief( p + vec2( e, 0.0 ), _ ), hy = relief( p + vec2( 0.0, e ), _ );
-	vec2 lean = clamp( vec2( h - hx, h - hy ) * 6.0, - 1.0, 1.0 );
-	float streaks = rough( vec2( p.x * 5.0, p.y + 0.03 * rough( p, 4, 2 ) ), 5, 4 ), blots = rough( p + 0.31, 3, 4 );
-	result = vec4( lean * 0.5 + 0.5, open * ( 0.9 + 0.4 * rough( p, 16, 3 ) ), 0.5 + 0.5 * streaks + 0.55 * blots );
-}`;
-
-/**
  * Trees on a hillside as they show from below it: rows of crowns, the nearer
  * in front of the farther. Red and green hold how a crown leans at that spot,
  * blue a tone for each tree, alpha the light that reaches into it.
@@ -315,14 +254,6 @@ void main() {
 	}
 }`;
 
-// Shared by everything made of rock (mesas.js too), and kept between circuits.
-export const rockTile = { value: null };
-export function paintRock(renderer) {
-  if (rockTile.value) return;
-  const target = canvasFor(TILE, TILE, { minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 4 });
-  rockTile.value = paint(renderer, target, brush(rockShader, {}));
-}
-
 /** What lies on the ground, by kind. Each sets `ground`, `n` and `shut`. */
 const COVER = {
   near: /* glsl */`
@@ -358,10 +289,8 @@ const COVER = {
 	float trees = max( hedge * 0.85, smoothstep( 1.0, 4.0, wood ) );`,
   mesa: /* glsl */`
 	float bare = smoothstep( 0.80, 0.66, n.y + ( coarse.a - 0.5 ) * 0.1 );
-	float bed = y / 7.5 + ( coarse.a - 0.5 ) * 0.5, beds = fract( sin( floor( bed ) * 91.7 ) * 437.5 ), next = fract( sin( floor( bed + 1.0 ) * 91.7 ) * 437.5 );
-	beds = mix( beds, next, smoothstep( 0.7, 1.0, fract( bed ) ) );
-	vec3 stone = mix( vec3( 0.27, 0.105, 0.058 ), vec3( 0.47, 0.245, 0.135 ), beds ) * ( 0.62 + 0.76 * coarse.a );
-	vec3 sand = mix( vec3( 0.35, 0.215, 0.115 ), vec3( 0.42, 0.30, 0.175 ), fine.a );
+	vec3 stone = strata( y, coarse.a );
+	vec3 sand = mix( SAND_LOW, SAND_HIGH, fine.a );
 	ground = mix( sand, stone, bare );
 	n = normalize( n + ( side * lean.x + up * lean.y ) * mix( 0.2, 1.0, bare ) );
 	shut = mix( 1.0, coarse.b * mix( fine.b, 1.0, 0.4 ), bare );
@@ -411,7 +340,7 @@ export function addDistantMountains(scene, kind = 'far', terrain = null) {
       // Haze thins with height: a summit is clearer than its foot.
       .replace('#include <fog_vertex>', '#include <fog_vertex>\n\tvFogDepth *= 1.0 - 0.2 * smoothstep( 60.0, 620.0, transformed.y );');
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', /* glsl */`uniform sampler2D tLie, tRock, tWood; uniform vec3 uSunWorld, uSkyUp, uSkyDown; uniform float uWet;\n${vary}${STORM_SKY_GLSL}\nvoid main() {`)
+      .replace('void main() {', /* glsl */`uniform sampler2D tLie, tRock, tWood; uniform vec3 uSunWorld, uSkyUp, uSkyDown; uniform float uWet;\n${vary}${STORM_SKY_GLSL}${STRATA_GLSL}\nvoid main() {`)
       // In the rain the tops are in the cloud, and what shows of the feet is
       // seen through the same air as the sky behind them.
       .replace('#include <fog_fragment>', /* glsl */`if ( uWet > 0.5 ) {

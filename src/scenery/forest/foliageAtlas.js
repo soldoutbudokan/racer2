@@ -12,11 +12,12 @@
 import * as THREE from 'three';
 import { rand } from '../rng.js';
 
-const CELL = 256, COLS = 4, ROWS = 2, TAU = Math.PI * 2;
+export const CELL = 256;
+const COLS = 4, ROWS = 2, TAU = Math.PI * 2;
 const rnd = (a, b) => a + rand() * (b - a);
 // Bare texels round the opaque cell, or its edge prints a line along the
 // sprays either side of it once the mip levels blend them.
-const GUTTER = 12;
+export const GUTTER = 12;
 
 // solid: left half bark, right half a closed mat of leaves for crown interiors.
 export const CELLS = { spray: 0, loose: 1, fine: 2, hanging: 3, fan: 4, curtain: 5, solid: 6, tuft: 7 };
@@ -32,7 +33,7 @@ export function cellRect(cell, part = null) {
   };
 }
 
-const shade = ([r, g, b], k, warm = 0) =>
+export const shade = ([r, g, b], k, warm = 0) =>
   `rgb(${Math.min(255, r * k * (1 + warm))},${Math.min(255, g * k)},${Math.min(255, b * k * (1 - warm))})`;
 
 // Mean painted leaf, sRGB. Real summer leaves are darker and greyer than the
@@ -41,7 +42,7 @@ const LEAF = [92, 116, 62];
 const NEEDLE = [78, 100, 66];
 const TWIG = [86, 72, 54];
 
-function stroke(ctx, x0, y0, x1, y1, width, style) {
+export function stroke(ctx, x0, y0, x1, y1, width, style) {
   ctx.strokeStyle = style; ctx.lineWidth = width; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
 }
@@ -191,24 +192,23 @@ function paintSolid(ctx) {
   paintLeaves(ctx, leaves); ctx.restore();
 }
 
-export function makeFoliageAtlas() {
+/** Leaves and needles of a temperate wood; desertFoliage.js has another set. */
+export const WOODLAND = {
+  [CELLS.spray]: (ctx) => paintSpray(ctx, { shoots: 9, fan: 1.0, leafLength: 14, gap: 7, spread: 0.85, width: 1.0, thick: 3 }),
+  [CELLS.loose]: (ctx) => paintSpray(ctx, { shoots: 7, fan: 1.05, leafLength: 14, gap: 8, spread: 0.95, width: 1.0, thick: 2 }),
+  [CELLS.fine]: (ctx) => paintSpray(ctx, { shoots: 11, fan: 0.92, leafLength: 10.5, gap: 5.5, spread: 1.0, width: 1.0, thick: 4 }),
+  [CELLS.hanging]: (ctx) => paintSpray(ctx, { shoots: 9, fan: 0.52, leafLength: 11.5, gap: 6, spread: 0.75, width: 0.72, thick: 3 }),
+  [CELLS.fan]: paintFan, [CELLS.curtain]: paintCurtain, [CELLS.solid]: paintSolid, [CELLS.tuft]: paintTuft,
+};
+
+export function makeFoliageAtlas(paint = WOODLAND) {
   const canvas = document.createElement('canvas');
   canvas.width = CELL * COLS; canvas.height = CELL * ROWS;
   const ctx = canvas.getContext('2d');
-  const paint = {
-    [CELLS.spray]: () => paintSpray(ctx, { shoots: 9, fan: 1.0, leafLength: 14, gap: 7, spread: 0.85, width: 1.0, thick: 3 }),
-    [CELLS.loose]: () => paintSpray(ctx, { shoots: 7, fan: 1.05, leafLength: 14, gap: 8, spread: 0.95, width: 1.0, thick: 2 }),
-    [CELLS.fine]: () => paintSpray(ctx, { shoots: 11, fan: 0.92, leafLength: 10.5, gap: 5.5, spread: 1.0, width: 1.0, thick: 4 }),
-    [CELLS.hanging]: () => paintSpray(ctx, { shoots: 9, fan: 0.52, leafLength: 11.5, gap: 6, spread: 0.75, width: 0.72, thick: 3 }),
-    [CELLS.fan]: () => paintFan(ctx),
-    [CELLS.curtain]: () => paintCurtain(ctx),
-    [CELLS.solid]: () => paintSolid(ctx),
-    [CELLS.tuft]: () => paintTuft(ctx),
-  };
-  for (const cell in paint) {
+  for (const cell of Object.values(CELLS)) {
     ctx.save(); ctx.translate((cell % COLS) * CELL, Math.floor(cell / COLS) * CELL);
     ctx.beginPath(); ctx.rect(0, 0, CELL, CELL); ctx.clip();
-    paint[cell](); ctx.restore();
+    paint[cell](ctx); ctx.restore();
   }
   const W = canvas.width, H = canvas.height;
   const texture = new THREE.DataTexture(fillGaps(ctx.getImageData(0, 0, W, H).data, W, H), W, H);

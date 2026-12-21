@@ -248,7 +248,7 @@ async function auditWorlds() {
         // in the rendered views because its silhouette is not a solid box.
         // Scattered ground cover, rocks and desert brush must not stand
         // inside the footprint either.
-        const vegetationNames = new Set(['alpineRock', 'desertScrub', 'saguaros', 'desertRocks']);
+        const vegetationNames = new Set(['alpineRock', 'desertRocks']);
         const instance = new THREE.Matrix4(), transform = new THREE.Matrix4();
         track.group.traverse(object => {
           if (!object.isInstancedMesh) return;

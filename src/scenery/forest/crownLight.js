@@ -13,6 +13,7 @@
  *   - Leaves pass light: looking toward the sun, thin edges glow.
  */
 import * as THREE from 'three';
+import { VERTEX_SHADE_GLSL } from '../../standingShade.js';
 
 // Toward the sun, in world space, and its strength against the ambient.
 export const forest = {
@@ -86,6 +87,9 @@ export function crownLights(fragmentShader) {
       'getDirectionalLightInfo( directionalLight, directLight );\n\t\tcrownLit = UNROLLED_LOOP_INDEX == 0 ? crownSunlit : crownAo;'));
 }
 
+// A bush is as small at 25 m as a tree at 60, so it hands over sooner.
+export const handoverShare = (tall) => Math.min(1, Math.max(0.42, 0.3 + 0.14 * tall));
+
 /**
  * What an instance colour holds: the tint, 0 to 4 per channel, with the
  * species number and how crowded the tree stands (0 to 8) stacked on top in
@@ -95,6 +99,7 @@ export function packTint(color, tint, species, crowd) {
   return color.setRGB(tint[0] + 4 * species, tint[1] + 4 * Math.round(crowd * 8), tint[2]);
 }
 export const UNPACK_GLSL = /* glsl */`
+float handoverShare( float tall ) { return clamp( 0.3 + 0.14 * tall, 0.42, 1.0 ); }
 vec3 treeTint( vec3 c ) { return c - 4.0 * floor( c * 0.25 ); }
 float treeSpecies( vec3 c ) { return floor( c.r * 0.25 ); }
 float treeCrowd( vec3 c ) { return floor( c.g * 0.25 ) / 8.0; }
@@ -137,7 +142,7 @@ uniform vec4 uCrown;
 uniform vec2 uHandover;
 uniform float uForestTime, uWind;
 varying vec4 vCrown;
-${CROWN_GLSL}
+${CROWN_GLSL}${VERTEX_SHADE_GLSL}
 void main() {`)
       .replace('#include <color_vertex>', 'vColor = color * mix( vec3( 1.0 ), treeTint( instanceColor ), 0.35 + 0.65 * leaf.x );')
       .replace('#include <project_vertex>', /* glsl */`
@@ -154,11 +159,13 @@ gl_Position = projectionMatrix * mvPosition;
 float tall = length( instanceMatrix[ 1 ].xyz ), wide = length( instanceMatrix[ 0 ].xyz );
 vCrown.x = crownSun( fromRoot - vec3( 0.0, uCrown.x * tall, 0.0 ), uSunWorld, vec2( uCrown.y * wide, uCrown.z * tall ) );
 float shade = crowdShade( treeCrowd( instanceColor ), transformed.y / uCrown.w );
-vCrown.x *= shade;
+vec3 stand = ( modelMatrix * vec4( root, 1.0 ) ).xyz, heads = vec3( 0.0, uCrown.w * tall, 0.0 );
+vCrown.x *= shade * mix( shadeAt( stand + heads * 0.12 ), shadeAt( stand + heads * 0.92 ), clamp( transformed.y / uCrown.w, 0.0, 1.0 ) );
 vCrown.y = leaf.y * mix( 1.0, shade, 0.7 );
 vCrown.z = leaf.x;
 float away = distance( cameraPosition.xz, ( modelMatrix * vec4( root, 1.0 ) ).xz );
-vCrown.w = 1.0 - smoothstep( uHandover.x, uHandover.x + uHandover.y, away );`);
+vec2 swap = uHandover * handoverShare( tall * uCrown.w );
+vCrown.w = 1.0 - smoothstep( swap.x, swap.x + swap.y, away );`);
     shader.fragmentShader = crownLights(shader.fragmentShader)
       .replace('void main() {', `varying vec4 vCrown;\n${KEEP_COVERAGE_GLSL}\nvoid main() {\n\tfloat crownSunlit = vCrown.x;\n\tcrownAo = vCrown.y; crownLeaf = vCrown.z;`)
       .replace('#include <alphatest_fragment>', /* glsl */`

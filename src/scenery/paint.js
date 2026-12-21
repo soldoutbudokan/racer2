@@ -36,3 +36,27 @@ export function paint(renderer, target, material, bands = 1) {
   quad.geometry.dispose(); material.dispose();
   return target.texture;
 }
+
+// Gradient noise with its slope, and a few things made from it.
+export const NOISE_GLSL = /* glsl */`
+uint mixed( ivec2 c ) { uvec2 q = uvec2( c ) * uvec2( 1597334673u, 3812015801u ); uint n = ( q.x ^ q.y ) * 1597334673u; return n ^ ( n >> 15 ); }
+float chance( ivec2 c ) { return float( mixed( c ) >> 8 ) / 16777216.0; }
+vec2 spoke( ivec2 c ) { float a = float( mixed( c ) ) * 1.46291808e-9; return vec2( cos( a ), sin( a ) ); }
+ivec2 wrapped( ivec2 c, ivec2 n ) { return n.x > 0 ? ( c % n + n ) % n : c; }
+// Value, -0.7 to 0.7, and slope. Repeats every n units if n is given.
+vec3 waves( vec2 p, ivec2 n ) {
+	vec2 i = floor( p ), f = p - i;
+	vec2 u = f * f * f * ( f * ( f * 6.0 - 15.0 ) + 10.0 ), du = 30.0 * f * f * ( f * ( f - 2.0 ) + 1.0 );
+	ivec2 c = ivec2( i );
+	vec2 a = spoke( wrapped( c, n ) ), b = spoke( wrapped( c + ivec2( 1, 0 ), n ) ), d = spoke( wrapped( c + ivec2( 0, 1 ), n ) ), e = spoke( wrapped( c + 1, n ) );
+	float va = dot( a, f ), vb = dot( b, f - vec2( 1.0, 0.0 ) ), vd = dot( d, f - vec2( 0.0, 1.0 ) ), ve = dot( e, f - 1.0 ), k = va - vb - vd + ve;
+	return vec3( va + u.x * ( vb - va ) + u.y * ( vd - va ) + u.x * u.y * k,
+		a + u.x * ( b - a ) + u.y * ( d - a ) + u.x * u.y * ( a - b - d + e ) + du * ( u.yx * k + vec2( vb, vd ) - va ) );
+}
+vec3 waves( vec2 p, int n ) { return waves( p, ivec2( n ) ); }
+float swells( vec2 p, int octaves ) {
+	float s = 0.0, a = 0.5;
+	for ( int i = 0; i < octaves; i ++ ) { s += a * waves( p, 0 ).x; p = mat2( 1.6, 1.2, - 1.2, 1.6 ) * p + 7.3; a *= 0.5; }
+	return s;
+}
+`;

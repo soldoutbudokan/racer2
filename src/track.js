@@ -14,6 +14,7 @@ import { makeStripMaterial } from './scenery/ground/strip.js';
 import { addDistantMountains, countryStart } from './scenery/mountains.js';
 import { CLOUDS } from './scenery/clouds.js';
 import { scatterTrees } from './scenery/trees.js';
+import { addDesert } from './scenery/desert.js';
 import { addArmco, addTireStacks, addConcreteWall } from './scenery/barriers.js';
 import { addGrandstands, addPitComplex } from './scenery/stands.js';
 import { planFields, addGroundCover } from './scenery/groundcover.js';
@@ -257,13 +258,14 @@ export function createTrack(scene, world, materials, def) {
   beginStream('groundCover');
   const fields = planFields(frames, D, theme.ground || 'grass');
   const shade = (cover) => { terrain.shade(cover); map?.wood(cover); };
-  const forest = theme.trees ? scatterTrees(group, frames, { ...theme.trees, hedges: fields.hedges, terrain: { ...terrain, shade } }) : null;
+  let forest = theme.trees ? scatterTrees(group, frames, { ...theme.trees, hedges: fields.hedges, terrain: { ...terrain, shade } }) : null;
   const meadow = land && theme.ground !== 'sand' ? makeMeadow(group, { land, terrain }) : null;
   let country = null;
+  const standing = scene.userData.shade;             // standingShade.js
   // The trees near a camera are models, and grass stands only near it: both
   // are put in place before each view. What the GPU draws for itself once, it
   // draws before the first.
-  scene.onBeforeRender = (renderer, _scene, camera) => { country?.show(renderer); forest?.show(renderer, camera); meadow?.show(camera); };
+  scene.onBeforeRender = (renderer, _scene, camera) => { country?.show(renderer); forest?.show(renderer, camera); meadow?.show(camera); standing?.show(renderer); };
   if (theme.sidewalks) addSidewalks(group, frames, D);
   if (theme.buildings) {
     beginStream('buildings');
@@ -281,8 +283,7 @@ export function createTrack(scene, world, materials, def) {
   if (theme.crosswalks) addCrosswalks(group, frames, curvature, ROAD_WIDTH);
   if (theme.mountains) { beginStream('mountains'); country = addDistantMountains(group, theme.mountains, terrain); }
   if (theme.grandstands) { beginStream('grandstands'); addGrandstands(group, frames, D); }
-  if (theme.rocks) { beginStream('rocks'); addRocks(group, frames, D); }
-  if (theme.scrub) { beginStream('scrub'); addScrub(group, frames, D); }
+  if (theme.desert) forest = addDesert(group, frames, D);
   if (theme.farmland) { beginStream('farmland'); addFarmland(group, frames, D); }
   if (theme.huts) { beginStream('huts'); addAlpineHuts(group, frames, D); }
   if (theme.marshals) addMarshalPosts(group, frames, curvature, D);
@@ -307,9 +308,11 @@ export function createTrack(scene, world, materials, def) {
   };
 
   layGround(group);
+  standing?.fit(group, frames);
 
   function dispose() {
     scene.onBeforeRender = () => {};
+    standing?.clear();
     scene.remove(group);
     disposeObject3D(group);
     for (const b of bodies) world.removeBody(b);
@@ -1765,148 +1768,6 @@ function addCrosswalks(scene, frames, curvature, road) {
       cooldown = 40;
     }
   }
-}
-
-// ---------- Desert rock formations ----------
-
-function addRocks(scene, frames, D) {
-  // Craggy boulders: one deformed icosahedron, instanced with per-rock scale,
-  // tilt and a reddish colour wash, scattered off the racing surface.
-  const base = new THREE.IcosahedronGeometry(1, 0).toNonIndexed();
-  const bp = base.getAttribute('position');
-  for (let v = 0; v < bp.count; v++) {
-    const dx = (fractalNoise(bp.getX(v) * 1.7 + 3, bp.getZ(v) * 1.7 + 1, 3) - 0.5) * 0.7;
-    bp.setXYZ(v, bp.getX(v) * (1 + dx), bp.getY(v) * (1 + dx * 0.6), bp.getZ(v) * (1 + dx));
-  }
-  base.computeVertexNormals();
-  const rockMat = new THREE.MeshStandardMaterial({
-    roughness: 0.96, metalness: 0, flatShading: true, envMapIntensity: 0.3,
-  });
-  const N = 150;
-  const inst = new THREE.InstancedMesh(base, rockMat, N);
-  inst.name = 'desertRocks';
-  inst.castShadow = true;
-  inst.receiveShadow = true;
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const s = new THREE.Vector3();
-  const e = new THREE.Euler();
-  const col = new THREE.Color();
-  const extent = 440;
-  let placed = 0;
-  for (let i = 0; i < N * 5 && placed < N; i++) {
-    const x = (rand() * 2 - 1) * extent;
-    const z = (rand() * 2 - 1) * extent;
-    // Clearance must grow with the boulder: a 5-scale rock spans ~8 m, and the
-    // old fixed armco+5 test let the big ones lean through the barrier line.
-    const sc = 1.0 + rand() * 4.5;
-    const dist = distToTrack(frames, x, z);
-    if (dist < D.armco + 4 + sc * 1.7) continue;
-    if (dist > 120 && rand() < ((dist - 120) / (extent - 120)) * 0.6) continue;
-    const p = new THREE.Vector3(x, 0, z);
-    s.set(sc * (0.8 + rand() * 0.6), sc * (0.5 + rand() * 0.7), sc * (0.8 + rand() * 0.6));
-    e.set((rand() - 0.5) * 0.5, rand() * Math.PI * 2, (rand() - 0.5) * 0.5);
-    q.setFromEuler(e);
-    p.y = groundY(D, x, z) - 0.3 * sc;
-    m.compose(p, q, s);
-    inst.setMatrixAt(placed, m);
-    col.setHSL(0.045 + rand() * 0.03, 0.45 + rand() * 0.18, 0.30 + rand() * 0.12);
-    inst.setColorAt(placed, col);
-    placed++;
-  }
-  inst.count = placed;
-  inst.instanceMatrix.needsUpdate = true;
-  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-  scene.add(inst);
-
-  // Mesas, buttes and hoodoos: see scenery/mesas.js. Their own RNG stream so
-  // re-tuning the boulders does not move the skyline.
-  beginStream('mesas');
-  addMesas(scene, frames, D, (x, z) => distToTrack(frames, x, z));
-}
-
-// Dry desert brush + saguaros: ground cover so the sand flats read as living
-// desert instead of an empty beige sheet.
-function addScrub(scene, frames, D) {
-  // brush: squashed icosahedra in olive/straw tones
-  const bushGeo = new THREE.IcosahedronGeometry(1, 1);
-  bushGeo.scale(1, 0.55, 1);
-  const bushMat = new THREE.MeshStandardMaterial({
-    roughness: 1.0, metalness: 0, flatShading: true, envMapIntensity: 0.25,
-  });
-  const BUSH_N = 260;
-  const bushes = new THREE.InstancedMesh(bushGeo, bushMat, BUSH_N);
-  bushes.name = 'desertScrub';
-  bushes.castShadow = true;
-  bushes.receiveShadow = true;
-  const m4 = new THREE.Matrix4();
-  const q4 = new THREE.Quaternion();
-  const s4 = new THREE.Vector3();
-  const col = new THREE.Color();
-  const extent = 420;
-  let placed = 0;
-  for (let i = 0; i < BUSH_N * 5 && placed < BUSH_N; i++) {
-    const x = (rand() * 2 - 1) * extent;
-    const z = (rand() * 2 - 1) * extent;
-    const dist = distToTrack(frames, x, z);
-    if (dist < D.armco + 4) continue;
-    if (dist > 150 && rand() < ((dist - 150) / (extent - 150)) * 0.6) continue;
-    const sc = 0.5 + rand() * 1.3;
-    s4.set(sc * (0.8 + rand() * 0.5), sc, sc * (0.8 + rand() * 0.5));
-    q4.setFromEuler(new THREE.Euler(0, rand() * Math.PI * 2, 0));
-    m4.compose(new THREE.Vector3(x, groundY(D, x, z) + sc * 0.30, z), q4, s4);
-    bushes.setMatrixAt(placed, m4);
-    col.setHSL(0.13 + rand() * 0.09, 0.28 + rand() * 0.22, 0.26 + rand() * 0.14);
-    bushes.setColorAt(placed, col);
-    placed++;
-  }
-  bushes.count = placed;
-  bushes.instanceMatrix.needsUpdate = true;
-  if (bushes.instanceColor) bushes.instanceColor.needsUpdate = true;
-  scene.add(bushes);
-
-  // saguaros: trunk + two raised arms
-  const trunk = new THREE.CylinderGeometry(0.26, 0.32, 4.6, 7);
-  trunk.translate(0, 2.3, 0);
-  const armL = new THREE.CylinderGeometry(0.16, 0.18, 1.7, 6);
-  armL.translate(0, 0.85, 0);
-  armL.rotateZ(0.5);
-  armL.translate(-0.55, 1.7, 0);
-  const armL2 = new THREE.CylinderGeometry(0.16, 0.16, 1.3, 6);
-  armL2.translate(-0.98, 3.1, 0);
-  const armR = new THREE.CylinderGeometry(0.15, 0.17, 1.4, 6);
-  armR.translate(0, 0.7, 0);
-  armR.rotateZ(-0.55);
-  armR.translate(0.5, 2.4, 0);
-  const armR2 = new THREE.CylinderGeometry(0.15, 0.15, 1.1, 6);
-  armR2.translate(0.92, 3.6, 0);
-  const cactusGeo = mergeGeometries([trunk, armL, armL2, armR, armR2]);
-  const cactusMat = new THREE.MeshStandardMaterial({
-    roughness: 0.85, metalness: 0, envMapIntensity: 0.25,
-  });
-  const CACT_N = 46;
-  const cacti = new THREE.InstancedMesh(cactusGeo, cactusMat, CACT_N);
-  cacti.name = 'saguaros';
-  cacti.castShadow = true;
-  placed = 0;
-  for (let i = 0; i < CACT_N * 6 && placed < CACT_N; i++) {
-    const x = (rand() * 2 - 1) * extent;
-    const z = (rand() * 2 - 1) * extent;
-    const dist = distToTrack(frames, x, z);
-    if (dist < D.armco + 8 || dist > 380) continue;
-    const sc = 0.7 + rand() * 0.9;
-    s4.set(sc, sc * (0.85 + rand() * 0.4), sc);
-    q4.setFromEuler(new THREE.Euler(0, rand() * Math.PI * 2, 0));
-    m4.compose(new THREE.Vector3(x, groundY(D, x, z), z), q4, s4);
-    cacti.setMatrixAt(placed, m4);
-    col.setHSL(0.28 + rand() * 0.05, 0.22 + rand() * 0.15, 0.30 + rand() * 0.10);
-    cacti.setColorAt(placed, col);
-    placed++;
-  }
-  cacti.count = placed;
-  cacti.instanceMatrix.needsUpdate = true;
-  if (cacti.instanceColor) cacti.instanceColor.needsUpdate = true;
-  scene.add(cacti);
 }
 
 // Working farmland around the national circuit: crop-field patches, barns

@@ -18,6 +18,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fractalNoise, smoothstep } from './noise.js';
 import { rand } from './rng.js';
 import { addVenueScenery } from './venues.js';
+import { layRocks } from './rock.js';
 
 // ---------------------------------------------------------------------------
 // Authored layout data
@@ -599,47 +600,11 @@ function addAlpineRocks(scene, frames, D, keepOut, terrain, count) {
     inner: D.armco + 6, outer: D.armco + 190,
     bias: 1.3, per: 11, rad: [5, 24], clumped: 0.86, solid: 24, fade: 0.6,
   });
-  if (!spots.length) return;
-
-  const geo = new THREE.IcosahedronGeometry(1, 0);   // already non-indexed
-  const pos = geo.getAttribute('position');
-  for (let v = 0; v < pos.count; v++) {
-    const d = (fractalNoise(pos.getX(v) * 1.9 + 2, pos.getZ(v) * 1.9 - 4, 3) - 0.5) * 0.8;
-    pos.setXYZ(v, pos.getX(v) * (1 + d), pos.getY(v) * (1 + d * 0.55), pos.getZ(v) * (1 + d));
-  }
-  geo.computeVertexNormals();
-  const mat = new THREE.MeshStandardMaterial({
-    roughness: 0.97, metalness: 0, flatShading: true, envMapIntensity: 0.35,
-  });
-
-  const inst = new THREE.InstancedMesh(geo, mat, spots.length);
-  inst.name = 'alpineRock';
-  inst.castShadow = true;
-  inst.receiveShadow = true;
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const e = new THREE.Euler();
-  const s = new THREE.Vector3();
-  const p = new THREE.Vector3();
-  const col = new THREE.Color();
-  for (let i = 0; i < spots.length; i++) {
-    const sp = spots[i];
-    const steep = Math.min(1, (terrain.slope ? terrain.slope(sp.x, sp.z) : 0) * 3.2);
+  layRocks(scene, 'alpineRock', spots.map(({ x, z }) => {
     // steep ground => lots of small scree; flat ground => the odd big boulder
-    const scree = rand() < 0.35 + steep * 0.5;
-    const sc = scree ? 0.16 + rand() * 0.34 : 0.7 + Math.pow(rand(), 1.8) * 2.1;
-    s.set(sc * (0.8 + rand() * 0.6), sc * (0.5 + rand() * 0.7), sc * (0.8 + rand() * 0.6));
-    e.set((rand() - 0.5) * 0.7, rand() * Math.PI * 2, (rand() - 0.5) * 0.7);
-    q.setFromEuler(e);
-    p.set(sp.x, terrain.height(sp.x, sp.z) - sc * 0.3, sp.z);
-    m.compose(p, q, s);
-    inst.setMatrixAt(i, m);
-    col.setHSL(0.08 + rand() * 0.05, 0.06 + rand() * 0.10, 0.34 + rand() * 0.16);
-    inst.setColorAt(i, col);
-  }
-  inst.instanceMatrix.needsUpdate = true;
-  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-  scene.add(inst);
+    const steep = Math.min(1, (terrain.slope ? terrain.slope(x, z) : 0) * 3.2), scree = rand() < 0.35 + steep * 0.5;
+    return { x, y: terrain.height(x, z), z, size: scree ? 0.16 + rand() * 0.34 : 0.7 + Math.pow(rand(), 1.8) * 2.1 };
+  }), 'alpine');
 }
 
 // ---------------------------------------------------------------------------
