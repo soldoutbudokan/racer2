@@ -18,7 +18,7 @@ import { forest } from '../forest/crownLight.js';
 import { makeGritTexture } from '../ground/textures.js';
 import { thin, THIN_GLSL } from '../thin.js';
 
-const WINDOW = 0, LOGGIA = 1, SHOP = 2, SOLID = 3;
+const WINDOW = 0, LOGGIA = 1, SHOP = 2, GARAGE = 2.4, SOLID = 3;
 
 /**
  * Kinds of wall. Metres throughout. `hole` is what is left of the wall round a
@@ -59,8 +59,8 @@ export const LOOKS = {
   // The street front.
   shop: { ...plain, hole: [0.16, 0.16, 0.42, 0.75], depth: 0.28, frame: 0.07, panes: [2, 1], wall: 0x9b968a, glass: 0x10171a, mirror: 0.08, trim: 0x26292a, mode: SHOP, lit: 1, joints: [0.9, 0.45], joint: 0.14 },
   lobby: { ...plain, hole: [0.07, 0.07, 0.1, 0.3], depth: 0.24, frame: 0.06, panes: [2, 2], wall: 0xa9acaa, rough: 0.5, glass: 0x132026, mirror: 0.1, trim: 0x5e6668, mode: SHOP, lit: 0.6 },
-  // A pit garage with its door up: white walls, bright lamps, no glass.
-  garage: { ...plain, hole: [0.35, 0.35, 0, 1.15], depth: 0.2, frame: 0, wall: 0xe4e3de, glass: 0x10171a, mirror: 0, trim: 0x26292a, mode: SHOP, lit: 1.7, dirt: 0.3 },
+  // A pit garage with its door up. The colour it is given is the team's.
+  garage: { ...plain, hole: [0.35, 0.35, 0, 1.15], depth: 0.2, frame: 0, wall: 0xe4e3de, glass: 0x10171a, mirror: 0, trim: 0x26292a, mode: GARAGE, lit: 1, dirt: 0.3 },
   // The same doors from behind, let down.
   shutters: { ...plain, hole: [1.1, 1.1, 0, 0.9], depth: 0.16, frame: 0.03, panes: [1, 12], wall: 0xffffff, glass: 0x8b9195, mirror: 0.03, trim: 0x565c60, blinds: 0, lit: 0, dirt: 0.8 },
   // Without windows.
@@ -167,6 +167,68 @@ vec4 chances( const in ivec3 c ) {
 float under( const in vec2 q, const in float soft ) { return clamp( ( 1.0 - length( vec2( q.x, max( q.y, 0.0 ) ) ) ) / soft + 0.5, 0.0, 1.0 ); }
 `;
 
+// What stands in a room behind the wall, by where a ray meets it. All in
+// metres: across the bay, up, and in from the front.
+const ROOMS = /* glsl */`
+// Where a ray from o along d enters a box, or 1e3; n: the face it enters by.
+float boxed( const in vec3 o, const in vec3 d, const in vec3 lo, const in vec3 hi, out vec3 n ) {
+	vec3 a = ( lo - o ) / d, b = ( hi - o ) / d, near = min( a, b ), far = max( a, b );
+	float t = max( near.x, max( near.y, near.z ) ); n = step( vec3( t ), near );
+	return t > 0.0 && t < min( far.x, min( far.y, far.z ) ) ? t : 1e3;
+}
+float stripe( const in float x, const in float a, const in float b, const in float w ) { return clamp( ( x - a ) / w + 0.5, 0.0, 1.0 ) * clamp( ( b - x ) / w + 0.5, 0.0, 1.0 ); }
+// A team's garage: white panels with a stripe round them, cabinets at the
+// back, strip lamps, and most times the car, nose to the door.
+vec3 garageRoom( const in vec3 o, const in vec3 d, const in vec2 room, const in vec3 team, const in vec4 luck, const in float soft, const in float day ) {
+	const float DEEP = 7.4; vec3 way = d + vec3( 1e-4 ), n;
+	vec2 wide = ( mix( vec2( 0.0 ), vec2( room.x, 3.7 ), step( 0.0, way.xy ) ) - o.xy ) / way.xy;
+	float t = min( DEEP, min( wide.x, wide.y ) ), up = 0.0; vec3 at = o + way * t, look = vec3( 0.61, 0.605, 0.59 ), pale = mix( team, vec3( 0.62 ), step( 0.35, dot( team, vec3( 0.33 ) ) ) );
+	vec3 accent = dot( team, vec3( 0.33 ) ) > 0.35 ? vec3( 0.05, 0.055, 0.065 ) : team;
+	if ( t >= DEEP ) {
+		look = mix( look, accent * 0.9, stripe( at.x, 0.9, room.x - 0.9, soft ) * stripe( at.y, 1.55, 2.75, soft ) );
+		look = mix( look, vec3( 0.66 ), stripe( at.x, 1.35, room.x - 1.35 - luck.x, soft ) * stripe( at.y, 2.02, 2.30, soft ) );
+		look = mix( look, mix( vec3( 0.055 ), accent, 0.35 ) * ( 0.75 + 0.25 * stripe( fract( at.y * 3.6 ), 0.12, 0.95, soft * 3.6 ) ), stripe( at.y, 0.08, 1.02, soft ) * stripe( at.x, 0.3, room.x - 0.3, soft ) );
+	} else if ( wide.y < wide.x ) {
+		if ( way.y > 0.0 ) look = mix( vec3( 0.34 ), vec3( 3.6 ), stripe( abs( abs( at.x - room.x * 0.5 ) - room.x * 0.27 ), - 0.1, 0.075, soft ) * step( 0.2, fract( at.z / 1.9 ) ) );
+		else { look = mix( vec3( 0.235, 0.24, 0.245 ), accent * 0.8, stripe( abs( at.x - room.x * 0.5 ), 1.42, 1.52, soft ) ); up = 1.0; }
+	} else {
+		look = mix( look, accent, stripe( at.y, 1.18, 1.40, soft ) );
+		look = mix( look, vec3( 0.045 ), stripe( at.z, 2.6 + luck.z, 4.4 + luck.z, soft ) * stripe( at.y, 0.0, 1.02 + 0.8 * step( 0.5, luck.w ), soft ) );
+	}
+	float mid = room.x * 0.5 + ( luck.y - 0.5 ) * 0.5, met; vec3 colour = pale, m;
+	if ( luck.x > 0.28 ) {
+		const float NOSE = 1.35;
+		// The car: tub, cabin, a wing on stalks, wheels in the corners.
+		met = boxed( o, way, vec3( mid - 0.90, 0.13, NOSE ), vec3( mid + 0.90, 0.66, NOSE + 4.4 ), m );
+		if ( met < t ) {
+			t = met; at = o + way * t; n = m; float x = abs( at.x - mid ), z = at.z - NOSE;
+			look = colour * ( n.y > 0.5 ? 1.0 : n.z > 0.5 ? 0.72 : 0.55 ); up = n.y;
+			look = mix( look, vec3( 0.55 ), stripe( x, - 0.1, 0.16, soft ) * step( 0.5, n.y + n.z ) * step( dot( colour, vec3( 0.33 ) ), 0.3 ) );
+			if ( n.z > 0.5 ) { look = mix( look, vec3( 0.012 ), stripe( x, - 0.1, 0.50, soft ) * stripe( at.y, 0.1, 0.40, soft ) ); look += 1.3 * stripe( x, 0.62, 0.80, soft ) * stripe( at.y, 0.44, 0.53, soft ); }
+			if ( n.x > 0.5 ) look = mix( look, vec3( 0.015 ), clamp( ( 0.37 - min( length( vec2( z - 0.85, at.y - 0.33 ) ), length( vec2( z - 3.55, at.y - 0.33 ) ) ) ) / soft + 0.5, 0.0, 1.0 ) );
+		}
+		met = boxed( o, way, vec3( mid - 0.62, 0.62, NOSE + 1.75 ), vec3( mid + 0.62, 1.10, NOSE + 3.5 ), m );
+		if ( met < t ) { t = met; at = o + way * t; n = m; look = n.y > 0.5 ? colour : mix( vec3( 0.020, 0.024, 0.030 ), colour * 0.6, stripe( at.y, 1.0, 1.2, soft ) ); up = n.y; }
+		met = boxed( o, way, vec3( mid - 0.88, 1.08, NOSE + 4.1 ), vec3( mid + 0.88, 1.13, NOSE + 4.4 ), m );
+		if ( met < t ) { t = met; at = o + way * t; look = vec3( 0.03 ); }
+		// The dark under it.
+		if ( up > 0.5 && at.y < 0.02 ) look *= 1.0 - 0.72 * smoothstep( 0.35, - 0.10, max( abs( at.x - mid ) - 0.85, max( NOSE - at.z, at.z - NOSE - 4.4 ) ) );
+	}
+	float lamps = ( 0.62 + 0.38 * up ) * ( 0.55 + 0.45 * smoothstep( 0.0, 1.6, at.y + 2.0 * up ) );
+	return look * ( vec3( 1.02, 1.0, 0.95 ) * lamps + vec3( 0.97, 1.0, 1.03 ) * day * exp( - max( at.z, 0.0 ) * 0.62 ) );
+}
+// Goods on a shop's shelves, g: across and up the back wall.
+vec3 shelves( const in vec2 g, const in float soft, const in vec4 keeper, const in int seed ) {
+	float gap = mix( 0.36, 0.55, keeper.y ), row = floor( g.y / gap ), y = fract( g.y / gap ) * gap; vec4 r = chances( ivec3( int( row ), seed, 9 ) );
+	float w = mix( 0.09, 0.24, r.x ), i = floor( ( g.x + r.y ) / w ), x = fract( ( g.x + r.y ) / w ) * w; vec4 item = chances( ivec3( int( i ), int( row ), seed + 5 ) );
+	float tall = gap * mix( 0.35, 0.86, item.y ), on = stripe( x, 0.008, w - 0.008, soft ) * stripe( y, 0.02, tall, soft ) * step( 0.16, item.z );
+	vec3 board = mix( vec3( 0.20, 0.13, 0.08 ), vec3( 0.42, 0.41, 0.39 ), step( 0.5, keeper.w ) ), hue = mix( vec3( 0.42, 0.20, 0.10 ), vec3( 0.12, 0.22, 0.30 ), item.x );
+	vec3 thing = mix( vec3( 0.10 + 0.5 * item.w ), hue * ( 0.5 + 1.1 * item.w ), 0.55 ) * ( 0.8 + 0.4 * x / w );
+	vec3 all = mix( board * 0.45, thing, on ); all = mix( all, board * 1.2, stripe( y, - 0.1, 0.025, soft ) );
+	return mix( mix( board * 0.6, vec3( 0.22, 0.19, 0.16 ), 0.55 ), all, 1.0 - smoothstep( 0.10, 0.30, soft ) );
+}
+`;
+
 const FACE = /* glsl */`{
 	int kind = int( vPaint.a * 255.0 + 0.5 );
 	#define LOOK( i ) texelFetch( tLook, ivec2( i, kind ), 0 )
@@ -180,7 +242,8 @@ const FACE = /* glsl */`{
 	// ---- the wall itself ----
 	vec2 lane = p + vBay.z * vec2( 0.37, 0.11 );
 	vec4 broad = texture2D( gritMap, lane / 11.0 ), fine = texture2D( gritMap, lane / 1.7 ), run = texture2D( gritMap, vec2( lane.x / 2.9, lane.y / 47.0 ) );
-	vec3 paint = wall.rgb * vPaint.rgb * vPaint.rgb;
+	bool garage = room.w > 2.2 && room.w < 2.5;
+	vec3 paint = garage ? wall.rgb : wall.rgb * vPaint.rgb * vPaint.rgb;
 	paint *= 1.0 + ( fine.r - 0.5 ) * 0.16 * smoothstep( 0.42, 0.8, wall.a ) + ( broad.b - 0.5 ) * 0.22 * joint.w;      // painted steel has no grain
 	if ( joint.z > 0.0 ) {
 		// Stones and panels: a line between them and a shade of their own each.
@@ -257,6 +320,9 @@ const FACE = /* glsl */`{
 			vec2 door = covered( p + s, w, a + vec2( span.x * 0.16, 0.05 ), vec2( a.x + span.x * 0.9, 2.25 ), per ); float hung = door.x * door.y;
 			rear = mix( paint * 0.92, mix( body, trim.rgb, F.x ), hung ); sheen = hung * ( 1.0 - F.x );
 			glow = vec3( 1.0, 0.8, 0.54 ) * step( 1.0 - room.y * ( 1.0 + 2.4 * uStorm ), r.y ) * close * uIndoors * 0.7 * sheen;
+		} else if ( garage ) {
+			vec3 front = vec3( p + s - home * per, 0.0 ), into = vec3( - eye.xy / eye.z, 1.0 ); float soft = 1.7 * max( w.x, w.y );
+			glow = garageRoom( front, into, per, vPaint.rgb * vPaint.rgb, chances( ivec3( home, seed + 77 ) ), soft, uStorm > 0.5 ? 0.35 : 1.5 ) * uIndoors * 1.25 * room.y; rear = vec3( 0.004 );
 		} else {
 			// A shop: a room behind the glass, lit from its ceiling.
 			vec3 into = vec3( - eye.xy / eye.z, 1.0 ); vec2 q = p + s - home * per; float D = 4.6;
@@ -266,9 +332,9 @@ const FACE = /* glsl */`{
 			vec3 tint = mix( vec3( 1.0, 0.87, 0.7 ), vec3( 0.92, 0.97, 1.0 ), shopkeeper.x ), surface;
 			float fall = 1.0 / ( 1.0 + 0.09 * hit.z * hit.z );
 			if ( t >= D ) {
-				// Shelves on the back wall, with things on them.
-				vec2 g = hit.xy * vec2( 3.1, 2.2 ); vec4 thing = chances( ivec3( floor( g ), seed + 5 ) );
-				surface = mix( vec3( 0.42, 0.39, 0.35 ), mix( vec3( thing.r ), thing.rgb, 0.3 ) * 0.45 + 0.04, step( 0.4, shopkeeper.z ) * step( 0.35, thing.a ) * step( 0.14, fract( g.y ) ) * step( hit.y, 2.6 ) );
+				surface = mix( vec3( 0.42, 0.39, 0.35 ), shelves( hit.xy, 1.5 * max( w.x, w.y ), shopkeeper, seed ), step( 0.25, shopkeeper.z ) * step( hit.y, 2.5 ) );
+				// A counter with a till on it.
+				surface = mix( surface, vec3( 0.16, 0.12, 0.09 ) * ( 0.8 + 0.4 * step( 0.96, hit.y ) ), step( hit.y, 1.02 ) * step( 0.5, fract( hit.x / per.x + shopkeeper.w ) ) );
 			} else if ( wide.y < wide.x ) surface = into.y > 0.0
 				? vec3( 0.62 ) + 5.0 * step( abs( fract( hit.x / 1.5 ) - 0.5 ), 0.09 ) * step( 0.25, fract( hit.z / 1.3 ) ) : vec3( 0.25, 0.22, 0.19 );
 			else surface = vec3( 0.44, 0.41, 0.37 );
@@ -335,7 +401,7 @@ flat varying vec4 vPaint;`)
 	vFace = face.xy; vBay = vec4( face.zw, floor( number + 1e-3 ), 1.0 - fract( number + 1e-3 ) ); vPaint = paint;
 	vTown = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${PARS}`)
+      .replace('#include <common>', `#include <common>\n${PARS}\n${ROOMS}`)
       .replace('#include <normal_fragment_maps>', FACE)
       // The windows mirror the street themselves; the rest is too rough to.
       .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace('radiance += getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );', ''))

@@ -111,7 +111,7 @@ export function buildPits({ f, out, r, S }) {
   for (let i = 0; i < n; i++) {
     const x0 = -x + i * bay, x1 = x0 + bay, team = TEAMS[(i >> 1) % TEAMS.length], shut = r() < 0.16, front = rect(x0, -0.6, x1, 0);
     f.begin(...out.at, 40 + i * 3); f.dim = 0.25;
-    f.walls(front, 0, LOW, shut ? 'shutters' : 'garage', { bay, floor: LOW, colour: shut ? 0xd3d3ce : wall, only: (k) => k === 0 });
+    f.walls(front, 0, LOW, shut ? 'shutters' : 'garage', { bay, floor: LOW, colour: shut ? 0xd3d3ce : team[0], only: (k) => k === 0 });
     out.sign([x0 + 0.35, LOW + 0.24, 0.55], [x1 - 0.35, LOW + 0.24, 0.55], [x1 - 0.35, LOW + 1.24, 0.55], [x0 + 0.35, LOW + 1.24, 0.55], garageSign(i));
     f.dim = 0.2; f.box(x0 - 0.17, 0, -0.1, x0 + 0.17, LOW, 0.35, 'plaster', { colour: team[0], top: null, only: (k) => k !== 2 });
     if (!shut) {
