@@ -1,23 +1,21 @@
 /**
- * Light in a tree crown, shared by the modelled trees near the camera and the
- * pictures of them farther off, so one can become the other unseen.
+ * Light on trees, shared by the modelled ones near the camera and the pictures
+ * of them farther off, so one can become the other unseen.
  *
- * A crown is a cloud of leaves. Three things follow, and a tree looks like a
- * painted model without them:
- *
- *   - The sun dims with the length of crown it has crossed. That length is
- *     traced through an ellipsoid standing in for the crown, so the far side
- *     of a tree, its inside, its trunk and the ground end of a hedge fall into
- *     shade by themselves, in any light, with no shadow map.
- *   - Leaves turn every way, so light wraps round past the edge of day.
- *   - Leaves pass light: looking toward the sun, thin edges glow.
+ * What the sun and the sky give each part of a plant was worked out when it was
+ * grown (soak.js) and comes with it. Left to do here is to turn that to where
+ * the sun stands from this tree, and to let leaves pass light: looking toward
+ * the sun, thin edges glow.
  */
 import * as THREE from 'three';
 import { VERTEX_SHADE_GLSL } from '../../standingShade.js';
+import { SPRAY_SPAN, TINT_SPAN } from './build.js';
 
 // Toward the sun, in world space, and its strength against the ambient.
 export const forest = {
   uSunWorld: { value: new THREE.Vector3(0, 1, 0) },
+  // 1 when the light comes from overhead, as under cloud.
+  uSunHigh: { value: 0 },
   // The sky's own light, from above and from below (what image-based light
   // gives the ground beside them; a Lambert material does not get any).
   uSkyUp: { value: new THREE.Color() },
@@ -38,29 +36,18 @@ export const SKYLIGHT = {
 };
 export function lightForest(sunDir, kind) {
   forest.uSunWorld.value.copy(sunDir).normalize();
+  forest.uSunHigh.value = kind === 'rain' ? 1 : 0;
   forest.uSkyUp.value.setRGB(...SKYLIGHT[kind].up);
   forest.uSkyDown.value.setRGB(...SKYLIGHT[kind].down);
   forest.uWind.value = kind === 'rain' ? 2 : 1;
 }
 
-// Metres of the ray from p toward l that lie inside the crown, and how much
-// sun is left after them. p is measured from the crown's centre.
-export const CROWN_GLSL = /* glsl */`
-float crownSun( vec3 p, vec3 l, vec2 radii ) {
-	vec3 k = 1.0 / radii.xyx, q = p * k, d = l * k;
-	float a = dot( d, d ), b = dot( q, d ), c = dot( q, q ) - 1.0, h = b * b - a * c;
-	if ( h <= 0.0 ) return 1.0;
-	h = sqrt( h );
-	float path = max( 0.0, ( h - b ) / a ) - max( 0.0, ( - h - b ) / a );
-	return 0.1 + 0.9 * exp( - path * 0.34 );
-}
-`;
-
 const WAX = '0.028';
 
-// Replaces the Lambert light model. crownLit is the sun's transmittance,
-// crownAo what is left of the sky, crownLeaf 1 on leaves and 0 on wood.
-export const LEAF_LIGHTS = /* glsl */`
+// Replaces the Lambert light model for what has normals but stands in a crowd:
+// people, rock. crownLit is the sun's transmittance, crownAo what is left of
+// the sky, crownLeaf 1 on leaves and 0 on anything solid.
+const LEAF_LIGHTS = /* glsl */`
 varying vec3 vViewPosition;
 uniform vec3 uSkyUp, uSkyDown;
 float crownLit = 1.0, crownAo = 1.0, crownLeaf = 1.0;
@@ -91,6 +78,52 @@ export function crownLights(fragmentShader) {
       'getDirectionalLightInfo( directionalLight, directLight );',
       'getDirectionalLightInfo( directionalLight, directLight );\n\t\tcrownLit = UNROLLED_LOOP_INDEX == 0 ? crownSunlit : crownAo;'));
 }
+
+// The same place in the shader for a plant. leafSun and leafSky are what it
+// gets of each, leafKind 1 on leaves and 0 on wood.
+const PLANT_LIGHTS = /* glsl */`
+varying vec3 vViewPosition;
+uniform vec3 uSkyUp, uSkyDown;
+float leafSun = 1.0, leafSky = 1.0, leafKind = 1.0, leafLit = 1.0;
+struct LambertMaterial { vec3 diffuseColor; float specularStrength; };
+void RE_Direct_Lambert( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight ) {
+	float through = pow( saturate( - dot( geometryViewDir, directLight.direction ) ), 3.0 ) * leafKind;
+	// Where the sun is full on them the leaves glint, whatever their colour.
+	reflectedLight.directDiffuse += directLight.color * leafLit * ( BRDF_Lambert( material.diffuseColor ) * ( 1.0 + through * vec3( 1.7, 1.5, 0.5 ) ) + 0.011 * leafKind * leafLit );
+}
+void RE_IndirectDiffuse_Lambert( const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight ) {
+	// Leaves are waxy: whatever their colour, a little of the sky comes back plain.
+	reflectedLight.indirectDiffuse += ( irradiance + PI * 0.38 * mix( uSkyDown, uSkyUp, smoothstep( 0.1, 0.8, leafSky ) ) ) * leafSky * BRDF_Lambert( material.diffuseColor + ${WAX} * leafKind );
+}
+#define RE_Direct				RE_Direct_Lambert
+#define RE_IndirectDiffuse		RE_IndirectDiffuse_Lambert
+`;
+/** For a fragment shader that has set the three above. */
+export function plantLights(fragmentShader) {
+  return fragmentShader
+    .replace('#include <lights_lambert_pars_fragment>', PLANT_LIGHTS)
+    .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(
+      'getDirectionalLightInfo( directionalLight, directLight );',
+      'getDirectionalLightInfo( directionalLight, directLight );\n\t\tleafLit = UNROLLED_LOOP_INDEX == 0 ? leafSun : leafSky;'))
+    // What a plant gets of the light it carries with it: it needs no normal.
+    .replace('#include <normal_fragment_begin>', 'vec3 normal = viewMatrix[ 1 ].xyz;\n\tvec3 nonPerturbedNormal = normal;');
+}
+
+/** The sun's bearing in a tree's own x and z, and its share of the light there (soak.js). */
+export const SUN_ON_GLSL = /* glsl */`
+uniform vec3 uSunWorld; uniform float uSunHigh;
+vec2 sunBearing( mat4 tree ) { return normalize( vec2( dot( normalize( tree[ 0 ].xz ), uSunWorld.xz ), dot( normalize( tree[ 2 ].xz ), uSunWorld.xz ) ) + 1e-4 ); }
+`;
+export const SUN_SHARE_GLSL = 'float sunShare( vec4 light, vec2 bearing, float high ) { return mix( max( 0.0, light.x + 2.0 * dot( light.yz - 0.50196, bearing ) ), light.w, high ); }';
+
+/** A spray turns about its middle to face the eye, its stem still downward. */
+export const SPRAY_GLSL = /* glsl */`
+vec3 sprayCorner( vec3 along, vec2 corner, vec3 toEye ) {
+	vec3 right = cross( along, toEye );
+	right /= max( length( right ), 1e-3 );
+	return right * corner.x + cross( toEye, right ) * corner.y;
+}
+`;
 
 // A bush is as small at 25 m as a tree at 60, so it hands over sooner.
 export const handoverShare = (tall) => Math.min(1, Math.max(0.42, 0.3 + 0.14 * tall));
@@ -130,54 +163,47 @@ export const LEAF_ALPHA_GLSL = /* glsl */`
 	bool solid = vMapUv.y < 0.5 && vMapUv.x > 0.5 && vMapUv.x < 0.75;
 	diffuseColor.a = solid ? 1.0 : diffuseColor.a * ( 1.0 + mip * 0.16 ) * smoothstep( 0.08, 0.34, facing );`;
 
-/**
- * The modelled trees. One material per species, because each has its own crown.
- */
-export function makeTreeMaterial(atlas, { body, height }) {
-  const material = new THREE.MeshLambertMaterial({ map: atlas, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide });
-  material.crown = { value: new THREE.Vector4(body.y, body.rx, body.ry, height) };
+/** The modelled trees. */
+export function makeTreeMaterial(atlas, { height }) {
+  const material = new THREE.MeshLambertMaterial({ map: atlas, alphaTest: 0.5, side: THREE.DoubleSide });
+  material.tall = { value: height };
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, forest, { uCrown: material.crown });
+    Object.assign(shader.uniforms, forest, { uTall: material.tall });
     shader.vertexShader = shader.vertexShader
       .replace('void main() {', /* glsl */`
-attribute vec2 leaf;
-${UNPACK_GLSL}
-uniform vec3 uSunWorld;
-uniform vec4 uCrown;
+attribute vec4 axis, light; attribute vec3 tint; attribute vec2 corner;
+${UNPACK_GLSL}${SUN_ON_GLSL}${SUN_SHARE_GLSL}${SPRAY_GLSL}
 uniform vec2 uHandover;
-uniform float uForestTime, uWind;
-varying vec4 vCrown;
-${CROWN_GLSL}${VERTEX_SHADE_GLSL}
+uniform float uForestTime, uWind, uTall;
+varying vec4 vLeaf;
+${VERTEX_SHADE_GLSL}
 void main() {`)
-      .replace('#include <color_vertex>', 'vColor = color * mix( vec3( 1.0 ), treeTint( instanceColor ), 0.35 + 0.65 * leaf.x );')
+      .replace('#include <color_vertex>', `vColor = tint * ${TINT_SPAN.toFixed(1)} * mix( vec3( 1.0 ), treeTint( instanceColor ), 0.35 + 0.65 * axis.w );`)
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3( 0.0, 1.0, 0.0 );')
       .replace('#include <project_vertex>', /* glsl */`
-vec3 root = instanceMatrix[ 3 ].xyz;
-vec3 fromRoot = mat3( instanceMatrix ) * transformed;
+mat4 tree = modelMatrix * instanceMatrix;
+vec3 stand = tree[ 3 ].xyz, fromRoot = mat3( tree ) * transformed;
+float tall = length( tree[ 1 ].xyz );
 // Gusts lean the whole crown; leaves flutter at the ends of their stems.
-float gust = uForestTime * 0.9 + dot( root.xz, vec2( 0.05, 0.031 ) );
-float lean = fromRoot.y * fromRoot.y * uWind * 0.00022;
+float gust = uForestTime * 0.9 + dot( stand.xz, vec2( 0.05, 0.031 ) ), lean = fromRoot.y * fromRoot.y * uWind * 0.00022;
 fromRoot.x += lean * ( sin( gust ) + 0.4 * sin( gust * 2.7 + 1.0 ) );
 fromRoot.z += lean * 0.7 * sin( gust * 1.3 + 2.0 );
-fromRoot += leaf.x * uWind * 0.018 * sin( uForestTime * vec3( 5.1, 6.3, 4.7 ) + fromRoot.zxy * 2.3 );
-vec4 mvPosition = viewMatrix * modelMatrix * vec4( root + fromRoot, 1.0 );
+fromRoot += axis.w * uWind * 0.018 * sin( uForestTime * vec3( 5.1, 6.3, 4.7 ) + fromRoot.zxy * 2.3 );
+fromRoot += sprayCorner( mat3( tree ) * axis.xyz, corner * ( ${SPRAY_SPAN.toFixed(1)} * tall ), normalize( cameraPosition - stand - fromRoot ) );
+vec4 mvPosition = viewMatrix * vec4( stand + fromRoot, 1.0 );
 gl_Position = projectionMatrix * mvPosition;
-float tall = length( instanceMatrix[ 1 ].xyz ), wide = length( instanceMatrix[ 0 ].xyz );
-vCrown.x = crownSun( fromRoot - vec3( 0.0, uCrown.x * tall, 0.0 ), uSunWorld, vec2( uCrown.y * wide, uCrown.z * tall ) );
-float shade = crowdShade( treeCrowd( instanceColor ), transformed.y / uCrown.w );
-vec3 stand = ( modelMatrix * vec4( root, 1.0 ) ).xyz, heads = vec3( 0.0, uCrown.w * tall, 0.0 );
-vCrown.x *= shade * mix( shadeAt( stand + heads * 0.12 ), shadeAt( stand + heads * 0.92 ), clamp( transformed.y / uCrown.w, 0.0, 1.0 ) );
-vCrown.y = leaf.y * mix( 1.0, shade, 0.7 );
-vCrown.z = leaf.x;
-float away = distance( cameraPosition.xz, ( modelMatrix * vec4( root, 1.0 ) ).xz );
-vec2 swap = uHandover * handoverShare( tall * uCrown.w );
-vCrown.w = 1.0 - smoothstep( swap.x, swap.x + swap.y, away );`);
-    shader.fragmentShader = crownLights(shader.fragmentShader)
-      .replace('void main() {', `varying vec4 vCrown;\n${KEEP_COVERAGE_GLSL}\nvoid main() {\n\tfloat crownSunlit = vCrown.x;\n\tcrownAo = vCrown.y; crownLeaf = vCrown.z;`)
+float up = transformed.y / uTall, shade = crowdShade( treeCrowd( instanceColor ), up );
+vec3 heads = vec3( 0.0, uTall * tall, 0.0 );
+vLeaf.x = sunShare( light, sunBearing( tree ), uSunHigh ) * shade * mix( shadeAt( stand + heads * 0.12 ), shadeAt( stand + heads * 0.92 ), clamp( up, 0.0, 1.0 ) );
+vLeaf.y = light.w * mix( 1.0, shade, 0.7 );
+vLeaf.z = axis.w;
+vec2 swap = uHandover * handoverShare( tall * uTall );
+vLeaf.w = 1.0 - smoothstep( swap.x, swap.x + swap.y, distance( cameraPosition.xz, stand.xz ) );`);
+    shader.fragmentShader = plantLights(shader.fragmentShader)
+      .replace('void main() {', `varying vec4 vLeaf;\n${KEEP_COVERAGE_GLSL}\nvoid main() {\n\tleafSun = vLeaf.x; leafSky = vLeaf.y; leafKind = vLeaf.z;`)
       .replace('#include <alphatest_fragment>', /* glsl */`
 	${LEAF_ALPHA_GLSL}
-	if ( diffuseColor.a < mix( 1.9, alphaTest, vCrown.w ) ) discard;`)
-      // The normals describe the crown, not the card, so both faces keep them.
-      .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal );\n\tvec3 nonPerturbedNormal = normal;');
+	if ( diffuseColor.a < mix( 1.9, alphaTest, vLeaf.w ) ) discard;`);
   };
   material.customProgramCacheKey = () => 'tree-near';
   return material;

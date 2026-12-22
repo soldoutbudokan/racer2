@@ -2,25 +2,26 @@
  * Distant trees: one quad each, showing a picture of the modelled tree.
  *
  * The pictures are drawn from the models themselves, once, when a circuit is
- * first shown: every species from eight sides, its colour and coverage in one
- * texture and its normals, inner shade and depth in another. A quad turns to
- * face the camera, blends the two pictures either side of the angle it is seen
- * from, and is lit from the stored normals with the light the models use, so a
- * tree keeps its shape, its place in the sun and its tint at any distance.
+ * first shown: every species from sixteen sides, its colour and coverage in one
+ * texture and the light its leaves get in another (soak.js). A quad turns to
+ * face the camera, takes the left of the crown from the picture whose camera
+ * stood to the left and the right from the other, and is lit as the models are,
+ * so a tree keeps its shape, its place in the sun and its tint at any distance.
  *
  * The shadow map gets the same quad turned to face the sun, with the picture
  * from that side: the tree's true outline for two triangles.
  */
 import * as THREE from 'three';
 import { VERTEX_SHADE_GLSL } from '../../standingShade.js';
-import { forest, crownLights, CROWN_GLSL, KEEP_COVERAGE_GLSL, LEAF_ALPHA_GLSL, UNPACK_GLSL } from './crownLight.js';
+import { SPRAY_SPAN, TINT_SPAN } from './build.js';
+import { forest, plantLights, KEEP_COVERAGE_GLSL, LEAF_ALPHA_GLSL, SPRAY_GLSL, SUN_ON_GLSL, SUN_SHARE_GLSL, UNPACK_GLSL } from './crownLight.js';
 
-const VIEWS = 8, SAMPLES = 3, WIDTH = 2048;
+const VIEWS = 16, SAMPLES = 3, WIDTH = 256 * VIEWS;
 const TALL = 256, SMALL = 128;                       // px: pictures of trees and of bushes
 // Empty texels round each picture, so that mip levels do not mix neighbours.
 const GUTTER = 16, MIPS = 4;
 
-// Rows of eight pictures, each as wide as its species needs.
+// Rows of pictures, each as wide as its species needs.
 function layOut(species) {
   let x = 0, y = 0, row = 0;
   const strips = species.map((s) => {
@@ -49,22 +50,21 @@ const target = (w, h, finished) => {
 
 function subject(atlas, output) {
   return new THREE.ShaderMaterial({
-    side: THREE.DoubleSide, uniforms: { atlas: { value: atlas }, toEye: { value: new THREE.Vector3() }, rightward: { value: new THREE.Vector3() }, halfWidth: { value: 1 } },
+    side: THREE.DoubleSide, uniforms: { atlas: { value: atlas }, toEye: { value: new THREE.Vector3() } },
     vertexShader: /* glsl */`
-      attribute vec2 leaf; attribute vec3 color;
-      uniform vec3 toEye, rightward; uniform float halfWidth;
-      varying vec2 vMapUv, vLeaf; varying vec3 vTint, vFacing, vViewPosition; varying float vNear;
+      attribute vec4 axis, light; attribute vec3 tint; attribute vec2 corner;
+      uniform vec3 toEye;
+      varying vec2 vMapUv; varying vec3 vTint, vViewPosition; varying vec4 vLight;
+      ${SPRAY_GLSL}
       void main() {
-        vMapUv = uv; vLeaf = leaf; vTint = color;
-        vFacing = vec3( dot( normal, rightward ), normal.y, dot( normal, toEye ) );
-        vNear = dot( position, toEye ) / halfWidth * 0.5 + 0.5;
-        vec4 mv = modelViewMatrix * vec4( position, 1.0 );
+        vMapUv = uv; vTint = tint * ${TINT_SPAN.toFixed(1)}; vLight = light;
+        vec4 mv = modelViewMatrix * vec4( position + sprayCorner( axis.xyz, corner * ${SPRAY_SPAN.toFixed(1)}, toEye ), 1.0 );
         vViewPosition = - mv.xyz;
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */`
       uniform sampler2D atlas;
-      varying vec2 vMapUv, vLeaf; varying vec3 vTint, vFacing, vViewPosition; varying float vNear;
+      varying vec2 vMapUv; varying vec3 vTint, vViewPosition; varying vec4 vLight;
       ${KEEP_COVERAGE_GLSL}
       void main() {
         vec4 diffuseColor = texture2D( atlas, vMapUv );
@@ -76,23 +76,34 @@ function subject(atlas, output) {
 }
 
 // Averages the oversized picture down. Colour is weighted by coverage and
-// carried into the empty texels, so edges do not blend toward black.
+// carried into the empty texels, so edges do not blend toward black; and what
+// sets a texel apart from those round it is made more of, since filtering takes
+// that away again when the picture is drawn.
 const reducer = () => new THREE.ShaderMaterial({
   glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false,
-  uniforms: { colour: { value: null }, shape: { value: null }, wantShape: { value: false }, empty: { value: new THREE.Vector4() }, corner: { value: new THREE.Vector2() }, samples: { value: SAMPLES } },
+  uniforms: { colour: { value: null }, light: { value: null }, wantLight: { value: false }, empty: { value: new THREE.Vector4() }, corner: { value: new THREE.Vector2() }, samples: { value: SAMPLES } },
   vertexShader: 'void main() { gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
   fragmentShader: /* glsl */`
-    uniform sampler2D colour, shape; uniform bool wantShape; uniform vec4 empty; uniform vec2 corner; uniform int samples;
+    uniform sampler2D colour, light; uniform bool wantLight; uniform vec4 empty; uniform vec2 corner; uniform int samples;
     layout( location = 0 ) out vec4 result;
     void main() {
       ivec2 at = ivec2( gl_FragCoord.xy - corner ) * samples;
       vec4 sum = vec4( 0.0 ); float cover = 0.0;
       for ( int y = 0; y < samples; y ++ ) for ( int x = 0; x < samples; x ++ ) {
         vec4 c = texelFetch( colour, at + ivec2( x, y ), 0 );
-        sum += ( wantShape ? texelFetch( shape, at + ivec2( x, y ), 0 ) : vec4( c.rgb * c.rgb, 1.0 ) ) * c.a; cover += c.a;
+        sum += ( wantLight ? texelFetch( light, at + ivec2( x, y ), 0 ) : vec4( c.rgb * c.rgb, 1.0 ) ) * c.a; cover += c.a;
       }
       vec4 mean = cover > 0.0 ? sum / cover : empty;
-      result = wantShape ? mean : vec4( sqrt( mean.rgb ), cover / float( samples * samples ) );
+      if ( cover > 0.0 ) {
+        vec4 around = vec4( 0.0 ); float near = 0.0; ivec2 size = textureSize( colour, 0 ) - 1;
+        for ( int i = 0; i < 8; i ++ ) {
+          int k = i < 4 ? i : i + 1; ivec2 beside = clamp( at + samples / 2 + samples * ivec2( k % 3 - 1, k / 3 - 1 ), ivec2( 0 ), size );
+          vec4 c = texelFetch( colour, beside, 0 );
+          around += ( wantLight ? texelFetch( light, beside, 0 ) : vec4( c.rgb * c.rgb, 1.0 ) ) * c.a; near += c.a;
+        }
+        if ( near > 3.0 ) mean = max( mean * 0.4, mean + 0.55 * ( mean - around / near ) );
+      }
+      result = wantLight ? mean : vec4( sqrt( mean.rgb ), cover / float( samples * samples ) );
     }`,
 });
 
@@ -128,26 +139,26 @@ vec2 pictureUv( Placed p, float view ) {
 
 export function makePictures(species, atlas) {
   const { strips, height } = layOut(species);
-  const colour = target(WIDTH, height, true), shape = target(WIDTH / 2, height / 2, true);
+  const colour = target(WIDTH, height, true), light = target(WIDTH / 2, height / 2, true);
   const layout = {
     uStrip: { value: species.map((s) => { const { x, y, w, h } = strips.find((t) => t.s === s); return new THREE.Vector4(x / WIDTH, y / height, w / WIDTH, h / height); }) },
     // The crown's centre and radii, and how much it narrows toward the top; or
     // below nought, that it is all wood (-1) or all leaf (-2).
     uBody: { value: species.map((s) => new THREE.Vector4(s.body.y / s.height, s.body.rx / s.half, s.body.ry / s.height, s.body.all ? (s.body.all === 'wood' ? -1 : -2) : s.body.cone ?? 0)) },
-    uColour: { value: colour.texture }, uShape: { value: shape.texture }, uSheet: { value: new THREE.Vector2(WIDTH, height) },
+    uColour: { value: colour.texture }, uLight: { value: light.texture }, uSheet: { value: new THREE.Vector2(WIDTH, height) },
   };
   const place = PLACE_GLSL.replace('%SPECIES%', species.length);
 
   // shadowSide: the quad facing the sun is seen from its front.
   const material = new THREE.MeshLambertMaterial({ alphaTest: 0.5, shadowSide: THREE.DoubleSide });
-  material.pictureColour = colour.texture; material.pictureShape = shape.texture;      // for disposal
+  material.pictureColour = colour.texture; material.pictureLight = light.texture;      // for disposal
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, forest, layout);
     shader.vertexShader = shader.vertexShader
       .replace('void main() {', /* glsl */`
 uniform vec2 uHandover;
-varying vec4 vFrames, vSpot, vBody; varying vec3 vRight, vUp, vToEye, vPlace, vTint; varying vec2 vSlide;
-${place}${VERTEX_SHADE_GLSL}
+varying vec4 vFrames, vSpot; varying vec3 vSun, vTint; varying vec2 vPlace, vSlide, vBody;
+${place}${SUN_ON_GLSL}${VERTEX_SHADE_GLSL}
 void main() {`)
       .replace('#include <color_vertex>', 'vColor = vec3( 1.0 );\nvTint = treeTint( instanceColor );')
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3( 0.0, 1.0, 0.0 );')
@@ -159,45 +170,44 @@ float view = floor( p.turn ), part = p.turn - view;
 vFrames = vec4( pictureUv( p, view ), pictureUv( p, view + 1.0 ) );
 // How far the front of the crown has turned since each picture was taken.
 vSlide = sin( vec2( part, part - 1.0 ) * ${(Math.PI * 2 / VIEWS).toFixed(6)} ) * 0.5 * p.strip.z * p.body.y;
-vRight = p.right; vUp = p.up; vToEye = p.toEye;
-vPlace = vec3( position.x * p.halfWidth, ( position.y - p.body.x ) * p.tall, p.halfWidth );
-vBody = vec4( p.body.y * p.halfWidth, p.body.z * p.tall, treeCrowd( instanceColor ), p.body.w );
+// Where on the crown this is, 1 at its sides, and where the sun stands to it.
+vPlace = vec2( position.x / p.body.y, ( position.y - p.body.x ) / p.body.z );
+vSun = vec3( sunBearing( tree ), uSunHigh );
+vBody = vec2( treeCrowd( instanceColor ), p.body.w );
 vec2 swap = uHandover * handoverShare( p.tall );
 vSpot = vec4( part, smoothstep( swap.x - swap.y, swap.x, length( eye.xz ) ), position.y, shadeAt( tree[ 3 ].xyz + p.up * p.tall * mix( 0.12, 0.92, position.y ) ) );
 vec4 mvPosition = viewMatrix * vec4( p.world, 1.0 );
 gl_Position = vSpot.y > 0.0 ? projectionMatrix * mvPosition : vec4( 2.0, 2.0, 2.0, 1.0 );`);
-    shader.fragmentShader = crownLights(shader.fragmentShader)
+    shader.fragmentShader = plantLights(shader.fragmentShader)
       .replace('void main() {', /* glsl */`
-uniform sampler2D uColour, uShape; uniform vec2 uSheet; uniform vec3 uSunWorld;
-varying vec4 vFrames, vSpot, vBody; varying vec3 vRight, vUp, vToEye, vPlace, vTint; varying vec2 vSlide;
-${KEEP_COVERAGE_GLSL}${CROWN_GLSL}${UNPACK_GLSL}
+uniform sampler2D uColour, uLight; uniform vec2 uSheet;
+varying vec4 vFrames, vSpot; varying vec3 vSun, vTint; varying vec2 vPlace, vSlide, vBody;
+${KEEP_COVERAGE_GLSL}${SUN_SHARE_GLSL}${UNPACK_GLSL}
 void main() {`)
       .replace('#include <map_fragment>', /* glsl */`
-	float mip = min( mipOf( vFrames.xy * uSheet ), ${MIPS}.0 ), turned = smoothstep( 0.25, 0.75, vSpot.x );
+	float mip = min( mipOf( vFrames.xy * uSheet ), ${MIPS}.0 );
 	// Turn both pictures the rest of the way, as if painted on the front of
-	// the crown, so that they agree where they overlap. The outline stays put.
-	float cone = max( vBody.w, 0.0 ), girth = max( 0.03, 1.0 - cone * vSpot.z );
-	vec2 across = vPlace.xy / vBody.xy * vec2( 1.0 / girth, 1.0 - cone );
+	// the crown, so that they agree where they meet. The outline stays put.
+	float cone = max( vBody.y, 0.0 ), girth = max( 0.03, 1.0 - cone * vSpot.z );
+	vec2 across = vPlace * vec2( 1.0 / girth, 1.0 - cone );
 	float front = max( 0.0, 1.0 - dot( across, across ) ) * girth;
+	// A picture is stretched on the side it was not taken from, so each gives
+	// way to the other there: the seam crosses the crown as the tree turns.
+	float turned = smoothstep( 0.36, 0.64, vSpot.x + 0.36 * clamp( across.x, - 1.0, 1.0 ) );
 	vec2 at = vFrames.xy + vec2( front * vSlide.x, 0.0 ), next = vFrames.zw + vec2( front * vSlide.y, 0.0 );
 	vec4 a = textureLod( uColour, at, mip ), b = textureLod( uColour, next, mip );
 	float cover = mix( a.a, b.a, turned );
 	if ( cover * ( 1.0 + mip * 0.2 ) < mix( 1.9, alphaTest, vSpot.y ) ) discard;
 	float share = b.a * turned / max( cover, 1e-3 );
 	vec3 painted = mix( a.rgb, b.rgb, share );
-	vec4 form = mix( textureLod( uShape, at, mip - 1.0 ), textureLod( uShape, next, mip - 1.0 ), share );
+	vec4 given = mix( textureLod( uLight, at, mip - 1.0 ), textureLod( uLight, next, mip - 1.0 ), share );
 	// Bark is the redder of the two.
-	crownLeaf = vBody.w > - 0.5 ? smoothstep( -0.015, 0.02, painted.g - painted.r ) : step( vBody.w, - 1.5 );
-	diffuseColor = vec4( painted * painted * mix( vec3( 1.0 ), vTint, 0.35 + 0.65 * crownLeaf ), 1.0 );
-	vec3 face = vec3( form.xy * 2.0 - 1.0, 0.0 );
-	face.z = sqrt( max( 0.05, 1.0 - dot( face.xy, face.xy ) ) );
-	vec3 crownNormal = normalize( vRight * face.x + vUp * face.y + vToEye * face.z );
-	float crowded = crowdShade( vBody.z, vSpot.z );
-	vec3 inCrown = vRight * vPlace.x + vUp * vPlace.y + vToEye * ( form.w * 2.0 - 1.0 ) * vPlace.z;
-	float crownSunlit = crownSun( inCrown, uSunWorld, vBody.xy ) * crowded * vSpot.w;
-	crownAo = form.z * mix( 1.0, crowded, 0.7 );`)
-      .replace('#include <alphatest_fragment>', '')
-      .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( ( viewMatrix * vec4( crownNormal, 0.0 ) ).xyz );\n\tvec3 nonPerturbedNormal = normal;');
+	leafKind = vBody.y > - 0.5 ? smoothstep( -0.015, 0.02, painted.g - painted.r ) : step( vBody.y, - 1.5 );
+	diffuseColor = vec4( painted * painted * mix( vec3( 1.0 ), vTint, 0.35 + 0.65 * leafKind ), 1.0 );
+	float crowded = crowdShade( vBody.x, vSpot.z );
+	leafSun = sunShare( given, vSun.xy, vSun.z ) * crowded * vSpot.w;
+	leafSky = given.w * mix( 1.0, crowded, 0.7 );`)
+      .replace('#include <alphatest_fragment>', '');
   };
   material.customProgramCacheKey = () => `tree-picture-${species.length}`;
 
@@ -228,11 +238,11 @@ gl_Position = projectionMatrix * mvPosition;`);
   function draw(renderer) {
     if (drawn) return;
     drawn = true;
-    const px = TALL * SAMPLES, rough = target(px, px, false), roughShape = target(px, px, false);
+    const px = TALL * SAMPLES, rough = target(px, px, false), roughLight = target(px, px, false);
     const paint = subject(atlas, 'gl_FragColor = vec4( sqrt( clamp( diffuseColor.rgb * vTint, 0.0, 1.0 ) ), 1.0 );');
-    const measure = subject(atlas, 'vec3 n = normalize( vFacing ); gl_FragColor = vec4( n.xy * 0.5 + 0.5, vLeaf.y, vNear );');
+    const measure = subject(atlas, 'gl_FragColor = vLight;');
     const reduce = reducer(), u = reduce.uniforms;
-    u.colour.value = rough.texture; u.shape.value = roughShape.texture;
+    u.colour.value = rough.texture; u.light.value = roughLight.texture;
     const scene = new THREE.Scene(), mesh = new THREE.Mesh(undefined, paint), page = new THREE.Scene(), sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), reduce);
     const camera = new THREE.OrthographicCamera(), flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     mesh.frustumCulled = sheet.frustumCulled = false; scene.add(mesh); page.add(sheet);
@@ -240,30 +250,29 @@ gl_Position = projectionMatrix * mvPosition;`);
     renderer.autoClear = false; renderer.setClearColor(0x000000, 0); renderer.shadowMap.autoUpdate = false;
     strips.forEach(({ s, x, y, w, h }, n) => {
       mesh.geometry = s.geometry;
-      const leaf = s.geometry.getAttribute('color'), tint = [0, 1, 2].map((c) => { let sum = 0; for (let i = c; i < leaf.array.length; i += 3) sum += leaf.array[i]; return sum / leaf.count; });
+      const own = s.geometry.getAttribute('tint'), tint = [0, 1, 2].map((c) => { let sum = 0; for (let i = c; i < own.array.length; i += 4) sum += own.array[i]; return sum / own.count / 255 * TINT_SPAN; });
       // Metres of margin that go with the gutter.
       const mx = s.half * 2 * GUTTER / w, my = s.height * GUTTER / h, W = w + 2 * GUTTER, H = h + 2 * GUTTER;
-      for (const t of [rough, roughShape]) { t.viewport.set(0, 0, W * SAMPLES, H * SAMPLES); t.scissor.copy(t.viewport); }
+      for (const t of [rough, roughLight]) { t.viewport.set(0, 0, W * SAMPLES, H * SAMPLES); t.scissor.copy(t.viewport); }
       Object.assign(camera, { left: -s.half - mx, right: s.half + mx, bottom: -my, top: s.height + my, near: 0, far: s.half * 6 }); camera.updateProjectionMatrix();
       for (let k = 0; k < VIEWS; k++) {
         const angle = k / VIEWS * Math.PI * 2, last = n === strips.length - 1 && k === VIEWS - 1;
         camera.position.set(Math.sin(angle), 0, Math.cos(angle)).multiplyScalar(s.half * 3); camera.lookAt(0, 0, 0);
-        for (const [subjectMaterial, to] of [[paint, rough], [measure, roughShape]]) {
-          const { toEye, rightward, halfWidth } = subjectMaterial.uniforms;
-          toEye.value.set(Math.sin(angle), 0, Math.cos(angle)); rightward.value.set(Math.cos(angle), 0, -Math.sin(angle)); halfWidth.value = s.half;
+        for (const [subjectMaterial, to] of [[paint, rough], [measure, roughLight]]) {
+          subjectMaterial.uniforms.toEye.value.set(Math.sin(angle), 0, Math.cos(angle));
           mesh.material = subjectMaterial; renderer.setRenderTarget(to); renderer.clear(); renderer.render(scene, camera);
         }
-        for (const [wantShape, to, shrink] of [[false, colour, 1], [true, shape, 2]]) {
+        for (const [wantLight, to, shrink] of [[false, colour, 1], [true, light, 2]]) {
           to.viewport.set((x - GUTTER + k * W) / shrink, (y - GUTTER) / shrink, W / shrink, H / shrink); to.scissor.copy(to.viewport); to.scissorTest = true;
           to.texture.generateMipmaps = last;
           u.corner.value.set(to.viewport.x, to.viewport.y); u.samples.value = SAMPLES * shrink;
-          u.wantShape.value = wantShape; u.empty.value.set(...(wantShape ? [0.5, 0.5, 0.6, 0.5] : [tint[0] * 0.1, tint[1] * 0.16, tint[2] * 0.05, 0]));
+          u.wantLight.value = wantLight; u.empty.value.set(...(wantLight ? [0.4, 0.5, 0.5, 0.6] : [tint[0] * 0.1, tint[1] * 0.16, tint[2] * 0.05, 0]));
           renderer.setRenderTarget(to); renderer.render(page, flat);
         }
       }
     });
     renderer.setRenderTarget(was.target); renderer.autoClear = was.auto; renderer.setClearColor(was.colour, was.alpha); renderer.shadowMap.autoUpdate = was.shadows;
-    for (const t of [rough, roughShape, paint, measure, reduce, sheet.geometry]) t.dispose();
+    for (const t of [rough, roughLight, paint, measure, reduce, sheet.geometry]) t.dispose();
   }
-  return { quad, material, shadow, draw, colour, shape };
+  return { quad, material, shadow, draw, colour, light };
 }

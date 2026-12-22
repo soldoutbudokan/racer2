@@ -1,8 +1,8 @@
 /**
  * The one texture every tree and shrub is built from: eight 256 px cells of
- * painted twigs. A cell is a spray as it leaves the branch, its stem at the
- * middle of the bottom edge and growing up, so a card can be planted on a limb
- * and point where the twig points.
+ * painted twigs. A cell is the end of a branch with its leaves, the stem coming
+ * in at the middle of the bottom edge, so a card can be planted on a limb and
+ * point where the twig points.
  *
  * Greens are painted as a mid tone with the leaf-to-leaf variation in it; the
  * species colour is a vertex colour on top. Leaves are solid shapes with clean
@@ -15,6 +15,7 @@ import { rand } from '../rng.js';
 export const CELL = 256;
 const COLS = 4, ROWS = 2, TAU = Math.PI * 2;
 const rnd = (a, b) => a + rand() * (b - a);
+const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 // Bare texels round the opaque cell, or its edge prints a line along the
 // sprays either side of it once the mip levels blend them.
 export const GUTTER = 12;
@@ -38,8 +39,8 @@ export const shade = ([r, g, b], k, warm = 0) =>
 
 // Mean painted leaf, sRGB. Real summer leaves are darker and greyer than the
 // green one reaches for: about 7 % red, 12 % green and 4 % blue reflected.
-const LEAF = [92, 116, 62];
-const NEEDLE = [78, 100, 66];
+const LEAF = [102, 114, 72];
+const NEEDLE = [79, 99, 72];
 const TWIG = [86, 72, 54];
 
 export function stroke(ctx, x0, y0, x1, y1, width, style) {
@@ -47,127 +48,146 @@ export function stroke(ctx, x0, y0, x1, y1, width, style) {
   ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
 }
 
-// One leaf: a pointed oval with a lit half and a darker half either side of
-// the midrib, which is what stops a spray reading as confetti.
-function leaf(ctx, x, y, angle, length, width, k, warm) {
-  ctx.save(); ctx.translate(x, y); ctx.rotate(angle);
+// One leaf: a pointed oval, folded a little along its midrib, so its two halves
+// never take the light alike. (tx, ty) is where its tip is from its foot and
+// (wx, wy) half its width, both as seen, so a leaf turned away is a thin one.
+function leaf(ctx, x, y, tx, ty, wx, wy, k, warm) {
   for (const side of [-1, 1]) {
-    ctx.fillStyle = shade(LEAF, k * (side < 0 ? 1.12 : 0.88), warm);
-    ctx.beginPath(); ctx.moveTo(0, 0);
-    ctx.bezierCurveTo(side * width * 0.75, -length * 0.25, side * width * 0.6, -length * 0.72, 0, -length);
+    ctx.fillStyle = shade(LEAF, k * (side < 0 ? 1.1 : 0.9), warm);
+    ctx.beginPath(); ctx.moveTo(x, y);
+    ctx.bezierCurveTo(x + tx * 0.2 + side * wx * 1.2, y + ty * 0.2 + side * wy * 1.2, x + tx * 0.66 + side * wx * 1.15, y + ty * 0.66 + side * wy * 1.15, x + tx, y + ty);
     ctx.closePath(); ctx.fill();
   }
-  ctx.restore();
 }
 
-// Leaves collected first and painted back to front, so the shaded ones sit
-// behind the lit ones.
-function paintLeaves(ctx, leaves) {
-  leaves.sort((a, b) => a.z - b.z);
-  for (const l of leaves) leaf(ctx, l.x, l.y, l.angle, l.length, l.width, 0.46 + 0.72 * l.z + rnd(-0.1, 0.1), rnd(-0.06, 0.12) + 0.08 * l.z);
-}
-
-// A broadleaf spray: a stem with leafy shoots either side of it. The gaps
-// between shoots are wide on purpose. On screen a spray is 30 to 80 px, two or
-// three mip levels down, where a gap the size of a leaf has already filled in
-// and every spray turns into the same smooth petal.
-function paintSpray(ctx, { shoots, fan, leafLength, gap, spread, width, thick, tip = 0.1 }) {
-  const leaves = [], twigs = [], cx = CELL / 2, steps = 9, rise = (CELL - 30) / steps, stem = [[cx, CELL - 2]];
-  let x = cx, y = CELL - 2, lean = rnd(-0.1, 0.1);
-  for (let i = 0; i < steps; i++) { lean += rnd(-0.15, 0.15) - lean * 0.2; x += Math.sin(lean) * rise; y -= Math.cos(lean) * rise; stem.push([x, y]); }
-  const at = (t) => { const f = t * steps, i = Math.min(steps - 1, Math.floor(f)); return [stem[i][0] + (stem[i + 1][0] - stem[i][0]) * (f - i), stem[i][1] + (stem[i + 1][1] - stem[i][1]) * (f - i)]; };
-  const inside = (px, py) => px > 4 && px < CELL - 4 && py > 4;
-  // A shoot is a run of leaves several abreast, tapering to its tip.
-  const shoot = (x0, y0, a, l, w) => {
-    const bend = rnd(-0.25, 0.25), n = Math.max(3, Math.round(l / gap));
-    let px = x0, py = y0, dir = a;
-    for (let i = 0; i < n; i++) {
-      const t = i / n, qx = px + Math.sin(dir) * l / n, qy = py - Math.cos(dir) * l / n;
-      twigs.push([px, py, qx, qy, 2.2 - 1.4 * t]);
-      const abreast = w * (0.55 + 0.45 * Math.sin(Math.PI * Math.min(1, 0.15 + t)));
-      for (let k = 0; k < thick; k++) {
-        const side = k % 2 ? 1 : -1, off = side * abreast * rnd(0, 0.55), z = rand(), ll = leafLength * rnd(0.75, 1.25), angle = dir + side * spread * rnd(0.45, 1.25);
-        const lx = px + Math.cos(dir) * off + rnd(-2, 2), ly = py + Math.sin(dir) * off + rnd(-2, 2);
-        if (inside(lx + Math.sin(angle) * ll, ly - Math.cos(angle) * ll) && inside(lx, ly)) leaves.push({ x: lx, y: ly, angle, length: ll, width: ll * rnd(0.42, 0.6), z });
-      }
-      px = qx; py = qy; dir += bend / n;
-    }
-  };
-  for (let i = 0; i < shoots; i++) {
-    const t = tip + (0.94 - tip) * (i + rnd(0.1, 0.6)) / shoots, side = i % 2 ? 1 : -1, [px, py] = at(t);
-    const a = side * fan * (1.15 - 0.5 * t) * rnd(0.88, 1.12), reach = width * CELL * 0.5 * Math.pow(Math.sin(Math.PI * Math.min(0.96, 0.2 + 0.74 * t)), 0.6);
-    let l = reach / Math.max(0.5, Math.abs(Math.sin(a))) * rnd(0.62, 1);
-    while (l > 12 && !inside(px + Math.sin(a) * (l + leafLength), py - Math.cos(a) * (l + leafLength))) l *= 0.95;
-    shoot(px, py, a, l, leafLength * rnd(1.5, 2.2));
+/**
+ * Leaves at the end of a branch, from wherever it is looked at. Tufts of them
+ * stand about in an uneven round, each joined to the next one in by its twig,
+ * and in a tuft every leaf hangs at an angle of its own: it is drawn as it is
+ * seen from there, so some are broad, some thin and some edge-on, and the ones
+ * behind and beneath are in the shade of the rest. Nothing in it is regular:
+ * the same few clusters are laid over each other hundreds of times in a crown,
+ * and any pattern in them is what the eye finds.
+ *
+ *   tufts   how many, `apart` px, with `each` leaves, `long` px and `fat` wide
+ *   lobes   how far the outline goes in and out. The gaps are wide on purpose:
+ *           one the size of a leaf is gone two mip levels down
+ *   plume   0 leaves every way, 1 all of them upward in a narrow plume
+ *   pairs   leaflets in rows on a common stalk, as an ash has them
+ */
+function paintCluster(ctx, { tufts, apart, each, long, fat, lobes = 0.3, plume = 0, wide = 0.45, pairs = 0 }) {
+  const cx = CELL / 2, cy = CELL * 0.49, tall = 0.46, waves = [3, 4, 7].map((n) => [n, rand() * TAU, rnd(0.6, 1)]);
+  const edge = (a) => 1 - lobes * (0.5 - 0.5 * waves.reduce((sum, [n, p, w]) => sum + w * Math.sin(n * a + p), 0) / 1.7);
+  const inside = (x, y) => x > 4 && x < CELL - 4 && y > 4 && y < CELL - 4;
+  const spots = [];
+  for (let tries = 0; spots.length < tufts && tries < 4000; tries++) {
+    const x = rnd(-1, 1), y = rnd(-1, 1), r = Math.hypot(x, y), far = r / edge(Math.atan2(x, y));
+    // A plume is widest a third of the way up and comes to a point.
+    if (far > 1 || (plume && Math.abs(x) > 1 - plume * smooth(-0.35, 1, y))) continue;
+    const px = cx + x * wide * CELL, py = cy - y * tall * CELL;
+    if (spots.some((q) => Math.hypot(q.x - px, q.y - py) < apart)) continue;
+    spots.push({ x: px, y: py, z: rnd(-1, 1) * Math.sqrt(1 - Math.min(0.96, far * far)), far, up: y });
   }
-  shoot(...at(0.45), lean * 0.5, CELL * 0.42, leafLength * 1.8);
-  for (let i = 0; i < steps; i++) twigs.push([...stem[i], ...stem[i + 1], 3.6 - 2.4 * i / steps]);
-  paintLeaves(ctx, leaves.filter((l) => l.z < 0.45));
-  for (const [p, q, r, u, w] of twigs) stroke(ctx, p, q, r, u, w, shade(TWIG, rnd(0.6, 0.9)));
-  paintLeaves(ctx, leaves.filter((l) => l.z >= 0.45));
+  // From the middle outward (a plume: from the foot up), each to the nearest
+  // that is nearer in.
+  const depth = (q) => (plume ? CELL - q.y : Math.hypot(q.x - cx, q.y - cy));
+  spots.sort((p, q) => depth(p) - depth(q));
+  const root = { x: cx + rnd(-5, 5), y: plume ? CELL - 26 : cy + 26, z: 0 }, twigs = [[cx, CELL + 2, root.x, root.y, 4.2, 0]];
+  spots.forEach((q, i) => {
+    let from = root, best = Math.hypot(q.x - root.x, q.y - root.y) * 0.9;
+    for (let j = 0; j < i; j++) { const d = Math.hypot(q.x - spots[j].x, q.y - spots[j].y); if (d < best) { best = d; from = spots[j]; } }
+    q.dir = Math.atan2(q.x - from.x, from.y - q.y);
+    const bx = (q.x + from.x) / 2 + rnd(-5, 5), by = (q.y + from.y) / 2 + rnd(-2, 6), w = from === root ? 2.6 : 1.7;
+    twigs.push([from.x, from.y, bx, by, w, q.z], [bx, by, q.x, q.y, w * 0.8, q.z]);
+  });
+  const leaves = [];
+  const put = (q, x, y, angle, l, half_, lean) => {
+    const tx = Math.sin(angle) * l, ty = -Math.cos(angle) * l;
+    if (!inside(x, y) || !inside(x + tx, y + ty)) return;
+    // Light from above; less of it inside, low down and behind. Leaf by leaf it
+    // changes more than that: that is what is left to see from across a road.
+    const k = Math.max(0.24, 0.72 + 0.34 * lean + 0.16 * q.z + 0.2 * q.up + 0.12 * (q.far - 0.5) + rnd(-0.22, 0.22));
+    leaves.push({ x, y, tx, ty, wx: Math.cos(angle) * half_, wy: Math.sin(angle) * half_, z: q.z + rnd(-0.3, 0.3), k, warm: rnd(-0.05, 0.08) + 0.12 * (k - 0.8) });
+  };
+  for (const q of spots) for (let j = 0; j < each; j++) {
+    const off = (j + rnd(0.1, 0.9)) / each * 2 - 1, angle = q.dir * (1 - plume * 0.8) + off * (pairs ? 1.5 : 2.3 - plume), face = 0.2 + 0.8 * Math.abs(Math.cos(rnd(-1.4, 1.4))), lean = rnd(-0.6, 1), l = long * rnd(0.62, 1.2);
+    const x = q.x + rnd(-4, 4), y = q.y + rnd(-4, 4);
+    if (!pairs) { put(q, x, y, angle, l, l * fat * 0.5 * face, lean); continue; }
+    // A stalk with leaflets either side of it and one at the end.
+    const s = l * 0.6, at = (k) => [x + Math.sin(angle) * s * k, y - Math.cos(angle) * s * k];
+    for (let k = 1; k <= pairs; k++) for (const side of [-1, 1]) put(q, ...at(k), angle + side * rnd(0.8, 1.15), l, l * fat * 0.5 * face, lean);
+    put(q, ...at(pairs), angle, l * 1.1, l * fat * 0.5 * face, lean);
+    twigs.push([x, y, ...at(pairs), 1.1, q.z]);
+  }
+  leaves.sort((p, q) => p.z - q.z);
+  const paintTwigs = (front) => { for (const [x0, y0, x1, y1, w, z] of twigs) if (z >= 0 === front) stroke(ctx, x0, y0, x1, y1, w, shade(TWIG, 0.6 + 0.2 * z)); };
+  const paintLeaves = (list) => { for (const l of list) leaf(ctx, l.x, l.y, l.tx, l.ty, l.wx, l.wy, l.k, l.warm); };
+  const half = leaves.findIndex((l) => l.z > 0);
+  paintTwigs(false); paintLeaves(leaves.slice(0, half)); paintTwigs(true); paintLeaves(leaves.slice(half));
 }
 
 // Needles along a twig, dense and thick enough to survive two mip levels.
-function needles(ctx, x0, y0, x1, y1, length, width, k) {
-  const dx = x1 - x0, dy = y1 - y0, run = Math.hypot(dx, dy), dir = Math.atan2(dx, -dy), n = Math.ceil(run / 2.4);
+function needles(ctx, x0, y0, x1, y1, length, width, k, warm = 0) {
+  const dx = x1 - x0, dy = y1 - y0, run = Math.hypot(dx, dy), dir = Math.atan2(dx, -dy), n = Math.ceil(run / 2.6);
   for (let i = 0; i <= n; i++) {
     const t = i / n, x = x0 + dx * t, y = y0 + dy * t;
     for (const side of [-1, 1]) {
-      const a = dir + side * rnd(0.55, 1.05), l = length * rnd(0.7, 1.15) * (1 - 0.35 * t);
-      stroke(ctx, x, y, x + Math.sin(a) * l, y - Math.cos(a) * l, width, shade(NEEDLE, k * rnd(0.62, 1.2) * (0.86 + 0.34 * t), rnd(-0.05, 0.1)));
+      const a = dir + side * rnd(0.4, 1.0), l = length * rnd(0.7, 1.2) * (1 - 0.3 * t);
+      stroke(ctx, x, y, x + Math.sin(a) * l, y - Math.cos(a) * l, width, shade(NEEDLE, k * rnd(0.62, 1.25), warm + rnd(-0.05, 0.08)));
     }
   }
 }
 
-// A spruce or fir branch from above: a flat feather of side twigs.
-function paintFan(ctx) {
-  const cx = CELL / 2;
-  stroke(ctx, cx, CELL, cx, 14, 4, shade(TWIG, 0.6));
-  for (const [k, scale] of [[0.62, 1], [1, 0.94]]) {
-    for (let i = 0; i < 17; i++) {
-      const t = (i + rnd(0, 0.5)) / 17, y = CELL - 10 - t * (CELL - 34), side = i % 2 ? 1 : -1;
-      const l = CELL * 0.5 * Math.pow(Math.sin(Math.PI * (0.16 + 0.8 * t)), 0.8) * rnd(0.78, 1) * scale, a = side * rnd(0.82, 1.08);
-      const x1 = cx + Math.sin(a) * l, y1 = y - Math.cos(a) * l;
-      stroke(ctx, cx, y, x1, y1, 1.6, shade(TWIG, 0.6));
-      needles(ctx, cx, y, x1, y1, 11, 2.3, k);
+/**
+ * The end of a spruce bough: a leader with side twigs that carry twigs of their
+ * own, all furred with needles, the outermost pale with the year's growth. No
+ * two of them are the same length and some are missing, or a tree made of a few
+ * hundred of these looks knitted.
+ */
+function paintBough(ctx, { twigs, wide, lean, bare = 0.1 }) {
+  const steps = 8, stem = [[CELL / 2, CELL - 2]]; let x = CELL / 2, y = CELL - 2, dir = lean * 0.4;
+  for (let i = 0; i < steps; i++) { dir += rnd(-0.1, 0.1) - (dir - lean * 0.3) * 0.2; x += Math.sin(dir) * (CELL - 22) / steps; y -= Math.cos(dir) * (CELL - 22) / steps; stem.push([x, y]); }
+  const at = (t) => { const f = Math.min(steps - 1e-3, t * steps), i = Math.floor(f); return [stem[i][0] + (stem[i + 1][0] - stem[i][0]) * (f - i), stem[i][1] + (stem[i + 1][1] - stem[i][1]) * (f - i)]; };
+  const inside = (px, py) => px > 9 && px < CELL - 9 && py > 9 && py < CELL - 6, runs = [];
+  for (let i = 0; i < twigs; i++) {
+    if (rand() < bare) continue;
+    const t = 0.05 + 0.88 * (i + rnd(0, 0.9)) / twigs, side = i % 2 ? 1 : -1, [px, py] = at(t), a = side * rnd(0.62, 1.12) + lean * 0.3, z = rand();
+    let l = CELL * wide * (Math.min(1, 0.55 + 1.6 * t) * (1 - t) ** 0.62 + 0.08) * rnd(0.62, 1.12);
+    while (l > 14 && !inside(px + Math.sin(a) * l, py - Math.cos(a) * l)) l *= 0.94;
+    const sag = -side * rnd(0.1, 0.34), qx = px + Math.sin(a) * l * 0.55, qy = py - Math.cos(a) * l * 0.55, rx = qx + Math.sin(a + sag) * l * 0.45, ry = qy - Math.cos(a + sag) * l * 0.45;
+    runs.push({ z, from: [px, py], mid: [qx, qy], to: [rx, ry] });
+    for (let s = 0.28; s < 0.95; s += rnd(15, 26) / Math.max(30, l)) {
+      const sx = s < 0.55 ? px + (qx - px) * s / 0.55 : qx + (rx - qx) * (s - 0.55) / 0.45, sy = s < 0.55 ? py + (qy - py) * s / 0.55 : qy + (ry - qy) * (s - 0.55) / 0.45;
+      const b = a + (rand() < 0.5 ? -1 : 1) * rnd(0.5, 0.95), m = Math.min(34, l * 0.34) * rnd(0.6, 1.15) * (1.15 - 0.5 * s), ex = sx + Math.sin(b) * m, ey = sy - Math.cos(b) * m;
+      if (inside(ex, ey)) runs.push({ z: z + rnd(-0.25, 0.25), from: [sx, sy], mid: [(sx + ex) / 2, (sy + ey) / 2], to: [ex, ey] });
     }
-    needles(ctx, cx, CELL - 6, cx, 14, 13, 2.4, k);
+  }
+  for (let i = 0; i < steps; i++) stroke(ctx, ...stem[i], ...stem[i + 1], 4.4 - 0.45 * i, shade(TWIG, 0.6));
+  runs.push({ z: 0.75, from: at(0.55), mid: at(0.78), to: at(0.999) });
+  runs.sort((p, q) => p.z - q.z);
+  for (const { z, from, mid, to } of runs) {
+    const k = 0.5 + 0.62 * z;
+    stroke(ctx, ...from, ...mid, 2, shade(TWIG, 0.55)); needles(ctx, ...from, ...mid, 9.5, 2.3, k * 0.88); needles(ctx, ...mid, ...to, 9, 2.3, k * 1.12, 0.06);
   }
 }
 
-// The same branch from the side: the limb runs up the left of the cell and its
-// twigs hang to the right of it, which is down once the card is planted.
-function paintCurtain(ctx) {
-  const x = 24;
-  for (const [k, n] of [[0.6, 8], [1, 9]]) {
-    for (let i = 0; i < n; i++) {
-      const t = (i + rnd(0.1, 0.9)) / n, y = CELL - 8 - t * (CELL - 24);
-      const l = (CELL - 40) * Math.pow(1 - t, 0.5) * (0.5 + 0.5 * Math.sin(Math.PI * Math.min(1, 0.25 + t))) * rnd(0.42, 1);
-      const x1 = x + l, y1 = y - l * rnd(0.12, 0.42);
-      needles(ctx, x, y, x1, y1, 12, 2.6, k);
-    }
-  }
-  stroke(ctx, x, CELL, x, 8, 5, shade(TWIG, 0.7));
-  needles(ctx, x, CELL - 4, x, 8, 13, 2.4, 1.1);
-}
-
-// Pine: bursts of long needles at the ends of forked twigs, apart from each
-// other for the same reason the leafy shoots are.
+// Pine: long needles in brushes at the ends of forked twigs, each brush
+// standing up from its twig like a flame.
 function paintTuft(ctx) {
   const cx = CELL / 2, bursts = [];
-  for (let tries = 0; bursts.length < 15 && tries < 900; tries++) {
-    const r = rnd(17, 27), x = rnd(r + 3, CELL - r - 3), y = rnd(r + 3, CELL * 0.78);
-    if (Math.hypot((x - cx) / 118, (y - CELL * 0.52) / 128) > 1 || bursts.some((b) => Math.hypot(b[0] - x, b[1] - y) < (b[2] + r) * 0.86)) continue;
+  for (let tries = 0; bursts.length < 26 && tries < 1500; tries++) {
+    const r = rnd(24, 38), x = rnd(r * 0.8, CELL - r * 0.8), y = rnd(r + 3, CELL * 0.82);
+    if (Math.hypot((x - cx) / 122, (y - CELL * 0.52) / 126) > 1 || bursts.some((b) => Math.hypot(b[0] - x, b[1] - y) < (b[2] + r) * 0.46)) continue;
     bursts.push([x, y, r, rand()]);
   }
   for (const [x, y] of bursts) {
-    ctx.strokeStyle = shade(TWIG, 0.75); ctx.lineWidth = 2.6; ctx.beginPath();
+    ctx.strokeStyle = shade(TWIG, 0.7); ctx.lineWidth = 2.8; ctx.beginPath();
     ctx.moveTo(cx, CELL); ctx.quadraticCurveTo(cx + (x - cx) * 0.25, (CELL + y) / 2, x, y); ctx.stroke();
   }
   bursts.sort((a, b) => a[3] - b[3]);
-  for (const [x, y, r, z] of bursts) for (let i = 0; i < 64; i++) {
-    const a = rand() * TAU, l = r * rnd(0.6, 1.1), up = 0.5 + 0.5 * Math.cos(a);
-    stroke(ctx, x, y, x + Math.sin(a) * l, y - Math.cos(a) * l, 2.4, shade(NEEDLE, (0.5 + 0.4 * z + 0.32 * up) * rnd(0.8, 1.15), rnd(-0.04, 0.12)));
+  for (const [x, y, r, z] of bursts) {
+    const lean = (x - cx) / CELL * 1.3, all = Array.from({ length: 84 }, () => { const off = rnd(-1, 1); return { a: lean + off * Math.abs(off) ** 0.25 * 2.1, off, l: r * rnd(0.45, 1.22) * (1 - 0.3 * off * off), k: rand() }; }).sort((p, q) => Math.abs(q.off) - Math.abs(p.off));
+    for (const { a, off, l, k } of all) stroke(ctx, x, y, x + Math.sin(a) * l, y - Math.cos(a) * l, 2.1, shade(NEEDLE, (0.5 + 0.5 * z + 0.24 * (1 - Math.abs(off))) * (0.72 + 0.6 * k), rnd(-0.04, 0.1)));
   }
 }
 
@@ -184,21 +204,20 @@ function paintSolid(ctx) {
   // Leaves edge to edge.
   ctx.save(); ctx.beginPath(); ctx.rect(half, 0, half, CELL); ctx.clip();
   ctx.fillStyle = shade(LEAF, 0.42); ctx.fillRect(half, 0, half, CELL);
-  const leaves = [];
   for (let i = 0; i < 1500; i++) {
-    const l = rnd(8, 14);
-    leaves.push({ x: half + rand() * half, y: rand() * (CELL + 20), angle: rnd(-1.6, 1.6), length: l, width: l * 0.5, z: rand() * 0.8 });
+    const l = rnd(8, 14), a = rand() * TAU, w = l * rnd(0.1, 0.32);
+    leaf(ctx, half + rand() * half, rand() * CELL, Math.sin(a) * l, -Math.cos(a) * l, Math.cos(a) * w, Math.sin(a) * w, 0.4 + 0.5 * i / 1500 + rnd(-0.1, 0.1), rnd(-0.06, 0.1));
   }
-  paintLeaves(ctx, leaves); ctx.restore();
+  ctx.restore();
 }
 
 /** Leaves and needles of a temperate wood; desertFoliage.js has another set. */
 export const WOODLAND = {
-  [CELLS.spray]: (ctx) => paintSpray(ctx, { shoots: 9, fan: 1.0, leafLength: 14, gap: 7, spread: 0.85, width: 1.0, thick: 3 }),
-  [CELLS.loose]: (ctx) => paintSpray(ctx, { shoots: 7, fan: 1.05, leafLength: 14, gap: 8, spread: 0.95, width: 1.0, thick: 2 }),
-  [CELLS.fine]: (ctx) => paintSpray(ctx, { shoots: 11, fan: 0.92, leafLength: 10.5, gap: 5.5, spread: 1.0, width: 1.0, thick: 4 }),
-  [CELLS.hanging]: (ctx) => paintSpray(ctx, { shoots: 9, fan: 0.52, leafLength: 11.5, gap: 6, spread: 0.75, width: 0.72, thick: 3 }),
-  [CELLS.fan]: paintFan, [CELLS.curtain]: paintCurtain, [CELLS.solid]: paintSolid, [CELLS.tuft]: paintTuft,
+  [CELLS.spray]: (ctx) => paintCluster(ctx, { tufts: 44, apart: 18, each: 8, long: 20, fat: 0.62, lobes: 0.8 }),
+  [CELLS.loose]: (ctx) => paintCluster(ctx, { tufts: 30, apart: 27, each: 4, long: 15, fat: 0.46, lobes: 0.7, pairs: 3 }),
+  [CELLS.fine]: (ctx) => paintCluster(ctx, { tufts: 76, apart: 13, each: 8, long: 14, fat: 0.68, lobes: 0.85 }),
+  [CELLS.hanging]: (ctx) => paintCluster(ctx, { tufts: 80, apart: 13, each: 7, long: 14, fat: 0.8, lobes: 0.25, plume: 0.85, wide: 0.34 }),
+  [CELLS.fan]: (ctx) => paintBough(ctx, { twigs: 17, wide: 0.46, lean: 0.1 }), [CELLS.curtain]: (ctx) => paintBough(ctx, { twigs: 13, wide: 0.52, lean: -0.5, bare: 0.2 }), [CELLS.solid]: paintSolid, [CELLS.tuft]: paintTuft,
 };
 
 export function makeFoliageAtlas(paint = WOODLAND) {
