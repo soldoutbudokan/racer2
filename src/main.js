@@ -717,12 +717,12 @@ function addPlayerCar(ctx, bindings, color, gridIdx, archetype = 'gt') {
   const spawn = gridSpawn(ctx.track, gridIdx, car.stance);
   car.reset(spawn.position, spawn.yaw);
   const input = createInput(bindings);
-  // The cameras hang off the chassis origin, which is each car's centre of
-  // mass; camera.js lifts them by however far that sits below the height its
+  // The cameras behind a car hang off the chassis origin, which is its centre
+  // of mass; camera.js lifts them by however far that sits below the height its
   // presets were tuned at, so a low formula car and a tall rally car are both
-  // framed from the same height over the road.
+  // framed from the same height over the road. The onboard one is the car's own.
   const chase = createChaseCamera(playerIdx === 0 ? ctx.camera : ctx.camera2, {
-    hoodForward: car.spec.hoodForward ?? 0.25,
+    onboard: car.spec.onboard,
     chassisHeight: car.stance.chassisHeight,
     track: () => ctx.track,
     poses: () => ctx.cars.map((c) => c.car.pose),

@@ -3,12 +3,15 @@ import { createTvCamera } from './tvCamera.js';
 
 /**
  * A player's camera. Four modes, in the order the key goes through them:
- *   0 - chase (behind & above, lag for speed feel)
- *   1 - hood (close-to-bumper view)
- *   2 - cinematic (wider, slightly orbital)
+ *   0 - chase (low and close behind, the car large in the picture)
+ *   1 - onboard (fixed to the car, looking out over its bonnet)
+ *   2 - wide (farther back and higher)
  *   3 - television (from beside the track, tvCamera.js)
  *
- * Smoothing uses critically-damped springs for both position and look-at.
+ * Behind the car, what is eased is the way from the car to the camera and to
+ * the point it looks at: it swings out in a bend and falls back a little under
+ * power. Easing the places themselves would leave the camera behind by a fixed
+ * time, which at speed is a long way: at 200 km/h it stood 18 m back.
  */
 // The presets were tuned when every chassis origin rode 0.677 m above the
 // road (the stance before 2026-10-18: tyre radius 0.36, the suspension
@@ -20,10 +23,11 @@ export const CAMERA_DATUM = 0.677;
 export const TV = 3;
 
 /**
+ * @param {number[]} onboard      where the car carries its own camera: metres above the road, and ahead of its origin
  * @param {() => object} track    the circuit being driven, for the cameras beside it
  * @param {() => object[]} poses  where every car is drawn, likewise
  */
-export function createChaseCamera(camera, { hoodForward = 0.25, chassisHeight = CAMERA_DATUM, track = null, poses = null } = {}) {
+export function createChaseCamera(camera, { onboard = [1.32, 0.35], chassisHeight = CAMERA_DATUM, track = null, poses = null } = {}) {
   let mode = 0;
   const tv = createTvCamera(camera, poses);
   const targetPos = new THREE.Vector3();
@@ -35,13 +39,11 @@ export function createChaseCamera(camera, { hoodForward = 0.25, chassisHeight = 
   const tmpQ = new THREE.Quaternion();
   const tmpV = new THREE.Vector3();
   const fwd = new THREE.Vector3();
-  const right = new THREE.Vector3();
-  const up = new THREE.Vector3(0, 1, 0);
 
   const presets = [
-    { dist: 7.2,  height: 2.7, lookHeight: 1.0, fov: 62, lag: 0.18 },
-    { dist: 0.0,  height: 1.05, lookHeight: 1.05, fov: 72, lag: 0.04, hood: true },
-    { dist: 10.0, height: 4.0, lookHeight: 1.2, fov: 56, lag: 0.32 },
+    { dist: 6.2, height: 1.7, lookHeight: 1.0, fov: 62, lag: 0.18 },
+    { fov: 70, lag: 0, fixed: true },
+    { dist: 11.0, height: 3.0, lookHeight: 1.0, fov: 60, lag: 0.24 },
   ];
 
   function update(dt, body, speed) {
@@ -53,40 +55,28 @@ export function createChaseCamera(camera, { hoodForward = 0.25, chassisHeight = 
     // Build a local frame from the chassis orientation
     tmpQ.set(body.quaternion.x, body.quaternion.y, body.quaternion.z, body.quaternion.w);
     fwd.set(0, 0, 1).applyQuaternion(tmpQ).normalize();
-    right.crossVectors(up, fwd).normalize();
 
     // See CAMERA_DATUM: lift by however far this car's origin sits below
     // the height the presets were tuned at.
     const lift = CAMERA_DATUM - chassisHeight;
-    if (p.hood) {
-      // Hood: sit on the chassis, look forward
-      targetPos.set(body.position.x, body.position.y + p.height + lift, body.position.z)
-        .add(fwd.clone().multiplyScalar(hoodForward));
-      targetLook.copy(targetPos).add(fwd.clone().multiplyScalar(8));
+    if (p.fixed) {
+      targetPos.set(0, onboard[0] - chassisHeight, 0).addScaledVector(fwd, onboard[1]);
+      targetLook.copy(targetPos).addScaledVector(fwd, 8); targetLook.y -= 0.45;
     } else {
-      // Chase: distance grows slightly with speed (cinematic dolly-zoom feel)
-      const dynDist = p.dist + Math.min(2.5, speed * 0.04);
-      const dynHeight = p.height + lift + Math.min(0.8, speed * 0.012);
-      targetPos.copy(body.position)
-        .add(fwd.clone().multiplyScalar(-dynDist))
-        .add(up.clone().multiplyScalar(dynHeight));
-      targetLook.copy(body.position)
-        .add(fwd.clone().multiplyScalar(2.0))
-        .add(up.clone().multiplyScalar(p.lookHeight + lift));
+      // A little farther off at speed (km/h).
+      const fast = Math.min(1, speed / 220);
+      targetPos.set(0, p.height + lift + 0.3 * fast, 0).addScaledVector(fwd, -(p.dist + 1.7 * fast));
+      targetLook.set(0, p.lookHeight + lift, 0).addScaledVector(fwd, 2);
     }
 
-    if (!initialised) {
-      currentPos.copy(targetPos);
-      currentLook.copy(targetLook);
-      initialised = true;
-    }
     // Critically damped spring (frame-rate independent)
-    const a = 1 - Math.exp(-dt / Math.max(0.001, p.lag));
+    const a = initialised && p.lag ? 1 - Math.exp(-dt / p.lag) : 1;
+    initialised = true;
     currentPos.lerp(targetPos, a);
     currentLook.lerp(targetLook, Math.min(1, a * 1.4));
 
-    camera.position.copy(currentPos);
-    camera.lookAt(currentLook);
+    camera.position.copy(body.position).add(currentPos);
+    camera.lookAt(tmpV.copy(body.position).add(currentLook));
   }
 
   function setMode(to) {

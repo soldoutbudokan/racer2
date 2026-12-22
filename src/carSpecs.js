@@ -36,7 +36,7 @@ import { DEFAULT_CG_HEIGHT } from './stance.js';
 const SHARED = {
   cgHeight: DEFAULT_CG_HEIGHT,   // centre of mass above the road, m (stance.js)
   trackWidth: 1.72,              // m between the tyre centres
-  hoodForward: 0.25,             // hood camera's seat ahead of the chassis origin, m
+  onboard: [1.32, 0.35],         // the onboard camera: metres above the road, and ahead of the centre of mass
   reverseRatio: 3.3,
   drivelineEff: 0.88,
   airDensity: 1.225,
@@ -80,7 +80,7 @@ export const CAR_SPECS = Object.freeze({
   // is dependable, and it is what the other five are measured against. Sixth
   // is an overdrive: it tops out in fifth.
   gt: profile('gt', {
-    wheelbase: 2.75, massKg: 1300, cgHeight: 0.50, trackWidth: 1.84, hoodForward: 0.55,
+    wheelbase: 2.75, massKg: 1300, cgHeight: 0.50, trackWidth: 1.84, onboard: [1.32, 0.35],
     chassisHalf: { x: 0.94, y: 0.32, z: 2.28 },
     idleRpm: 1200, redlineRpm: 8200, shiftUpRpm: 7900, shiftDownRpm: 3600, shiftTime: 0.14,
     torqueCurve: [[1200, 420], [2500, 520], [4000, 545], [5800, 565],
@@ -102,7 +102,7 @@ export const CAR_SPECS = Object.freeze({
   // price is a 230 km/h ceiling, the longest stops in the field and a nose
   // that pushes when it is hurried.
   hatch: profile('hatch', {
-    wheelbase: 2.50, massKg: 1230, cgHeight: 0.58, trackWidth: 1.72, hoodForward: 0.55,
+    wheelbase: 2.50, massKg: 1230, cgHeight: 0.58, trackWidth: 1.72, onboard: [1.50, 0.45],
     chassisHalf: { x: 0.88, y: 0.34, z: 1.95 },
     idleRpm: 1000, redlineRpm: 6800, shiftUpRpm: 6400, shiftDownRpm: 3000, shiftTime: 0.12,
     torqueCurve: [[1000, 310], [2200, 520], [2800, 580], [4500, 580],
@@ -126,7 +126,7 @@ export const CAR_SPECS = Object.freeze({
   // air with that wing stack, so it tops out lowest and the straights belong
   // to others, and off the asphalt it is helpless.
   'open-wheel': profile('open-wheel', {
-    wheelbase: 2.90, massKg: 800, cgHeight: 0.40, trackWidth: 1.72, hoodForward: 0.10,
+    wheelbase: 2.90, massKg: 800, cgHeight: 0.40, trackWidth: 1.72, onboard: [1.18, -0.75],
     // Wide tyres and an underbody that throws the air upward: the plume behind a
     // single-seater stands two or three cars high (rain/spray.js).
     spray: { lift: 1.6, water: 1.35 },
@@ -154,7 +154,7 @@ export const CAR_SPECS = Object.freeze({
   // street tyres ride the grass better than anything but the rally car. The
   // hard car.
   muscle: profile('muscle', {
-    wheelbase: 2.95, massKg: 1600, cgHeight: 0.58, trackWidth: 1.78, hoodForward: 0.40,
+    wheelbase: 2.95, massKg: 1600, cgHeight: 0.58, trackWidth: 1.78, onboard: [1.44, 0.30],
     chassisHalf: { x: 0.95, y: 0.34, z: 2.42 },
     idleRpm: 800, redlineRpm: 6200, shiftUpRpm: 5800, shiftDownRpm: 2200, shiftTime: 0.38,
     torqueCurve: [[800, 600], [1800, 820], [2800, 940], [3800, 980],
@@ -180,7 +180,7 @@ export const CAR_SPECS = Object.freeze({
   // fronts (gripBalance 1.03): at 0.97 it swung round 19 deg when it lifted
   // in a 160 km/h bend.
   roadster: profile('roadster', {
-    wheelbase: 2.40, massKg: 820, cgHeight: 0.46, trackWidth: 1.68, hoodForward: 0.40,
+    wheelbase: 2.40, massKg: 820, cgHeight: 0.46, trackWidth: 1.68, onboard: [1.28, -0.55],
     chassisHalf: { x: 0.90, y: 0.28, z: 1.95 },
     idleRpm: 1100, redlineRpm: 8800, shiftUpRpm: 8400, shiftDownRpm: 3800, shiftTime: 0.20,
     torqueCurve: [[1200, 200], [3000, 255], [5000, 272], [6800, 264],
@@ -204,7 +204,7 @@ export const CAR_SPECS = Object.freeze({
   // compound, so the GT3 and the formula car hold more mid-corner. Seventh is
   // an overdrive.
   supercar: profile('supercar', {
-    wheelbase: 2.80, massKg: 1480, cgHeight: 0.50, trackWidth: 1.86, hoodForward: 0.60,
+    wheelbase: 2.80, massKg: 1480, cgHeight: 0.50, trackWidth: 1.86, onboard: [1.30, 0.40],
     chassisHalf: { x: 0.96, y: 0.30, z: 2.30 },
     idleRpm: 1000, redlineRpm: 8800, shiftUpRpm: 8400, shiftDownRpm: 3400, shiftTime: 0.10,
     torqueCurve: [[1000, 460], [2500, 820], [4500, 900], [6500, 850],

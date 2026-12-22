@@ -80,7 +80,7 @@ of on the page.
 wait, and the sound goes quiet. The time spent paused is not counted against
 the lap.
 
-`C` goes through four views: behind the car, over its bonnet, a wider one, and
+`C` goes through four views: behind the car, on board, farther back, and
 television cameras that stand beside the track and follow it round the lap.
 
 ## Modes & driving aids
