@@ -54,6 +54,8 @@ float crownSun( vec3 p, vec3 l, vec2 radii ) {
 }
 `;
 
+const WAX = '0.028';
+
 // Replaces the Lambert light model. crownLit is the sun's transmittance,
 // crownAo what is left of the sky, crownLeaf 1 on leaves and 0 on wood.
 export const LEAF_LIGHTS = /* glsl */`
@@ -71,7 +73,8 @@ void RE_Direct_Lambert( const in IncidentLight directLight, const in vec3 geomet
 }
 void RE_IndirectDiffuse_Lambert( const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight ) {
 	float sky = 0.5 + 0.5 * dot( geometryNormal, viewMatrix[ 1 ].xyz );
-	reflectedLight.indirectDiffuse += ( irradiance + PI * 0.38 * mix( uSkyDown, uSkyUp, sky ) ) * crownAo * BRDF_Lambert( material.diffuseColor );
+	// Leaves are waxy: whatever their colour, a little of the sky comes back plain.
+	reflectedLight.indirectDiffuse += ( irradiance + PI * 0.38 * mix( uSkyDown, uSkyUp, sky ) ) * crownAo * BRDF_Lambert( material.diffuseColor + ${WAX} * crownLeaf );
 }
 #define RE_Direct				RE_Direct_Lambert
 #define RE_IndirectDiffuse		RE_IndirectDiffuse_Lambert
