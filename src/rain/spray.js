@@ -182,14 +182,15 @@ void main() {
  * The frame seen through the gathered spray: a function for the final colour
  * pass (postfx.js), which is GLSL ES 1.0 and so has no `textureSize`.
  *
- * The small buffer has to be brought up to the frame's size. Of the four small
- * pixels round this one, those that looked at the same distance count for more,
- * so a car's outline is not fringed with mist from beyond it.
+ * The small buffer has to be brought up to the frame's size, along a smooth
+ * curve through the nine small pixels round this one. Those that looked at the
+ * same distance count for more, so a car's outline is not fringed with mist
+ * from beyond it.
  *
  * Mist is drops, and near a tyre one can all but see them. No small buffer
  * holds anything that fine, so each pixel of the frame looks a little to one
- * side of where it should: the plume's edges break up into specks. They are
- * other drops by the next frame, as they would be.
+ * side of where it should: that gives the plume a grain. It is another by the
+ * next frame, as it would be.
  */
 export const MIST_GLSL = /* glsl */`
 uniform float uMist;
@@ -204,9 +205,10 @@ float mistRange( const in vec2 uv ) {
 	return uNearFar.x * uNearFar.y / ( uNearFar.y - z * ( uNearFar.y - uNearFar.x ) );
 }
 vec3 throughMist( const in vec3 color, const in vec2 uv ) {
+	vec4 plain = texture2D( tThick, uv );
+	if ( plain.r + plain.g + plain.a < 1e-4 ) return color;
 	float here = mistRange( uv );
 	// Only where there is mist: a lamp's glow is light without any water in it.
-	vec4 plain = texture2D( tThick, uv );
 	float much = smoothstep( 0.02, 0.30, plain.a ) * ( 1.0 - smoothstep( 1.1, 2.6, max( plain.r, plain.g ) / max( plain.a, 1e-3 ) ) );
 	vec2 own = gl_FragCoord.xy / 256.0 + uSpeck, one = vec2( 0.0 );
 	if ( much > 0.0 ) {
@@ -216,13 +218,13 @@ vec3 throughMist( const in vec3 color, const in vec2 uv ) {
 		float apart = max( abs( mistRange( uv + way ) - here ), abs( mistRange( uv - way ) - here ) ) / here;
 		one *= 1.0 - smoothstep( 0.02, 0.05, apart );
 	}
-	vec2 at = uv * uThickSize - 0.5 + one * 2.6, base = floor( at ), f = at - base;
+	vec2 at = uv * uThickSize + one * 1.1, base = floor( at ) + 0.5, f = at - base;
 	vec4 sum = vec4( 0.0 );
 	float total = 0.0;
-	for ( int y = 0; y < 2; y ++ ) for ( int x = 0; x < 2; x ++ ) {
-		vec2 o = vec2( float( x ), float( y ) );
-		vec2 p = ( base + o + 0.5 ) / uThickSize;
-		vec2 w = mix( 1.0 - f, f, o );
+	for ( int y = - 1; y <= 1; y ++ ) for ( int x = - 1; x <= 1; x ++ ) {
+		vec2 o = vec2( float( x ), float( y ) ), e = abs( o - f );
+		vec2 p = ( base + o ) / uThickSize;
+		vec2 w = mix( 0.5 * ( 1.5 - e ) * ( 1.5 - e ), 0.75 - e * e, step( e, vec2( 0.5 ) ) );
 		float weight = ( w.x * w.y + 0.002 ) / ( 0.02 + abs( mistRange( p ) - here ) / here );
 		sum += texture2D( tThick, p ) * weight;
 		total += weight;

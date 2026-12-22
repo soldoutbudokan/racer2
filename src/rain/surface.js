@@ -138,7 +138,8 @@ if ( uWet > 0.0 ) {
 		vec3 drops = wetDrops( wetAt.xz * 5.1, uStormTime * 1.7, toward, vec2( wide, tall ) * 5.1 )
 			+ wetDrops( wetAt.zx * 7.7 + 5.2, uStormTime * 2.1 + 0.37, toward.yx, vec2( wide, 0.7 * tall ) * 7.7 );
 		lean += drops.xy * wetStill * mix( 0.05, 0.16, wetGloss );
-		wetCrown = drops.z * showing * 0.0065 / wide;
+		// Through a long lens each would be a white disc, and they are not that white.
+		wetCrown = drops.z * showing * 0.0065 / wide * mix( 0.22, 1.0, smoothstep( 0.0003, 0.0009, uPixel ) );
 	}
 	#ifdef WET_LAWN
 		wetGloss *= 1.0 - townLawn;

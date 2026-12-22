@@ -165,7 +165,7 @@ function wheelMaterial(map, style) {
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
 	if ( abs( vPlace.w - 2.0 ) < 0.5 ) normal = normalize( mix( normal, normalize( ( viewMatrix * vec4( vUpright * through, 0.0 ) ).xyz ), 0.45 + 0.55 * seenThrough ) );`)
       // Inside the arch and the barrel little sky gets in.
-      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nfloat open = mix( 0.45, 0.85, smoothstep( 0.16, 0.24, vSurface.z ) ) * ( 1.0 - 0.35 * seenThrough );\nreflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open;');
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nfloat open = mix( 0.45, 0.85, smoothstep( 0.16, 0.24, vSurface.z ) ) * ( 1.0 - 0.35 * seenThrough );\nreflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open; reflectedLight.directSpecular *= 1.0 - 0.8 * uWet;');
     // The map is read inside an if, so its include has to be opened first.
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment);
   };

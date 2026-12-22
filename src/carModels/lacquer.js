@@ -125,7 +125,7 @@ export function paintMaterial(map, place, flake = 0) {
         'clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );',
         /* glsl */`clearcoatRadiance += uPlace < 0.0 ? getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness )
 			: carSees( inverseTransformDirection( reflect( - geometryViewDir, geometryClearcoatNormal ), viewMatrix ) );`))
-      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nfloat open = carOpen( nWorld );\nreflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open;');
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nfloat open = carOpen( nWorld );\nreflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open; reflectedLight.directSpecular *= 1.0 - 0.8 * uWet;');
   };
   m.customProgramCacheKey = () => 'car-paint';
   return m;
@@ -184,7 +184,7 @@ export function kitMaterial() {
 	}`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSurface; uniform float uWet;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vSurface.x * ( 1.0 - 0.45 * uWet );').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSurface.y;')
-      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nfloat open = mix( 0.25, 1.0, smoothstep( - 0.42, 0.30, vSurface.z ) );\nreflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open;');
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nfloat open = mix( 0.25, 1.0, smoothstep( - 0.42, 0.30, vSurface.z ) );\nreflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open; reflectedLight.directSpecular *= 1.0 - 0.8 * uWet;');
   };
   kit.customProgramCacheKey = () => 'car-kit';
   return kit;

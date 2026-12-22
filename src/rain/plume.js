@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { rainBillows } from './noise.js';
-import { storm } from './shared.js';
 
 /**
  * The water close behind the cars near a camera that travels with one.
@@ -33,7 +32,6 @@ void main() {
 const FRAGMENT = /* glsl */`
 precision highp sampler3D;
 uniform sampler3D tBillows;
-uniform sampler2D tStormNoise;
 uniform highp sampler2D tDepth;
 uniform vec2 uTexel, uNearFar;
 uniform vec3 uRoad, uAhead, uRight, uSky;
@@ -73,7 +71,9 @@ void main() {
 	float t0 = max( max( lo.x, lo.y ), max( lo.z, 0.8 ) );
 	float t1 = min( min( hi.x, hi.y ), min( hi.z, behind / max( - dot( way, vec3( viewMatrix[ 0 ].z, viewMatrix[ 1 ].z, viewMatrix[ 2 ].z ) ), 1e-3 ) ) );
 	if ( t1 <= t0 ) discard;
-	float gap = max( ${STEP.toFixed(2)}, ( t1 - t0 ) / ${STEPS.toFixed(1)} ), t = t0 + gap * ( 0.2 + 0.6 * texelFetch( tStormNoise, ( ivec2( gl_FragCoord.xy ) + ivec2( uGrow.y * 7.0, uGrow.y * 3.0 ) ) & 255, 0 ).a );
+	// Each pixel starts a little further along than the next, in an order of which
+	// any nine together cover the whole step, and nine are what the frame mixes.
+	float gap = max( ${STEP.toFixed(2)}, ( t1 - t0 ) / ${STEPS.toFixed(1)} ), t = t0 + gap * fract( 52.9829189 * fract( dot( gl_FragCoord.xy + 5.588238 * uGrow.y, vec2( 0.06711056, 0.00583715 ) ) ) );
 	vec3 light = vec3( 0.0 ); float thick = 0.0;
 	for ( int i = 0; i < ${STEPS}; i ++, t += gap ) {
 		if ( t > t1 ) break;
@@ -91,7 +91,7 @@ void main() {
 
 export function createPlumes(soft, uSky) {
   const geometry = new THREE.BoxGeometry(2 * X, Y, BACK + 0.4).translate(0, Y / 2, (BACK - 0.4) / 2), group = new THREE.Group(), plumes = new Map(), idle = [], at = new THREE.Vector3();
-  const shared = { ...soft, uSky, tBillows: { value: rainBillows() }, tStormNoise: storm.tStormNoise };
+  const shared = { ...soft, uSky, tBillows: { value: rainBillows() } };
   function make() {
     const uniforms = {
       ...shared,
