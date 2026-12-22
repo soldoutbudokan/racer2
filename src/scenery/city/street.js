@@ -157,5 +157,5 @@ export function furnish(group, plan, lap, { f, signs, shops, crowd }, busy) {
     for (const e of [1, -1]) for (let t = 9 + r() * 5; t < st.length - 9; t += 5.7 + r() * 0.7) { const off = e * (st.half - 1.15), x = st.x + st.dx * t - st.dz * off, z = st.z + st.dz * t + st.dx * off, near = plan.near(x, z); if (near < armco + 11 || near > 118 || r() > 0.42 + quiet * 0.4) continue; cars.add(x, z, Math.atan2(st.dx, st.dz) + (e > 0 ? 0 : Math.PI) + (r() - 0.5) * 0.04, { y: 0.0, kind: [0, 1, 3, 1, 0, 4][Math.floor(r() * 5.4)] }); }
   }
   cars.finish();
-  return { keepOff, flowers };
+  return { keepOff, flowers, parkStreets: cars.show };
 }

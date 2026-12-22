@@ -181,7 +181,7 @@ const FACE = /* glsl */`{
 	vec2 lane = p + vBay.z * vec2( 0.37, 0.11 );
 	vec4 broad = texture2D( gritMap, lane / 11.0 ), fine = texture2D( gritMap, lane / 1.7 ), run = texture2D( gritMap, vec2( lane.x / 2.9, lane.y / 47.0 ) );
 	vec3 paint = wall.rgb * vPaint.rgb * vPaint.rgb;
-	paint *= 1.0 + ( fine.r - 0.5 ) * 0.16 + ( broad.b - 0.5 ) * 0.22 * joint.w;
+	paint *= 1.0 + ( fine.r - 0.5 ) * 0.16 * smoothstep( 0.42, 0.8, wall.a ) + ( broad.b - 0.5 ) * 0.22 * joint.w;      // painted steel has no grain
 	if ( joint.z > 0.0 ) {
 		// Stones and panels: a line between them and a shade of their own each.
 		vec2 size = max( joint.xy, vec2( 1e-3 ) ), q = p; vec2 cell = floor( p / size );

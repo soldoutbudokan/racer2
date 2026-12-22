@@ -34,7 +34,7 @@ export function addTown(group, frames, D, lap, theme) {
   addStreetWall(group, 0, plan);
   const STEP = 2.5, count = Math.round(plan.lap / STEP);
   addFence(group, [1, -1].map((side) => ({ points: Array.from({ length: count + 1 }, (_, i) => { const p = plan.beside(i * plan.lap / count, side, THICK + 0.06); return { x: p.x, z: p.z, nx: -p.ox, nz: -p.oz }; }) })), { high: 3.5 });
-  const { footprints, busy } = addTrackside(group, lap, theme, D.id, { fabric, signs, crowd }, D), { keepOff, flowers } = furnish(group, plan, lap, { f: fabric, signs, shops, crowd }, busy);
+  const { footprints, busy, park } = addTrackside(group, lap, theme, D.id, { fabric, signs, crowd }, D), { keepOff, flowers, parkStreets } = furnish(group, plan, lap, { f: fabric, signs, shops, crowd }, busy);
   fabric.finish(group, 'town'); signs.finish(group); shops.finish(group); crowd.finish();
   const built = makeTaken(footprints), bay = addBay(group, plan);
   const forest = plantTown(group, plan, D.armco, { farBank: across.trees, flowers, keepOff: [(x, z) => Math.hypot(x - WHEEL_AT[0], z - WHEEL_AT[1]) < 32, (x, z) => built(x, z, 7), (x, z) => keepOff.some(([a, b, room]) => (x - a) ** 2 + (z - b) ** 2 < room * room)] });
@@ -47,8 +47,8 @@ export function addTown(group, frames, D, lap, theme) {
   const street = makeProbe(256), shores = makeProbe(256), [mx, mz] = onGrid(4, 0), middle = new THREE.Vector3(mx, 9, mz);
   skin.streetMap = street.texture; bay.material.shoreMap = shores.texture;       // own properties, so they are freed with the circuit
   town.stale = true; town.uStreet.value = 0;
-  function show(renderer) {
-    crowd.show(renderer); if (!town.stale) return;
+  function show(renderer, camera) {
+    crowd.show(renderer); park(camera); parkStreets(camera); if (!town.stale) return;
     town.stale = false; town.uStreet.value = bay.material.uniforms.uBay.value = 0;
     street.take(renderer, group, middle, [bay.water]); shores.take(renderer, group, bay.middle, [bay.water]);
     town.tStreet.value = street.texture; town.uStreet.value = 1; bay.material.uniforms.tBay.value = shores.texture; bay.material.uniforms.uBay.value = 1;

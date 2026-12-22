@@ -56,14 +56,15 @@ export function dressCircuit(group, lap, theme, D) {
   glass.uStreet.value = 0; glass.tStreet.value = null;       // no street for its windows to mirror
   const built = addTrackside(group, lap, theme, D.id, { fabric, signs, crowd }, D);
   fabric.finish(group, 'trackside'); signs.finish(group); crowd.finish();
-  return { ...built, show: crowd.show };
+  return { ...built, show(renderer, camera) { crowd.show(renderer); built.park(camera); } };
 }
 
 /**
  * @param {object} kit  { fabric, signs, crowd }: opened by the caller, who also finishes them
  * @returns {{ footprints, venues, lanes, busy, boards }}  ground that is built on (clearing.js): the pits, the stands and the rest;
- *   the buildings the circuit is known by; the lanes out to them, as lines of points; and the
- *   stretches of the lap that are taken, for each side
+ *   the buildings the circuit is known by; the lanes out to them, as lines of points; the
+ *   stretches of the lap that are taken, for each side; and `park(camera)`, for the parked cars
+ *   before a view is drawn (vehicles.js)
  */
 export function addTrackside(group, lap, theme, id, { fabric: f, signs, crowd }, D) {
   const r = makeRandom(`trackside ${id}`), { armco } = D, corners = cornersOf(lap), flags = makeFlags(group), { site, footprints } = makeSites({ lap, f, signs, crowd, group }), fences = { 1: [], [-1]: [] }, busy = { 1: [], [-1]: [] };
@@ -188,5 +189,5 @@ export function addTrackside(group, lap, theme, id, { fabric: f, signs, crowd },
     for (let k = 0; k < count; k++) { const x = x0 + e * k * 5.4, z = -7 - r() * 1.5, [wx, wz] = here.to(x, z); if (lap.clear(wx, wz) < armco + 8 || lap.clear(wx, wz) > armco + 40) break; f.begin(wx, wz, here.at[2], 20 + k); pagoda(f, r); footprints.push({ x: wx, z: wz, yaw: here.at[2], width: 5.4, depth: 5.4, minY: 0, maxY: 5.2 }); for (let q = 0; q < 3; q++) if (r() < 0.6) { const [px, pz] = here.to(x + (r() - 0.5) * 5, z + 3 + r() * 2.5); crowd.add({ x: px, y: 0, z: pz, yaw: r() * 6.28, standing: true }); } }
   }
   flags.finish();
-  return { footprints, venues: places.venues, lanes: places.lanes, busy, boards };
+  return { footprints, venues: places.venues, lanes: places.lanes, busy, boards, park: cars.show };
 }

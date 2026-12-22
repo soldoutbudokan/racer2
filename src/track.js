@@ -235,7 +235,7 @@ export function createTrack(scene, world, materials, def) {
   // are put in place before each view. What the GPU draws for itself once, it
   // draws before the first. How wide a pixel is comes last: those pictures have
   // their own.
-  scene.onBeforeRender = (renderer, _scene, camera) => { country?.show(renderer); forest?.show(renderer, camera); meadow?.show(camera); standing?.show(renderer); mirrored?.show(renderer); trackside?.show(renderer); town?.show(renderer); measurePixel(renderer, camera); };
+  scene.onBeforeRender = (renderer, _scene, camera) => { country?.show(renderer); forest?.show(renderer, camera); meadow?.show(camera); standing?.show(renderer); mirrored?.show(renderer); trackside?.show(renderer, camera); town?.show(renderer, camera); measurePixel(renderer, camera); };
   const town = theme.town ? addTown(group, frames, D, lap, theme) : null;
   if (town) forest = town.forest;
   if (theme.crosswalks) addCrosswalks(mark, frames, curvature, lineOffset, ROAD_WIDTH);

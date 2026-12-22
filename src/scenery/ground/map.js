@@ -107,7 +107,7 @@ export function makeGroundMap(frames, { half, beside, armco, line, traps = [] })
       object.updateWorldMatrix(true, true);
       object.traverse((mesh) => {
         const g = mesh.geometry, at = g?.getAttribute('position'), index = g?.index;
-        if (!mesh.isMesh || mesh.isInstancedMesh || !at) return;
+        if (!mesh.isMesh || mesh.isInstancedMesh || mesh.userData.parked || !at) return;      // under a parked car the grass goes on
         for (let t = 0; t + 2 < (index ? index.count : at.count); t += 3) {
           for (let c = 0; c < 3; c++) v[c].fromBufferAttribute(at, index ? index.getX(t + c) : t + c).applyMatrix4(mesh.matrixWorld);
           const [a, b, c] = v, area = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z);

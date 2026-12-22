@@ -109,8 +109,8 @@ export function addPlaces(id, { f, r, cars, site, lap, D, busy, fences }) {
     const list = []; for (let a = s - long / 2; a < s + long / 2;) {
       const at = site(a, side, gap + r() * 1.6, (r() - 0.5) * 0.22), tent = r() < 0.3; if (r() < 0.12) { a += 9; continue; }
       if (lap.clear(...at.to(0, -8)) < D.armco + 8) { a += 6; continue; }
-      at.open(number++); const b = camper({ f, out: at, r }, { tent }); list.push({ ...print(at, b, b.top), room: 5 }); a += (b.x1 - b.x0) + 0.8 + r() * r() * 7;
-      if (r() < 0.45) { const [x, z] = at.to(b.x0 + 2.2, b.z0 - 3.4); cars.add(x, z, at.at[2] + Math.PI / 2 + (r() - 0.5) * 0.3); }
+      at.open(number++); const b = camper({ f, out: at, r, cars }, { tent }); list.push({ ...print(at, b, b.top), room: 5 }); a += (b.x1 - b.x0) + 0.8 + r() * r() * 7;
+      if (r() < (b.towed ? 0.9 : tent ? 0.6 : 0.15)) { const [x, z] = at.to(b.x0 + 2.4, b.z0 - 1.6); cars.add(x, z, at.at[2] + Math.PI / 2 + (r() - 0.5) * 0.3); }
     }
     return list;
   }

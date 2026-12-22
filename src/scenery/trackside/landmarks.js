@@ -9,6 +9,8 @@
  */
 import { outline } from '../city/fabric.js';
 import { bannerSign, clockSign, placeName, postSign } from '../signs.js';
+import { CAMPER, CARAVAN, MOTORHOME } from './bodies.js';
+import { domeTent, tunnelTent } from './tents.js';
 
 const { rect, cut } = outline;
 const WOOD = 0x6e4c30, DARK = 0x4a3423, STONE = 0xa7a196, STEEL = 0xb4b8ba;
@@ -189,28 +191,25 @@ export function farm({ f, r }, { house = false, foot = 1.4 } = {}) {
   return { x0: -x - 9.5, x1: lx + 1, z0: house ? -d - 25 : -d - 1, z1: 2, top: 11 };
 }
 
-/** A motorhome with its awning out, or a tent beside a car: people who came for the whole weekend. */
-export function camper({ f, out, r }, { tent = false } = {}) {
+/** A motorhome, a caravan or a van to sleep in, with its awning out, or a tent: people who came for the whole weekend. */
+export function camper({ f, out, r, cars }, { tent = false } = {}) {
   const CLOTH = [0x2f5f7c, 0x9a4b2c, 0x54703f, 0xb99a3c, 0x7a7d80], cloth = CLOTH[Math.floor(r() * CLOTH.length)];
   if (tent) {
-    // A tunnel of cloth over hoops, the door toward the track.
-    const w = 1.5 + r() * 0.4, l = 3.6 + r(), n = 9, ring = (z, k) => Array.from({ length: n + 1 }, (_, i) => { const a = Math.PI * (1 - i / n); return [Math.cos(a) * w * k, Math.sin(a) * 1.75 * k, z]; });
-    f.skin([ring(0, 0.94), ring(-0.4, 1), ring(-l * 0.6, 1), ring(-l, 0.86), ring(-l - 0.7, 0.35)], 'plaster', { colour: cloth });
-    const door = ring(-0.02, 0.94); for (let i = 0; i < n; i++) f.sheet([0, 0, -0.02], door[i + 1], door[i], door[i], 'plaster', { colour: 0x23262a });
-    chairs(f, out, r, 0, 1.9, 2); return { x0: -w - 0.6, x1: w + 0.6, z0: -l - 0.8, z1: 2.6, top: 2 };
+    const { half, deep, high } = (r() < 0.55 ? tunnelTent : domeTent)(f, r, cloth);
+    chairs(f, out, r, 0, 1.9, 2); return { x0: -half, x1: half, z0: -deep, z1: 2.6, top: high };
   }
-  const white = [0xe9e7df, 0xdedcd3, 0xe3dccb][Math.floor(r() * 3)], band = [0x7d3a2c, 0x2f4c66, 0x5d6a5c, 0xa98a4f, 0x5a5d62][Math.floor(r() * 5)], l = 6.2 + r() * 2.2, w = 2.3, h = 2.95, x0 = -l / 2, x1 = l / 2, z = -0.6, back = z - w, tyre = 0x1b1b1c;
-  // It stands along the fence: the living part, the bunk over the cab, the cab itself.
-  const cab = x1 - 1.5; f.box(x0, 0.62, back, cab, h, z, 'metal', { colour: white, under: true }); f.box(cab, 1.95, back + 0.06, x1 - 0.35, h - 0.12, z - 0.06, 'metal', { colour: white, under: true });
-  f.sheet([cab, 0.5, z - 0.12], [x1, 0.5, z - 0.12], [x1 - 0.1, 1.12, z - 0.12], [cab, 1.95, z - 0.12], 'metal', { colour: white }); f.sheet([x1, 0.5, back + 0.12], [cab, 0.5, back + 0.12], [cab, 1.95, back + 0.12], [x1 - 0.1, 1.12, back + 0.12], 'metal', { colour: white }); f.sheet([x1, 0.5, z - 0.12], [x1, 0.5, back + 0.12], [x1 - 0.1, 1.12, back + 0.12], [x1 - 0.1, 1.12, z - 0.12], 'metal', { colour: white });
-  f.dim = 0.3; f.sheet([x1 - 0.1, 1.12, z - 0.12], [x1 - 0.1, 1.12, back + 0.12], [cab + 0.35, 1.95, back + 0.12], [cab + 0.35, 1.95, z - 0.12], 'metal', { colour: 0x1c2327 }); f.sheet([cab + 0.12, 1.14, z - 0.11], [x1 - 0.42, 1.14, z - 0.11], [cab + 0.42, 1.82, z - 0.11], [cab + 0.12, 1.86, z - 0.11], 'metal', { colour: 0x1c2327 }); f.dim = 0;
-  for (const s of [1, -1]) { const at = s > 0 ? z + 0.012 : back - 0.012, put = (a, b, y0, y1, colour) => f.sheet(...(s > 0 ? [[a, y0, at], [b, y0, at], [b, y1, at], [a, y1, at]] : [[b, y0, at], [a, y0, at], [a, y1, at], [b, y1, at]]), 'metal', { colour }); put(x0, cab, 1.18, 1.3, band); put(x0, cab, 1.36, 1.4, band); put(x0 + 0.5, x0 + 1.5, 1.62, 2.24, 0x1c2327); put(x0 + 2.0, x0 + 2.8, 1.62, 2.24, 0x1c2327); if (s > 0) put(x0 + 3.2, x0 + 3.86, 0.72, 2.55, 0xcfcdc4); }
-  for (const c of [x0 + 1.5, x1 - 0.85]) for (const s of [z - 0.1, back + 0.1]) f.rod([c, 0.34, s - 0.1], [c, 0.34, s + 0.1], 0.34, 0.34, 'plaster', { colour: tyre, sides: 10 }); f.box(x0 + 0.1, 0.3, back + 0.2, x1 - 0.3, 0.64, z - 0.2, 'plaster', { colour: 0x24262a });
-  f.box(x0 + 1.4, h, back + 0.6, x0 + 2.2, h + 0.16, back + 1.4, 'metal', { colour: 0xb9bcbc }); if (r() < 0.5) f.box(x0 + 3, h, back + 0.5, x0 + 3.9, h + 0.24, back + 1.2, 'metal', { colour: 0xcfd1d0 });
-  // The awning.
-  if (r() < 0.8) { const a0 = x0 + 0.5, a1 = a0 + 3.4, reach = 2.4, y0 = 2.62, y1 = 2.2; f.sheet([a0, y1, z + reach], [a1, y1, z + reach], [a1, y0, z], [a0, y0, z], 'plaster', { colour: cloth, both: true }); f.sheet([a0, y1 - 0.22, z + reach], [a1, y1 - 0.22, z + reach], [a1, y1, z + reach], [a0, y1, z + reach], 'plaster', { colour: cloth, both: true }); for (const c of [a0 + 0.05, a1 - 0.05]) f.rod([c, 0, z + reach - 0.05], [c, y1, z + reach - 0.05], 0.022, 0.022, 'metal', { colour: 0xc9cccc, sides: 5 }); chairs(f, out, r, a0 + 1.7, z + 1.5, 3, 0.6); }
-  else chairs(f, out, r, 0, 1, 2);
-  return { x0: x0 - 0.4, x1: x1 + 0.4, z0: back - 0.6, z1: 2.4, top: h + 0.4 };
+  // It stands along the fence, heading one way or the other. How long it is, half its width, and where its awning hangs: how high, and from where to where along it.
+  const kind = [MOTORHOME, MOTORHOME, CARAVAN, CARAVAN, CAMPER][Math.floor(r() * 5)], e = r() < 0.5 ? 1 : -1, [long, half, rail, from, to] = { [MOTORHOME]: [3.45, 1.15, 2.66, -2.2, 1.3], [CARAVAN]: [2.95, 1.12, 2.3, -1.9, 1.5], [CAMPER]: [2.5, 0.95, 1.86, -1.9, 0.5] }[kind], z = -0.6;
+  const band = [0x7d3a2c, 0x2f4c66, 0x5d6a5c, 0xa98a4f, 0x5a5d62][Math.floor(r() * 5)], body = [0x2f5d73, 0x9c3f2a, 0xc9b88f, 0x5f7a5e, 0xb9bcbe][Math.floor(r() * 5)];
+  cars.add(...out.to(0, z - half), out.at[2] + e * Math.PI / 2, { kind, colour: kind === CAMPER ? body : band });
+  if (r() < 0.8) {
+    // Cloth from the rail to two poles, hanging a little between them.
+    const a0 = e > 0 ? from : -to, a1 = e > 0 ? to : -from, reach = 2.3, low = rail - 0.4, N = 5, at = (x, k) => [x, rail + (low - rail) * k - 0.07 * Math.sin(k * Math.PI), z + 0.02 + reach * k];
+    for (let k = 0; k < N; k++) f.sheet(at(a0, (k + 1) / N), at(a1, (k + 1) / N), at(a1, k / N), at(a0, k / N), 'plaster', { colour: cloth, both: true }); f.sheet([a0, low - 0.2, z + 0.03 + reach], [a1, low - 0.2, z + 0.03 + reach], [a1, low, z + 0.03 + reach], [a0, low, z + 0.03 + reach], 'plaster', { colour: cloth, both: true });
+    f.rod([a0 - 0.03, low, z + reach], [a1 + 0.03, low, z + reach], 0.03, 0.03, 'metal', { colour: 0xd3d5d4, sides: 5 }); for (const c of [a0 + 0.04, a1 - 0.04]) { f.rod([c, 0, z + reach - 0.03], [c, low, z + reach - 0.03], 0.018, 0.018, 'metal', { colour: 0xc9cccc, sides: 5 }); f.rod([c, 1.15, z + 0.04], [c, low, z + reach - 0.05], 0.014, 0.014, 'metal', { colour: 0xc9cccc, sides: 4 }); }
+    chairs(f, out, r, (a0 + a1) / 2, z + 1.5, 3, 0.6);
+  } else chairs(f, out, r, 0, 1, 2);
+  const bar = kind === CARAVAN ? 1.3 : 0; return { x0: -long - 0.3 - (e < 0 ? bar : 0), x1: long + 0.3 + (e > 0 ? bar : 0), z0: z - 2 * half - 0.4, z1: 2.4, top: 3.2, towed: kind === CARAVAN };
 }
 
 /** A folding chair, its sitter facing the front. */
