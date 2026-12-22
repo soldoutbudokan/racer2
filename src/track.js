@@ -303,6 +303,8 @@ export function createTrack(scene, world, materials, def) {
     // What lies where on the ground (scenery/ground/map.js); null in the city.
     ground: map,
     armcoOffset: ARMCO_OFFSET,
+    // Where the brake boards stand, which television keeps out of the picture.
+    boards: trackside?.boards ?? [],
     // Lateral offset (m, +left) of the baked racing groove per frame: the
     // GT3's ideal line. The aid and the AI take each car's own from
     // idealLine.js, which the groove's solve already seeded.

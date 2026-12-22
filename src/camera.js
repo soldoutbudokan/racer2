@@ -95,5 +95,8 @@ export function createChaseCamera(camera, { hoodForward = 0.25, chassisHeight = 
   }
   const cycle = () => setMode((mode + 1) % (track ? TV + 1 : TV));
 
-  return { update, cycle, setMode, getMode: () => mode };
+  // The ground the camera beside the track looks along, for its shadows.
+  const lane = () => (mode === TV ? tv.lane() : null);
+
+  return { update, cycle, setMode, getMode: () => mode, lane };
 }

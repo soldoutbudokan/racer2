@@ -1027,7 +1027,7 @@ function tick(ctx, dt, now) {
   // aims it for each view as it draws.
   const focusCar = ctx.cars[ctx.primaryPlayerIdx], onTv = focusCar?.chase?.getMode() === TV;
   if (focusCar && ctx.mode !== 'two-player') {
-    ctx.updateShadowTarget(focusCar.car.pose.position, onTv ? null : ctx.camera);
+    ctx.updateShadowTarget(focusCar.car.pose.position, onTv ? null : ctx.camera, focusCar.chase?.lane() ?? null);
   }
 
   // Sound, from this frame's driving state, heard from the primary camera.
@@ -1125,7 +1125,7 @@ function renderSplitScreen(ctx) {
   ctx.renderer.setScissorTest(true);
 
   // Left — player 1
-  ctx.updateShadowTarget(one.car.pose.position, ctx.camera);
+  ctx.updateShadowTarget(one.car.pose.position, ctx.camera, one.chase?.lane() ?? null);
   ctx.renderer.setViewport(0, 0, halfW, h);
   ctx.renderer.setScissor(0, 0, halfW, h);
   ctx.camera.aspect = halfW / h;
@@ -1134,7 +1134,7 @@ function renderSplitScreen(ctx) {
   ctx.weather.drawDirect(ctx.camera, halfW, h);
 
   // Right — player 2
-  ctx.updateShadowTarget(two.car.pose.position, ctx.camera2);
+  ctx.updateShadowTarget(two.car.pose.position, ctx.camera2, two.chase?.lane() ?? null);
   ctx.renderer.setViewport(halfW, 0, w - halfW, h);
   ctx.renderer.setScissor(halfW, 0, w - halfW, h);
   ctx.camera2.aspect = (w - halfW) / h;

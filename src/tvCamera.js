@@ -17,21 +17,26 @@ const WIDTH = 12.5;                   // m of the scene across the picture, wher
 const LONGEST = 7.5, WIDEST = 46;     // degrees, bottom to top
 const FASTEST_PAN = 1.25;             // rad/s
 
-/** Where the posts stand: { x, y, z, from, to, away }, metres round the lap. */
+/**
+ * Where the posts stand: { x, y, z, from, to, away, lane }, metres round the lap.
+ * `lane` is the ground a post looks along: a rectangle around its stretch of
+ * road, `x`, `z` its middle, `dx`, `dz` the way it runs, and half its size.
+ */
 export function planPosts(track) {
   const { frames } = track, n = frames.length, r = makeRandom(`tv ${track.id}`), out = track.armcoOffset - 0.8, arc = [0];
   for (let i = 1; i <= n; i++) arc.push(arc[i - 1] + frames[i % n].pos.distanceTo(frames[i - 1].pos));
   const total = arc[n], at = (i) => frames[((i % n) + n) % n], metres = (i) => arc[((i % n) + n) % n] + Math.floor(i / n) * total;
   const stand = (i, side) => { const f = at(i); return { x: f.pos.x + f.left.x * side * out, z: f.pos.z + f.left.z * side * out }; };
   // Trees, stands and buildings keep off the strip between the barriers. If the
-  // line of sight stays in the strip, the car can be seen. From a high post it
-  // may also go over the barrier, a little way.
+  // line of sight stays in the strip, with room for the car's width halfway,
+  // the car can be seen. From a high post it may also go over the barrier, a
+  // little way.
   function sees(p, i, k, most) {
     const car = at(k).pos, a = Math.min(i, k), b = Math.max(i, k);
     for (let t = 0.125; t < 1; t += 0.125) {
       const x = p.x + (car.x - p.x) * t, z = p.z + (car.z - p.z) * t; let near = Infinity;
       for (let j = a; j <= b; j += 2) { const f = at(j).pos; near = Math.min(near, (f.x - x) ** 2 + (f.z - z) ** 2); }
-      if (near > most * most) return false;
+      if (near > (most - 1.8 * Math.sin(t * Math.PI)) ** 2) return false;
     }
     return true;
   }
@@ -40,8 +45,10 @@ export function planPosts(track) {
     let k = i; while (Math.abs(metres(k + 2 * way) - metres(i)) < FAR && sees(p, i, k + 2 * way, most)) k += 2 * way;
     return Math.abs(metres(k) - metres(i));
   }
+  // The backs of the brake boards along the barrier, big in front of a post.
+  const crowded = (p, i, way) => { const { tan, left } = at(i); return (track.boards ?? []).some(([x, z]) => { const dx = x - p.x, dz = z - p.z, d = (dx * tan.x + dz * tan.z) * way; return d > 2 && d < 75 && Math.abs(dx * left.x + dz * left.z) < 7; }); };
   const step = Math.max(1, Math.round(9 / (total / n))), places = [];
-  for (let i = 0; i < n; i += step) for (const side of [1, -1]) { const p = stand(i, side); places.push({ ...p, i, side, s: metres(i), before: watch(p, i, -1), after: watch(p, i, 1), over: watch(p, i, -1, out + 4) }); }
+  for (let i = 0; i < n; i += step) for (const side of [1, -1]) { const p = stand(i, side); places.push({ ...p, i, side, s: metres(i), before: watch(p, i, -1), after: watch(p, i, 1), over: watch(p, i, -1, out + 4), full: [crowded(p, i, -1), crowded(p, i, 1)] }); }
 
   const posts = []; let from = 0, last = 0;
   /** The best place for a camera that has the car from `from` on. */
@@ -51,8 +58,21 @@ export function planPosts(track) {
       const s = p.s + lap; let seen;
       if (away) { if (s > from - 12 || s < from - 24) continue; seen = Math.min(p.after - (from - s), 130); if (seen < 70) continue; }
       else { seen = s - from; if (seen < 28 || (high ? p.over : p.before) < seen - 1) continue; }
-      const sunny = (p.x - f.pos.x) * SUN_DIR.x + (p.z - f.pos.z) * SUN_DIR.z > 0, score = seen + (sunny ? 18 : 0) + (p.side !== last ? 14 : 0) + r() * 26;
+      const sunny = (p.x - f.pos.x) * SUN_DIR.x + (p.z - f.pos.z) * SUN_DIR.z > 0, score = seen + (sunny ? 18 : 0) + (p.side !== last ? 14 : 0) - (p.full[away ? 1 : 0] ? 45 : 0) + r() * 26;
       if (score > most) { most = score; best = { ...p, s, seen, y: high ? 4.4 : 1.15 + r() ** 2 * 2.1 }; }
+    }
+    return best;
+  }
+  /** The least rectangle that holds the post and the road it watches, and a little beyond. */
+  function laneOf(p, from, to) {
+    const ground = [[p.x, p.z]], beyond = 20, half = (track.width ?? 14) / 2;
+    for (let s = from - (p.away ? 0 : beyond); s <= to + (p.away ? beyond : 0); s += 6) { const f = at(Math.floor(s / total * n)); for (const side of [half, -half]) ground.push([f.pos.x + f.left.x * side, f.pos.z + f.left.z * side]); }
+    let best = null;
+    for (let k = 0; k < 60; k++) {
+      const angle = k / 60 * Math.PI, dx = Math.sin(angle), dz = Math.cos(angle); let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (const [x, z] of ground) { const a = x * dx + z * dz, b = x * dz - z * dx; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); }
+      const long = (a1 - a0) / 2 + 4, wide = (b1 - b0) / 2 + 4, a = (a0 + a1) / 2, b = (b0 + b1) / 2;
+      if (!best || long * wide < best.long * best.wide) best = { x: a * dx + b * dz, z: a * dz - b * dx, dx, dz, long, wide };
     }
     return best;
   }
@@ -64,7 +84,8 @@ export function planPosts(track) {
       best ??= { ...stand(Math.floor((from + 45) / total * n), 1), s: from + 45, y: 4.4, side: 1 };
     }
     const to = away ? from + best.seen : best.s;
-    posts.push({ x: best.x, z: best.z, y: best.y, from, to, away });
+    const post = { x: best.x, z: best.z, y: best.y, from, to, away };
+    post.lane = laneOf(post, from, to); posts.push(post);
     last = best.side; from = Math.max(from + 24, to - OVERLAP);
   }
   return { posts, total };
@@ -108,5 +129,5 @@ export function createTvCamera(camera) {
     camera.rotateX(sway * (0.8 * Math.sin(clock * 1.3 + 4) + 0.5 * Math.sin(clock * 3.7) + 0.2 * Math.sin(clock * 9.1 + 1)));
     camera.updateMatrixWorld();
   }
-  return { update, cut };
+  return { update, cut, lane: () => post?.lane ?? null };
 }

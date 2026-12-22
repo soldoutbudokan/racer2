@@ -213,8 +213,7 @@ export function createScene(canvas) {
   // edge the circuit's own shade takes over (standingShade.js). It covers a
   // square of ground this far each way, which seen along a low sun is a wide,
   // flat window, so no texels are spent on sky; aimSun() shapes it.
-  const SHADOW_HALF_M = 48;
-  sun.shadow.bias = -0.00004;
+  const SHADOW_HALF_M = 48, SHADOW_BIAS_M = 0.062;
   sun.shadow.normalBias = 0.03;
   scene.add(sun);
   scene.add(sun.target);
@@ -225,7 +224,7 @@ export function createScene(canvas) {
   scene.userData.skyline = createSkyline();
 
   const sunDir = new THREE.Vector3(), shadowRight = new THREE.Vector3(), shadowUp = new THREE.Vector3();
-  let halfUp = SHADOW_HALF_M;
+  let halfUp = SHADOW_HALF_M, lane = null;
   // Which way the light comes from. The shadow camera looks down -sunDir with
   // world up as its up vector, so the axes of the shadow map's image stay the
   // same until the weather changes (three's lookAt: right = up x z, up' = z x
@@ -237,9 +236,30 @@ export function createScene(canvas) {
     // The ground, foreshortened, and room for a car standing on its far edge.
     halfUp = SHADOW_HALF_M * sunDir.y + 2;
     Object.assign(sun.shadow.camera, { left: -SHADOW_HALF_M, right: SHADOW_HALF_M, top: halfUp, bottom: -halfUp });
-    sun.shadow.camera.updateProjectionMatrix();
+    layShadow(null);
     shade.aim(sunDir);
     return sunDir;
+  }
+  // Television looks along a narrow lane of ground, up to 250 m of it, and
+  // cars may be anywhere between the camera and the one it follows. So there
+  // the map covers that lane: coarse along the view, where the road is most
+  // foreshortened, and fine across it. It stays put until the next camera
+  // takes over. Null lays it out as a square again.
+  function layShadow(on) {
+    const { camera, mapSize } = sun.shadow, room = camera.far - camera.near;
+    lane = on; camera.updateProjectionMatrix(); sun.shadow.bias = -SHADOW_BIAS_M / room;
+    if (!lane) return;
+    // The image is what the light sees of the ground; undo its slant so that
+    // the lane fills it. Mirrored, it would draw the wrong sides of things.
+    const { dx, dz, long, wide } = lane, way = dx * shadowUp.x + dz * shadowUp.z, over = dx * shadowRight.x + dz * shadowRight.z;
+    let ex = dz, ez = -dx, a = ex * shadowRight.x + ez * shadowRight.z, c = ex * shadowUp.x + ez * shadowUp.z, det = a * way - over * c;
+    if (det < 0) { ex = -ex; ez = -ez; a = -a; c = -c; det = -det; }
+    const e = camera.projectionMatrix.elements;
+    e[0] = way / det / wide; e[4] = -over / det / wide; e[1] = -c / det / long; e[5] = a / det / long;
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    // How far apart along the light two neighbours in the map may be on the flat.
+    const step = Math.max(Math.abs(dx * sunDir.x + dz * sunDir.z) * long, Math.abs(ex * sunDir.x + ez * sunDir.z) * wide) * 2 / mapSize.x;
+    sun.shadow.bias = -Math.max(SHADOW_BIAS_M * 0.6, step * 1.1) / room;
   }
   aimSun(sunPos);
   // How far ahead of the car, along the camera's view over the ground, the
@@ -248,7 +268,13 @@ export function createScene(canvas) {
   const SHADOW_LEAD_M = 35;
   const shadowFocus = new THREE.Vector3();
   const shadowLead = new THREE.Vector3();
-  function updateShadowTarget(focus, view) {
+  function updateShadowTarget(focus, view, tvLane = null) {
+    if (tvLane !== lane) layShadow(tvLane);
+    if (lane) {
+      sun.target.position.set(lane.x, 0, lane.z);
+      sun.position.copy(sun.target.position).addScaledVector(sunDir, 800);
+      return;
+    }
     shadowFocus.set(focus.x, 0, focus.z);
     if (view) {
       view.getWorldDirection(shadowLead);
@@ -365,6 +391,7 @@ export function createScene(canvas) {
     if (sun.shadow.mapSize.x !== shadowSize) {
       sun.shadow.map?.dispose(); sun.shadow.map = null;
       sun.shadow.mapSize.set(shadowSize, shadowSize);
+      layShadow(lane);
     }
     resize();
   }
