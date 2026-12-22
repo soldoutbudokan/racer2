@@ -109,7 +109,7 @@ function paintTurf() {
   return { data, width: S, height: S };
 }
 
-/** Dry sand from above: ripples a hand apart that split and join, and grains. */
+/** Dry sand from above: grains, and in alpha ripples a hand apart that split and join. */
 const SAND_M = 5.0;
 function paintSand() {
   const S = 1024, data = new Uint8Array(S * S * 4), bend = tiledNoise('sand bend', 3, 3), grain = tiledNoise('sand grain', 200, 2), broad = tiledNoise('sand broad', 5, 3), random = makeRandom('sand');
@@ -117,8 +117,8 @@ function paintSand() {
     const x = i / S, y = j / S, o = (j * S + i) * 4, phase = (y * 34 + (bend(x, y) - 0.5) * 9 + (bend(y, x) - 0.5) * 3) % 1, w = (phase + 1) % 1;
     // A ripple climbs gently and drops off sharply.
     const ripple = w < 0.72 ? w / 0.72 : (1 - w) / 0.28, strong = smooth(0.3, 0.62, broad(x, y));
-    const v = 0.6 + (ripple - 0.5) * 0.17 * strong + (grain(x, y) - 0.5) * 0.12 + (broad(x + 0.37, y) - 0.5) * 0.1 + (random() - 0.5) * 0.05;
-    data[o] = 255 * clamp(v * 1.06); data[o + 1] = 255 * clamp(v * 0.93); data[o + 2] = 255 * clamp(v * 0.72); data[o + 3] = 255;
+    const v = 0.6 + (grain(x, y) - 0.5) * 0.12 + (broad(x + 0.37, y) - 0.5) * 0.1 + (random() - 0.5) * 0.05;
+    data[o] = 255 * clamp(v * 1.06); data[o + 1] = 255 * clamp(v * 0.93); data[o + 2] = 255 * clamp(v * 0.72); data[o + 3] = 255 * (0.5 + (ripple - 0.5) * strong);
   }
   return { data, width: S, height: S };
 }

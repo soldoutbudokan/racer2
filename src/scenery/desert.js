@@ -43,6 +43,10 @@ export function addDesert(group, frames, D) {
     const a = rand() * TAU; let r = F.reach; while (r > 1 && F.over(F.x + Math.cos(a) * r, F.z + Math.sin(a) * r) < -1e3) r -= 2;
     r += 1 + 26 * rand() ** 2.2; lay(F.x + Math.cos(a) * r, F.z + Math.sin(a) * r, 0.3 + 2.6 * rand() ** 3);
   }
+  // What lies where it stopped, on the slope: small near the wall, big blocks
+  // farther down. Nobody sees the far side of a butte.
+  const onApron = (F, many, use) => { const home = near(F.x, F.z); for (let i = 0; i < many; i++) { const s = 0.04 + 0.94 * rand() ** 0.62, [x, y, z] = F.lies(rand(), s); if (near(x, z) < home + 6 && !taken(x, z, 3)) use(x, y, z, s); } };
+  for (const F of formations) onApron(F, F.area / 150, (x, y, z, s) => spots.push({ x, y, z, size: 0.35 + (0.5 + 2.4 * s) * rand() ** 3.4, far: true }));
   // Outcrops: one or two big blocks, with their own rubble at their feet.
   for (let i = 0; i < 95; i++) {
     const f = frames[Math.floor(rand() * frames.length)], side = rand() < 0.5 ? 1 : -1, d = side * (D.armco + 7 + 120 * rand() ** 1.7), x = f.pos.x + f.left.x * d, z = f.pos.z + f.left.z * d, big = rnd(0.5, 1) * (0.7 + 1.9 * rand() ** 2);
@@ -56,7 +60,7 @@ export function addDesert(group, frames, D) {
   const forest = makeForest(group, 'desert'), kinds = forest.species.map(({ name }) => name), kind = (name) => kinds.indexOf(name);
   beginStream('scrub');
   const sites = [], up = new THREE.Vector3(0, 1, 0);
-  const stand = (x, z, name, size, tint) => sites.push({ x, y: height(x, z) - 0.03, z, kind: kind(name), size, slim: rnd(0.86, 1.16), yaw: rand() * TAU, up: up.clone().set(rnd(-0.06, 0.06), 1, rnd(-0.06, 0.06)).normalize(), crowd: 0, tint });
+  const stand = (x, z, name, size, tint, y = height(x, z)) => sites.push({ x, y: y - 0.03, z, kind: kind(name), size, slim: rnd(0.86, 1.16), yaw: rand() * TAU, up: up.clone().set(rnd(-0.06, 0.06), 1, rnd(-0.06, 0.06)).normalize(), crowd: 0, tint });
   const free = (x, z, margin) => near(x, z) > D.armco + margin && !under(x, z) && !taken(x, z, 1 + margin);
   const TINTS = { sage: [[1, 1, 1], [0.9, 0.98, 0.92], [1.12, 1.08, 0.98]], creosote: [[1, 1, 1], [1.18, 1.08, 0.8]], broom: [[1, 1, 1], [1.24, 1.1, 0.78]], straw: [[1, 1, 1], [1.14, 1.04, 0.86], [0.88, 0.84, 0.8]], dead: [[1, 1, 1], [0.8, 0.78, 0.78]], pear: [[1, 1, 1], [0.94, 1, 1.02]], juniper: [[1, 1, 1], [1.1, 1.02, 0.84], [0.86, 0.94, 0.9]] };
   const tinted = (name) => { const t = TINTS[name][Math.floor(rand() * TINTS[name].length)], b = rnd(0.86, 1.14); return t.map((c) => c * b); };
@@ -73,6 +77,11 @@ export function addDesert(group, frames, D) {
     const name = wet > 0.4 && r < 0.035 && d > 6 ? 'juniper' : r < 0.52 ? (flat < 0.46 ? 'sage' : flat < 0.55 ? 'broom' : 'creosote') : r < 0.8 ? 'straw' : r < 0.87 ? 'sage' : r < 0.93 ? 'broom' : r < 0.965 ? 'dead' : r < 0.985 ? 'pear' : 'creosote';
     stand(x, z, name, name === 'juniper' ? rnd(0.7, 1.25) : (0.55 + 0.75 * rand() ** 1.6) * (0.9 + 0.22 * wet), tinted(name));
   }
+  // On the aprons, thinning out towards the wall.
+  for (const F of formations) onApron(F, F.area / 34, (x, y, z, s) => {
+    if (rand() > 0.12 + 0.88 * s * s || rand() > 1.7 * fractalNoise(x / 21 + 3, z / 21, 2)) return;
+    const name = rand() < 0.5 ? 'sage' : rand() < 0.5 ? 'broom' : 'straw'; stand(x, z, name, 0.5 + 0.6 * rand() ** 1.6, tinted(name), y);
+  });
   // Saguaros, never two within arm's reach.
   const tall = [];
   for (let tries = 0; tries < 900 && tall.length < 84; tries++) {

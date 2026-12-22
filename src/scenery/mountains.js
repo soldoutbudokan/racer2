@@ -289,12 +289,15 @@ const COVER = {
 	float hedge = smoothstep( 0.472, 0.486, max( in_.x, in_.y ) ) * step( 0.3, fract( crop * 7.0 ) );
 	float trees = max( hedge * 0.85, smoothstep( 1.0, 4.0, wood ) );`,
   mesa: /* glsl */`
-	float bare = smoothstep( 0.80, 0.66, n.y + ( coarse.a - 0.5 ) * 0.1 );
-	vec3 stone = strata( y, coarse.a );
-	vec3 sand = mix( SAND_LOW, SAND_HIGH, fine.a );
+	// Sand lies in tongues and pockets, ragged where rock comes through it.
+	vec4 close = texture2D( tRock, face / 23.0 + 0.11 );
+	float bare = smoothstep( 0.765, 0.715, n.y + ( coarse.a - 0.5 ) * 0.12 + ( fine.a - 0.5 ) * 0.17 + ( close.a - 0.5 ) * 0.12 );
+	lean += ( close.rg - 0.5 ) * 0.8;
+	vec3 stone = strata( y, coarse.a ) * ( 0.75 + 0.5 * close.a );
+	vec3 sand = mix( SAND_LOW, SAND_HIGH, fine.a ) * ( 0.8 + 0.4 * close.a );
 	ground = mix( sand, stone, bare );
 	n = normalize( n + ( side * lean.x + up * lean.y ) * mix( 0.2, 1.0, bare ) );
-	shut = mix( 1.0, coarse.b * mix( fine.b, 1.0, 0.4 ), bare );
+	shut = mix( 1.0, coarse.b * mix( fine.b, 1.0, 0.4 ) * mix( close.b, 1.0, 0.5 ), bare );
 	float trees = 0.0;`,
 };
 

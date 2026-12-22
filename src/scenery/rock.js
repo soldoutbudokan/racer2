@@ -209,8 +209,9 @@ void main() {
 const SQUARE = 230;           // m, side of the square whose stones are drawn together
 
 /**
- * Stand rocks up. A spot is { x, y, z, size, tint? }, `size` about half the
- * rock's width in metres; its foot goes into the ground by itself.
+ * Stand rocks up. A spot is { x, y, z, size, far? }, `size` about half the
+ * rock's width in metres; its foot goes into the ground by itself. A `far` one
+ * is never seen close to.
  */
 export function layRocks(parent, name, spots, look) {
   if (!spots.length) return;
@@ -218,7 +219,7 @@ export function layRocks(parent, name, spots, look) {
   const small = Array.from({ length: 2 }, () => block({ detail: 1, planes: 9, sharp: 18, chips: 0.1 }));
   const material = stoneMaterial(look), squares = new Map();
   for (const s of spots) {
-    const key = `${Math.floor(s.x / SQUARE)},${Math.floor(s.z / SQUARE)},${s.size > 0.6 ? Math.floor(rand() * 2) : 'small'}`;
+    const key = `${Math.floor(s.x / SQUARE)},${Math.floor(s.z / SQUARE)},${s.size > (s.far ? 1.7 : 0.6) ? Math.floor(rand() * 2) : 'small'}`;
     if (!squares.has(key)) squares.set(key, []);
     squares.get(key).push(s);
   }

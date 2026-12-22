@@ -57,7 +57,9 @@ function design(kind, x, z, ground) {
   F.reach = R * long * 1.3 + F.wide;
   // Radius of the wall by direction, for asking what stands over a place.
   F.round = Float32Array.from({ length: 160 }, (_, i) => rim(i / 160 * TAU));
-  F.hard = Array.from({ length: 9 }, () => rand());
+  // Harder beds under the rubble: how far down, and how much each shows.
+  F.ledges = []; for (let s = 0.05 + 0.03 * rand(); s < 0.68; s += rnd(0.055, 0.17)) F.ledges.push(s);
+  F.hard = [0, ...F.ledges.map(() => rand() ** 1.6)];
   F.y0 = ground(x, z);
   return F;
 }
@@ -77,27 +79,32 @@ function build(F, near) {
   // has a lip; then down the apron, two at every ledge that shows through.
   rows.push({ part: 'top', k: 0.45 }, { part: 'top', k: 0.86 });
   for (let i = beds.length - 1; i >= 0; i--) { if (i < beds.length - 1) rows.push({ part: 'wall', bed: i, over: 1 }); if (i > 0) rows.push({ part: 'wall', bed: i, over: 0 }); }
-  const ledges = [0.05, 0.12, 0.2, 0.3, 0.39, 0.5, 0.63];
   rows.push({ part: 'apron', s: 0.025, ledge: 0, low: 0 });
-  ledges.forEach((s, i) => rows.push({ part: 'apron', s, ledge: i + 1, low: 0 }, { part: 'apron', s: s + 0.008, ledge: i + 1, low: 1 }, { part: 'apron', s: s + 0.045, ledge: 0, low: 0 }));
+  F.ledges.forEach((s, i) => rows.push({ part: 'apron', s, ledge: i + 1, low: 0 }, { part: 'apron', s: s + 0.008, ledge: i + 1, low: 1 }, { part: 'apron', s: s + 0.04, ledge: 0, low: 0 }));
   rows.push({ part: 'apron', s: 0.86, ledge: 0, low: 0 }, { part: 'apron', s: 1, ledge: 0, low: 0 }, { part: 'apron', s: 1.08, ledge: 0, low: 0 });
 
-  const N = columns.length, position = new Float32Array((N * rows.length + 1) * 3), face = new Float32Array((N * rows.length + 1) * 2), lie = new Uint8Array((N * rows.length + 1) * 4), index = [];
+  // How each block along a ledge has weathered.
+  const chips = Float32Array.from({ length: columns.length * (F.ledges.length + 1) }, () => rand());
+  const N = columns.length, position = new Float32Array((N * rows.length + 1) * 3), face = new Float32Array((N * rows.length + 1) * 3), lie = new Uint8Array((N * rows.length + 1) * 4), index = [];
   const arc = [0]; for (let i = 1; i < N; i++) arc.push(arc[i - 1] + (columns[i].a - columns[i - 1].a) * F.rim(columns[i].a));
-  const put = (o, r, a, y, u, v, dust) => {
+  const put = (o, r, a, y, u, v, dust, spread = 0) => {
     const x = F.x + Math.cos(a + F.yaw) * r, z = F.z + Math.sin(a + F.yaw) * r;
-    position.set([x, y, z], o * 3); face.set([u, v], o * 2); lie[o * 4 + 2] = Math.round(Math.max(0, Math.min(1, dust)) * 255);
+    position.set([x, y, z], o * 3); face.set([u, v, spread], o * 3); lie[o * 4 + 2] = Math.round(Math.max(0, Math.min(1, dust)) * 255);
   };
   rows.forEach((row, j) => columns.forEach((c, i) => {
     const o = j * N + i, base = F.y0 + F.apron, nib = fractalNoise(Math.cos(c.a) * 7 + F.seed, Math.sin(c.a) * 7 + j * 0.9, 2) - 0.5;
     if (row.part === 'apron') {
       // The foot of a crack is filled with rubble, the rim evens out lower down.
       const even = smoothstep(0, 0.16, row.s), gully = fractalNoise(Math.cos(c.a) * 2.7 * F.long + F.seed * 2, Math.sin(c.a) * 2.7 * F.long, 3) - 0.5, fine = fractalNoise(Math.cos(c.a) * 9 - F.seed, Math.sin(c.a) * 9, 2) - 0.5;
-      const r = mix(c.wall + 0.3, F.rim(c.a) + 0.6, even) + F.wide * row.s * (1 + 0.6 * gully * smoothstep(0, 0.5, row.s) + 0.26 * fine);
+      // Harder beds are bare where a rib stands out, buried in every gully, and
+      // broken off in blocks.
+      const hard = F.hard[row.ledge], chip = chips[row.ledge * N + i], k = 1.6 * F.R * F.long / 26;
+      const bare = row.ledge ? smoothstep(0.60 - 0.16 * hard, 0.65 - 0.14 * hard, fractalNoise(Math.cos(c.a) * k + row.ledge * 5.3, Math.sin(c.a) * k + F.seed, 3) - 0.35 * gully + 0.26 * (chip - 0.5)) : 0;
+      const r = mix(c.wall + 0.3, F.rim(c.a) + 0.6, even) + F.wide * row.s * (1 + 0.6 * gully * smoothstep(0, 0.5, row.s) + 0.26 * fine) + bare * (chip - 0.5) * 4.2;
       const x = F.x + Math.cos(c.a + F.yaw) * r, z = F.z + Math.sin(c.a + F.yaw) * r;
       let y = mix(F.y0, F.ground(x, z), smoothstep(0.3, 1, row.s)) + (row.s > 1 ? -4 : F.apron * Math.pow(1 - row.s, 1.25)) + (row.s < 1 ? 1.6 * fine * F.apron / 26 : 0);
-      if (row.ledge) y += (row.low ? -1 : 1) * (0.3 + F.apron * (0.012 + 0.014 * F.hard[row.ledge])) * smoothstep(0.42, 0.6, fractalNoise(Math.cos(c.a) * 3.1 + row.ledge * 5.3, Math.sin(c.a) * 3.1 + F.seed, 2));
-      put(o, r, c.a, y, arc[i] * (1 + 0.8 * row.s), r + y, smoothstep(0.62, 0.99, row.s));
+      if (row.ledge) y += (row.low ? -1 : 1) * F.apron * (0.012 + 0.036 * hard) * (0.55 + 0.9 * chip) * bare;
+      put(o, r, c.a, y, arc[i], r + y, smoothstep(0.62, 0.99, row.s), Math.log2(Math.max(1, r / F.rim(c.a))));
     } else {
       const gone = row.part === 'top' ? 1 : beds[row.bed];
       const above = c.fallen < 2 && (row.part === 'top' || gone > c.fallen || (gone === c.fallen && row.over === 1));
@@ -108,6 +115,14 @@ function build(F, near) {
     }
   }));
   const crown = N * rows.length; put(crown, 0, 0, F.y0 + F.apron + F.wall * 1.02, 0, 0, 0);
+  // A spot on the apron: `turn` round it and `s` down it, both 0 to 1.
+  const first = rows.findIndex((row) => row.part === 'apron');
+  F.lies = (turn, s) => {
+    let i = 0; while (i < N - 1 && columns[i + 1].a <= turn * TAU) i++;
+    let j = first; while (j < rows.length - 2 && rows[j + 1].s <= s) j++;
+    const k = (i + 1) % N, a = columns[i].a, b = k ? columns[k].a : TAU, u = Math.min(1, Math.max(0, (turn * TAU - a) / (b - a || 1))), v = Math.min(1, Math.max(0, (s - rows[j].s) / (rows[j + 1].s - rows[j].s)));
+    return [0, 1, 2].map((c) => mix(mix(position[(j * N + i) * 3 + c], position[(j * N + k) * 3 + c], u), mix(position[((j + 1) * N + i) * 3 + c], position[((j + 1) * N + k) * 3 + c], u), v));
+  };
   for (let i = 0; i < N; i++) {
     const k = (i + 1) % N;
     index.push(crown, k, i);
@@ -137,30 +152,40 @@ function build(F, near) {
     lie[o * 4] = Math.round(smoothstep(-0.8, 0.8, clear) * mix(shut, 1, 0.2) * 255); lie[o * 4 + 1] = Math.round(Math.min(1, sky / 8 * (wall ? 1.9 : 1.12)) * shut * 255);
     lie[o * 4 + 3] = wall ? 255 : 0;
   }
-  return creased(position, index, { uv: { array: face, size: 2 }, lie: { array: lie, size: 4, type: Uint8Array } }, 30);
+  return creased(position, index, { face: { array: face, size: 3 }, lie: { array: lie, size: 4, type: Uint8Array } }, 30);
 }
 
 function wallMaterial() {
   const material = new THREE.MeshLambertMaterial();
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, forest, { tRock: rockTile, uWet: wet.uWet });
-    const vary = 'varying vec3 vOut; varying vec4 vLie; varying vec3 vFace;\n';
+    const vary = 'varying vec3 vOut, vAt, vFace; varying vec4 vLie;\n';
     shader.vertexShader = shader.vertexShader
-      .replace('void main() {', `attribute vec4 lie;\n${vary}void main() {`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvOut = normal; vLie = lie; vFace = vec3( uv, position.y );');
+      .replace('void main() {', `attribute vec4 lie; attribute vec3 face;\n${vary}void main() {`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvOut = normal; vLie = lie; vFace = face; vAt = position;');
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', `uniform sampler2D tRock; uniform float uWet; uniform vec3 uSunWorld, uSkyUp, uSkyDown;\n${vary}${STRATA_GLSL}\nvoid main() {`)
       .replace('#include <map_fragment>', /* glsl */`
-	vec4 coarse = texture2D( tRock, vFace.xy / 61.0 ), fine = texture2D( tRock, vFace.xy / 13.0 + 0.37 );
 	vec3 n = normalize( vOut ), side = normalize( vec3( - n.z, 0.0, n.x ) + 1e-4 ), up = cross( side, n ); up *= up.y < 0.0 ? - 1.0 : 1.0;
+	// Round it and up it. An apron spreads as it goes down, so there the tile is
+	// taken twice as narrow at each doubling of its width, one fading into the next.
+	float turns = floor( vFace.z ), narrow = smoothstep( 0.25, 0.75, vFace.z - turns ); turns = exp2( turns );
+	vec2 at = vFace.xy / 61.0, atX = dFdx( at ), atY = dFdy( at ), once = vec2( turns, 1.0 ), twice = vec2( 2.0 * turns, 1.0 );
+	vec4 coarse = mix( textureGrad( tRock, at * once, atX * once, atY * once ), textureGrad( tRock, at * twice, atX * twice, atY * twice ), narrow );
+	// Grain: on a wall as it stands, on a slope as it lies.
+	float steep = smoothstep( 0.86, 0.72, n.y );
+	vec4 grain = texture2D( tRock, vFace.xy / 13.0 + 0.37 ), lain = texture2D( tRock, vAt.xz / 11.0 + 0.2 ), fine = mix( lain, grain, steep ), close = mix( texture2D( tRock, vAt.xz / 3.1 ), texture2D( tRock, vFace.xy / 3.7 ), steep );
 	float stain = coarse.a * 0.6 + fine.a * 0.4, bare = smoothstep( 0.84, 0.66, n.y + ( stain - 0.5 ) * 0.3 );
+	// Rubble has run down over the edges on the apron and hangs on them.
+	float hung = ( 1.0 - vLie.w ) * smoothstep( 0.40, 0.58, grain.a * 0.55 + close.a * 0.25 + coarse.a * 0.2 );
+	bare *= 1.0 - 0.75 * hung; n = normalize( n + vec3( 0.0, 0.9 * hung * steep, 0.0 ) );
 	// Water off the top leaves dark streaks down a wall.
-	float streak = smoothstep( 0.5, 0.8, texture2D( tRock, vec2( vFace.x / 34.0, vFace.z / 300.0 ) ).a ) * vLie.w;
-	vec3 stone = strata( vFace.z, stain ) * mix( 1.0, 0.58, streak );
-	vec3 rubble = mix( strata( vFace.z - 4.0, coarse.a ), mix( SAND_LOW, SAND_HIGH, fine.a ), 0.35 ) * ( 0.72 + 0.56 * fine.a );
+	float streak = smoothstep( 0.5, 0.8, texture2D( tRock, vec2( vFace.x / 34.0, vAt.y / 300.0 ) ).a ) * vLie.w;
+	vec3 stone = strata( vAt.y, stain ) * mix( 1.0, 0.58, streak );
+	vec3 rubble = mix( strata( vAt.y - 4.0, coarse.a ), mix( SAND_LOW, SAND_HIGH, fine.a ), 0.35 ) * ( 0.62 + 0.46 * fine.a + 0.30 * close.a );
 	vec3 ground = mix( mix( rubble, stone, bare ), mix( SAND_LOW, SAND_HIGH, coarse.a ), vLie.z );
-	vec2 lean = ( coarse.rg - 0.5 ) * 1.3 + ( fine.rg - 0.5 ) * 1.1;
-	n = normalize( n + ( side * lean.x + up * lean.y ) * mix( 0.5, 1.0, bare ) * ( 1.0 - 0.7 * vLie.z ) );
+	vec2 lean = ( coarse.rg - 0.5 ) * 1.3 + ( grain.rg - 0.5 ) * 1.1 * steep, lies = ( lain.rg - 0.5 ) * 1.3 * ( 1.0 - steep );
+	n = normalize( n + ( side * lean.x + up * lean.y + vec3( lies.x, 0.0, lies.y ) ) * mix( 0.6, 1.0, bare ) * ( 1.0 - 0.7 * vLie.z ) );
 	float shut = mix( 1.0, coarse.b * mix( fine.b, 1.0, 0.35 ), mix( 0.45, 1.0, bare ) );
 	diffuseColor.rgb = ground * mix( 1.0, 0.6, uWet );`)
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( ( viewMatrix * vec4( n, 0.0 ) ).xyz );')
@@ -176,7 +201,8 @@ function wallMaterial() {
  * @param {Array} frames         centreline frames
  * @param {object} D             circuit dimensions (armco, terrain)
  * @param {Function} fromTrack   (x, z) -> metres to the centreline
- * @returns the formations: { x, z, reach, over(x, z) }
+ * @returns the formations: { x, z, reach, area, over(x, z), lies(turn, s) }, `area`
+ *          and `lies` for their aprons: square metres, and a spot on one
  */
 export function addMesas(parent, frames, D, fromTrack) {
   const ground = D.terrain ? (x, z) => D.terrain.height(x, z) : () => 0, cx = D.terrain?.centre?.x ?? 0, cz = D.terrain?.centre?.z ?? 0;
@@ -204,5 +230,5 @@ export function addMesas(parent, frames, D, fromTrack) {
     mesh.name = 'mesas'; mesh.castShadow = true;
     parent.add(mesh);
   }
-  return standing.map((F) => ({ x: F.x, z: F.z, reach: F.reach, over: (x, z) => skinOver(F, x, z) }));
+  return standing.map((F) => ({ x: F.x, z: F.z, reach: F.reach, area: Math.PI * F.wide * (2 * F.R * F.long + F.wide), over: (x, z) => skinOver(F, x, z), lies: F.lies }));
 }

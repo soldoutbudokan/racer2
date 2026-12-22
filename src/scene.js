@@ -140,8 +140,11 @@ function aerialFogChunks(sunColor) {
 			// them; the haze only fills the near and middle distance it left bare.
 			fogFactor = max( fogFactor, airHaze );
 			fogTint = aerialHazeColor( fogColor, vFogRay / max( fogDist, 1e-3 ) );
-			// Thin air scatters blue; only a long way through it is it white.
-			fogTint *= mix( vec3( 0.74, 0.92, 1.16 ), vec3( 1.0 ), smoothstep( 0.0, 0.75, fogFactor ) );
+			// Thin air scatters blue, whatever dust there is in it; only a long
+			// way through is it the colour of the horizon. (Blue on the dust's own
+			// yellow made desert air green.)
+			vec3 thinAir = mix( vec3( dot( fogTint, vec3( 0.2126, 0.7152, 0.0722 ) ) ), fogTint, 0.35 ) * vec3( 0.74, 0.92, 1.16 );
+			fogTint = mix( thinAir, fogTint, smoothstep( 0.0, 0.75, fogFactor ) );
 			#ifdef TONE_MAPPING
 				fogTint = toneMapping( fogTint );
 			#endif

@@ -91,7 +91,11 @@ float landGrown = 1.0, landLit = 1.0;
 	// Each layer lies at its own angle, so no two repeats line up.
 	vec4 grit = texture2D( gritMap, vec2( p.x * 0.87 + p.y * 0.5, p.y * 0.87 - p.x * 0.5 ) / 2.3 ), drift = texture2D( gritMap, vec2( p.x * 0.95 - p.y * 0.31, p.y * 0.95 + p.x * 0.31 ) / 7.9 );
 	${kind === 'sand' ? /* glsl */`
-	vec3 near = texture2D( coverMap, p / ${cover.metres.toFixed(2)} ).rgb;
+	vec4 tile = texture2D( coverMap, p / ${cover.metres.toFixed(2)} );
+	// The wind ripples it where it lies loose: out on the flats and against the
+	// barrier. The verge has been graded, driven on and swept.
+	float loose = texture2D( gritMap, vec2( p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8 ) / 29.0 ).b * 0.65 + drift.a * 0.35;
+	vec3 near = tile.rgb * ( 1.0 + ( tile.a - 0.5 ) * 0.34 * smoothstep( 0.46, 0.66, loose + 0.18 * smoothstep( - 2.2, 0.4, at.a ) - 0.10 ) );
 	// Coarse grains, and the small stones the wind leaves behind.
 	vec2 bit = vec2( p.x * 0.6 + p.y * 0.8, p.y * 0.6 - p.x * 0.8 ) / 0.86;
 	vec4 fleck = texture2D( gritMap, bit );
