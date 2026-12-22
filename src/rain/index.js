@@ -128,6 +128,9 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     if (!rain && fx) stop();
     finish.mist.uMist.value = rain ? 1 : 0;
     aimSun(look.sunDir);
+    // Nothing throws a shadow with an edge under a cloud (standingShade.js).
+    scene.userData.shade.overcast(rain);
+    sun.shadow.autoUpdate = !rain;
     sun.color.set(look.sun); sun.intensity = look.sunIntensity;
     hemi.color.set(look.hemiSky); hemi.groundColor.set(look.hemiGround); hemi.intensity = look.hemi;
     fill.intensity = rain ? 0 : dry.fill;

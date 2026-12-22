@@ -15,9 +15,14 @@
  * under a bush, along the foot of a wall. In flat light, or with the sun at
  * your back, that is all that ties a thing to the ground.
  *
+ * Under a cloud the light comes from the whole sky, and the shade of a thing is
+ * as soft as the thing is tall. Then the picture does all of it, read through
+ * its coarse levels, and the moving shadow map is not drawn: what a car loses
+ * of the sky is in the patch under it (carModels/contactShadow.js).
+ *
  * It reaches the materials as the shadow map of a second light that gives no
  * light, so three hands it to every lit shader in the scene and none of them
- * needs to know.
+ * needs to know. That light's shadow radius says whether the sky is overcast.
  */
 import * as THREE from 'three';
 import { brush, canvasFor, paint } from './scenery/paint.js';
@@ -40,7 +45,27 @@ const SHADE_GLSL = /* glsl */`
 		// Whatever is no higher than the point itself is its own surface.
 		return ( 1.0 - seen.r * smoothstep( y + clear, y + clear * 2.0, top * top * ${TOP.toFixed(1)} ) ) * ( 1.0 - 0.45 * footShade );
 	}
+	// A level of the picture without the squares: a cubic spline in four taps.
+	vec3 spread( const in sampler2D picture, const in vec2 at, const in float level ) {
+		vec2 size = vec2( textureSize( picture, int( level ) ) ), p = at * size - 0.5, f = fract( p ), q = 1.0 - f; p -= f;
+		vec2 w1 = 2.0 / 3.0 - f * f * ( 1.0 - 0.5 * f ), w3 = f * f * f / 6.0, g = q * q * q / 6.0 + w1;
+		vec2 a = ( p - 0.5 + w1 / g ) / size, b = ( p + 1.5 + w3 / ( 1.0 - g ) ) / size;
+		return mix( mix( textureLod( picture, b, level ), textureLod( picture, vec2( a.x, b.y ), level ), g.x ),
+			mix( textureLod( picture, vec2( b.x, a.y ), level ), textureLod( picture, a, level ), g.x ), g.y ).rgb;
+	}
+	float cloudReach( const in sampler2D picture, const in vec3 at ) {
+		vec2 rim = min( at.xy, 1.0 - at.xy ); float inside = smoothstep( 0.0, 0.02, min( rim.x, rim.y ) ), y = max( at.z, 0.0 ) * ${TOP.toFixed(1)};
+		// Trees and stands from eight-metre texels; walls, tents and boards from one-metre ones.
+		vec3 wide = spread( picture, at.xy, 4.0 ), close = texture2D( picture, at.xy, 1.0 ).rgb;
+		float tall = wide.g / max( wide.r, 1e-3 ), low = close.g / max( close.r, 1e-3 ), clear = mix( 0.12, 0.8, smoothstep( 0.0, 0.7, y ) );
+		tall *= tall * ${TOP.toFixed(1)}; low *= low * ${TOP.toFixed(1)};
+		footShade = inside * close.b * ( 1.0 - smoothstep( 0.2, 0.7, y ) );
+		float shut = max( wide.r * smoothstep( 2.0, 5.0, tall ) * smoothstep( y + 1.0, y + 4.0, tall ),
+			close.r * smoothstep( y + clear, y + clear * 2.0, low ) * ( 1.0 - smoothstep( 2.0, 5.0, low ) ) );
+		return ( 1.0 - inside * shut ) * ( 1.0 - 0.45 * footShade );
+	}
 	float sunReach() {
+		if ( directionalLightShadows[ 1 ].shadowRadius > 0.5 ) return cloudReach( directionalShadowMap[ 1 ], vDirectionalShadowCoord[ 1 ].xyz );
 		float standing = standingShade( directionalShadowMap[ 1 ], vDirectionalShadowCoord[ 1 ].xyz );
 		vec2 off = abs( vDirectionalShadowCoord[ 0 ].xy - 0.5 ) * 2.0;
 		float share = smoothstep( 0.86, 0.98, max( off.x, off.y ) );
@@ -143,7 +168,7 @@ const plan = (patch, uniforms) => new THREE.ShaderMaterial({
 export function createStandingShade(scene) {
   const light = new THREE.DirectionalLight(0x000000, 0), { shadow } = light;
   light.name = 'standing-shade'; light.castShadow = true;
-  shadow.autoUpdate = shadow.needsUpdate = false; shadow.bias = shadow.normalBias = 0;
+  shadow.autoUpdate = shadow.needsUpdate = false; shadow.bias = shadow.normalBias = shadow.radius = 0;
   scene.add(light);
   const sun = new THREE.Vector3(0, 1, 0);
   let group = null, line = null, stale = false;
@@ -210,6 +235,8 @@ export function createStandingShade(scene) {
     light,
     /** Which way the sun is now. */
     aim(direction) { if (direction.distanceToSquared(sun) > 1e-8) { sun.copy(direction).normalize(); stale = true; } },
+    /** Light from the whole sky, or from the sun. */
+    overcast(on) { shadow.radius = on ? 1 : 0; },
     /** A new circuit: everything standing on it, and its centreline. */
     fit(on, frames) { group = on; line = frames; stale = true; },
     clear() { group = line = null; drop(); },
