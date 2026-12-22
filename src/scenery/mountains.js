@@ -303,13 +303,19 @@ const COVER = {
 	ground = mix( mix( turf, rubble, smoothstep( 215.0, 330.0, y + scarp * 150.0 + ( 0.85 - flat_ ) * 300.0 ) ), stone, bare );
 	n = normalize( n + ( side * lean.x + up * lean.y ) * mix( 0.25, 0.95, bare ) );
 	shut = mix( 1.0, mix( coarse.b, 1.0, 0.25 ) * mix( fine.b, 1.0, 0.45 ), bare );
-	float snow = smoothstep( - 0.02, 0.07, ( y - 355.0 ) / 520.0 + ( flat_ - 0.74 ) * 1.05 + ( 0.80 - sky ) * 0.75 + scarp * 0.34 + lean.y * 0.10 );
-	ground = mix( ground, vec3( 0.80, 0.83, 0.87 ), snow ); n = normalize( mix( n, lie, snow * 0.6 ) ); shut = mix( shut, 1.0, snow );
+	// Snow lies where the rock itself is flat enough to hold it, and that is
+	// decided ledge by ledge: a steep face is striped with it to the top, the
+	// ribs and the crest stand out bare, and it fills the gullies.
+	float ledge = normalize( lie + ( side * lean.x + up * lean.y ) * 0.62 ).y;
+	float snow = smoothstep( - 0.035, 0.055, 0.40 * smoothstep( 200.0, 340.0, y ) + 0.40 * smoothstep( 330.0, 680.0, y ) - 0.50 + ( ledge - 0.76 ) * 0.78 + ( flat_ - 0.76 ) * 0.50 + ( 0.80 - sky ) * 1.05 + scarp * 0.20 );
+	ground = mix( ground, vec3( 0.80, 0.83, 0.87 ), snow ); n = normalize( mix( n, lie, snow * 0.55 ) ); shut = mix( shut, 1.0, snow );
 	// Woods climb the ribs in fingers and leave the gullies, where snow slides,
 	// and the gentle shoulders, where cattle graze.
-	float glade = smoothstep( 0.03, 0.14, coarse.a - 0.5 + ( flat_ - 0.86 ) * 1.1 ) * smoothstep( 20.0, 70.0, y );
-	float trees = smoothstep( 0.0, 0.10, ( 215.0 - y ) / 170.0 + ( flat_ - 0.74 ) * 1.1 + ( sky - 0.80 ) * 1.5 + scarp * 0.8 - glade * 1.2 );
-	ground = mix( ground, vec3( 0.105, 0.145, 0.036 ) * ( 0.8 + 0.4 * fine.a ), glade * smoothstep( 260.0, 170.0, y ) );`,
+	float glade = smoothstep( 0.02, 0.20, texture2D( tRock, face / 1900.0 + 0.2 ).a - 0.56 + 0.45 * ( coarse.a - 0.5 ) + ( flat_ - 0.84 ) * 1.1 ) * smoothstep( 20.0, 70.0, y );
+	// Every tree has its own limit, so the wood thins out into single ones.
+	float grow = ( 215.0 - y ) / 170.0 + ( flat_ - 0.74 ) * 1.1 + ( sky - 0.80 ) * 1.5 + scarp * 0.5 - glade * 1.2, own = smoothstep( 6.0, 2.0, fwidth( face.x ) );
+	float trees = smoothstep( 0.0, 0.08, grow + 0.22 - 0.62 * mix( 0.5, crown.b, own ) ) * mix( 1.0, smoothstep( 0.13, 0.20, crown.a ), own * smoothstep( 0.55, 0.15, grow ) );
+	ground = mix( ground, mix( vec3( 0.060, 0.082, 0.026 ), vec3( 0.105, 0.138, 0.038 ), glade ) * ( 0.7 + 0.6 * fine.a ), smoothstep( 290.0, 190.0, y + scarp * 60.0 ) * ( 1.0 - 0.8 * bare * ( 1.0 - glade ) ) );`,
   far: /* glsl */`
 	float patchy = ( coarse.a - 0.5 );
 	vec3 meadow = mix( vec3( 0.075, 0.115, 0.028 ), vec3( 0.155, 0.150, 0.055 ), clamp( 0.5 + patchy * 2.2, 0.0, 1.0 ) );
@@ -413,12 +419,15 @@ export function addDistantMountains(scene, kind = 'far', terrain = null) {
       .replace('#include <fog_fragment>', /* glsl */`if ( uWet > 0.5 ) {
 		float far_ = length( vFogRay );
 		float hung = smoothstep( ${K.cloud[0].toFixed(1)}, ${K.cloud[1].toFixed(1)}, vPlace.y + 190.0 * ( coarse.a - 0.5 ) + 70.0 * ( fine.a - 0.5 ) );
-		vec4 air = vec4( mix( stormLight( vFogRay / far_ ) * rainOnLand( far_ ), stormSky( vFogRay / far_, 1.0 ), hung ), 1.0 );
+		vec4 air = vec4( mix( stormLight( vFogRay / far_ ) * rainOnLand( far_ ), stormSky( vFogRay / far_, 1.0 ), hung ), 1.0 ), dim = vec4( uStormLow * 0.17, 1.0 );
 		#ifdef TONE_MAPPING
-			air.rgb = toneMapping( air.rgb );
+			air.rgb = toneMapping( air.rgb ); dim.rgb = toneMapping( dim.rgb );
 		#endif
-		// It always rains harder over the hills.
-		gl_FragColor.rgb = mix( gl_FragColor.rgb, linearToOutputTexel( air ).rgb, max( 1.0 - exp( ( far_ + 0.6 * max( far_ - 1000.0, 0.0 ) ) / fogNear ), hung ) );
+		// It always rains harder over the hills. What is fine goes first, for the
+		// drops scatter its light over its neighbours: far off only the outline is left.
+		float through = exp( ( far_ + 0.6 * max( far_ - 1000.0, 0.0 ) ) / fogNear );
+		gl_FragColor.rgb = mix( linearToOutputTexel( dim ).rgb, gl_FragColor.rgb, smoothstep( 0.04, 0.55, through ) );
+		gl_FragColor.rgb = mix( gl_FragColor.rgb, linearToOutputTexel( air ).rgb, max( 1.0 - through, hung ) );
 	} else {
 	#include <fog_fragment>
 	}`)
@@ -438,8 +447,8 @@ export function addDistantMountains(scene, kind = 'far', terrain = null) {
 	float level = length( vFogRay.xz ), climb = - dot( lie.xz, vFogRay.xz ) / ( level * lie.y ), upTree = 0.7;
 	float outward = max( dot( vFogRay.xz, out_.xz ) / level, 0.25 ) + 1.5 * max( climb, 0.0 );
 	float hides = outward / max( climb - vFogRay.y / level, 0.045 ), aside = dot( vFogRay.xz, side.xz ) / level * 1210.0 / place.z / outward;
-	${COVER[kind] || COVER.far}
 	vec4 crown = texture2D( tWood, face / 128.0 );
+	${COVER[kind] || COVER.far}
 	vec3 leaves = mix( vec3( 0.020, 0.034, 0.014 ), vec3( 0.052, 0.070, 0.022 ), crown.b ) * ( 0.75 + 0.5 * coarse.a );
 	vec3 bough = normalize( side * ( crown.r * 2.0 - 1.0 ) * 1.1 + vec3( 0.0, 0.42 + ( crown.g * 2.0 - 1.0 ), 0.0 ) - out_ * 0.75 + lie * 0.35 );
 	ground = mix( ground, leaves, trees ); n = normalize( mix( n, bough, trees ) ); shut = mix( shut, crown.a * mix( 0.55, 1.2, upTree ), trees );
