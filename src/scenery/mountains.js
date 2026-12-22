@@ -289,12 +289,14 @@ const COVER = {
 	float hedge = smoothstep( 0.472, 0.486, max( in_.x, in_.y ) ) * step( 0.3, fract( crop * 7.0 ) );
 	float trees = max( hedge * 0.85, smoothstep( 1.0, 4.0, wood ) );`,
   mesa: /* glsl */`
-	// Sand lies in tongues and pockets, ragged where rock comes through it.
-	vec4 close = texture2D( tRock, face / 23.0 + 0.11 );
-	float bare = smoothstep( 0.765, 0.715, n.y + ( coarse.a - 0.5 ) * 0.12 + ( fine.a - 0.5 ) * 0.17 + ( close.a - 0.5 ) * 0.12 );
+	// Sand lies deep at the foot and in seams along the beds higher up. It
+	// thins out over the rubble rather than stopping at an edge, and is mostly
+	// ground from the rock above it.
+	vec4 close = texture2D( tRock, face / 23.0 + 0.11 ), seams = texture2D( tRock, vec2( face.x / 330.0, face.y / 41.0 ) + 0.43 );
+	float bare = smoothstep( 0.84, 0.64, n.y + ( coarse.a - 0.5 ) * 0.10 + ( fine.a - 0.5 ) * 0.22 + ( close.a - 0.5 ) * 0.24 + ( seams.a - 0.5 ) * 0.26 );
 	lean += ( close.rg - 0.5 ) * 0.8;
 	vec3 stone = strata( y, coarse.a ) * ( 0.75 + 0.5 * close.a );
-	vec3 sand = mix( SAND_LOW, SAND_HIGH, fine.a ) * ( 0.8 + 0.4 * close.a );
+	vec3 sand = mix( mix( SAND_LOW, SAND_HIGH, fine.a ), stone * 1.25, 0.25 + 0.5 * smoothstep( 0.93, 0.72, n.y ) ) * ( 0.8 + 0.4 * close.a );
 	ground = mix( sand, stone, bare );
 	n = normalize( n + ( side * lean.x + up * lean.y ) * mix( 0.2, 1.0, bare ) );
 	shut = mix( 1.0, coarse.b * mix( fine.b, 1.0, 0.4 ) * mix( close.b, 1.0, 0.5 ), bare );

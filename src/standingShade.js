@@ -25,12 +25,28 @@
  * needs to know. That light's shadow radius says whether the sky is overcast.
  */
 import * as THREE from 'three';
+import { SUN_DIR } from './sun.js';
 import { brush, canvasFor, paint } from './scenery/paint.js';
 import { eachStanding, standIn } from './scenery/standIns.js';
 
 const MOST = 2048;          // texels along the longer side
 const MARGIN = 110;         // m of ground beyond the circuit that is covered
 const TOP = 128;            // m, the height stored as 1
+
+/** The rectangle the picture covers, in the plane the light sees: m along `right` and `rise`. */
+function extentOf(line, sun) {
+  const right = new THREE.Vector3(0, 1, 0).cross(sun).normalize(), rise = new THREE.Vector3().crossVectors(sun, right).normalize();
+  let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+  for (const { pos } of line) { const a = pos.x * right.x + pos.z * right.z, b = pos.x * rise.x + pos.z * rise.z; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); }
+  // Ground foreshortens along the light, so the margin does too.
+  return { right, rise, a0: a0 - MARGIN, a1: a1 + MARGIN, b0: b0 - MARGIN * sun.y, b1: b1 + MARGIN * sun.y };
+}
+
+/** Whether a place is in the picture. What stands beyond it has to know its own shade. */
+export function shadeCovers(frames, sun = SUN_DIR) {
+  const { right, rise, a0, a1, b0, b1 } = extentOf(frames, sun);
+  return (x, y, z) => { const a = x * right.x + z * right.z, b = x * rise.x + y * rise.y + z * rise.z; return a > a0 && a < a1 && b > b0 && b < b1; };
+}
 
 const SHADE_GLSL = /* glsl */`
 #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 1
@@ -194,11 +210,7 @@ export function createStandingShade(scene) {
 
   function draw(renderer) {
     drop();
-    const right = new THREE.Vector3(0, 1, 0).cross(sun).normalize(), rise = new THREE.Vector3().crossVectors(sun, right).normalize();
-    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
-    for (const { pos } of line) { const a = pos.x * right.x + pos.z * right.z, b = pos.x * rise.x + pos.z * rise.z; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); }
-    // Ground foreshortens along the light, so the margin does too.
-    a0 -= MARGIN; a1 += MARGIN; b0 -= MARGIN * sun.y; b1 += MARGIN * sun.y;
+    let { right, rise, a0, a1, b0, b1 } = extentOf(line, sun);
     const texel = Math.max(a1 - a0, (b1 - b0) / sun.y) / MOST, W = Math.ceil((a1 - a0) / texel / 32) * 32, H = Math.ceil((b1 - b0) / sun.y / texel / 32) * 32;
     const A = W * texel, B = H * texel * sun.y;
     a1 = a0 + A; b1 = b0 + B;

@@ -73,10 +73,11 @@ vec3 strata( const in float y, const in float stain ) {
 
 /**
  * Replaces the lights of a Lambert material that knows its own light: how much
- * sun reaches the spot, how much sky it sees, and how shut in the stone is by
- * its own cracks, as expressions. Expects a world normal `n`.
+ * sun reaches the spot, how much sky it sees, how shut in the stone is by its
+ * own cracks, and the light that comes back off sunlit ground, as expressions.
+ * Expects a world normal `n`.
  */
-export const ROCK_LIGHT_GLSL = (sun, sky, shut) => /* glsl */`
+export const ROCK_LIGHT_GLSL = (sun, sky, shut, bounce) => /* glsl */`
 	#if NUM_DIR_LIGHTS > 0
 		reflectedLight.directDiffuse = directionalLights[ 0 ].color * saturate( dot( n, uSunWorld ) ) * ( ${sun} ) * mix( 1.0, ${shut}, 0.6 ) * RECIPROCAL_PI * diffuseColor.rgb;
 	#endif
@@ -84,7 +85,8 @@ export const ROCK_LIGHT_GLSL = (sun, sky, shut) => /* glsl */`
 	#if NUM_HEMI_LIGHTS > 0
 		around += mix( hemisphereLights[ 0 ].groundColor, hemisphereLights[ 0 ].skyColor, 0.5 + 0.5 * n.y );
 	#endif
-	reflectedLight.indirectDiffuse = around * ( ${sky} ) * ( ${shut} ) * RECIPROCAL_PI * diffuseColor.rgb;`;
+	float open = ${sky};
+	reflectedLight.indirectDiffuse = ( around * open + ( ${bounce} ) * ( 1.0 - open ) ) * ( ${shut} ) * RECIPROCAL_PI * diffuseColor.rgb;`;
 
 /**
  * Normals for broken stone. Faces that meet at a gentle angle share one; at an
@@ -209,9 +211,9 @@ void main() {
 const SQUARE = 230;           // m, side of the square whose stones are drawn together
 
 /**
- * Stand rocks up. A spot is { x, y, z, size, far? }, `size` about half the
- * rock's width in metres; its foot goes into the ground by itself. A `far` one
- * is never seen close to.
+ * Stand rocks up. A spot is { x, y, z, size, far?, tint? }, `size` about half
+ * the rock's width in metres; its foot goes into the ground by itself. A `far`
+ * one is never seen close to.
  */
 export function layRocks(parent, name, spots, look) {
   if (!spots.length) return;
@@ -234,7 +236,8 @@ export function layRocks(parent, name, spots, look) {
       e.set((rand() - 0.5) * 0.5, rand() * Math.PI * 2, (rand() - 0.5) * 0.5);
       m.compose(at.set(s.x, s.y + scale.y * 0.22, s.z), q.setFromEuler(e), scale);
       const k = 0.82 + 0.36 * rand(), warm = (rand() - 0.5) * 0.1;
-      mesh.setMatrixAt(i, m); mesh.setColorAt(i, colour.setRGB(k * (1 + warm), k, k * (1 - warm)));
+      const [tr, tg, tb] = s.tint ?? [1, 1, 1];
+      mesh.setMatrixAt(i, m); mesh.setColorAt(i, colour.setRGB(k * (1 + warm) * tr, k * tg, k * (1 - warm) * tb));
     });
     mesh.computeBoundingSphere();
     parent.add(mesh);

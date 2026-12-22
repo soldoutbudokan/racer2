@@ -115,13 +115,15 @@ function build(F, near) {
     }
   }));
   const crown = N * rows.length; put(crown, 0, 0, F.y0 + F.apron + F.wall * 1.02, 0, 0, 0);
-  // A spot on the apron: `turn` round it and `s` down it, both 0 to 1.
+  // A spot on the apron, and how much of the sun reaches it: `turn` round it
+  // and `s` down it, both 0 to 1.
   const first = rows.findIndex((row) => row.part === 'apron');
   F.lies = (turn, s) => {
     let i = 0; while (i < N - 1 && columns[i + 1].a <= turn * TAU) i++;
     let j = first; while (j < rows.length - 2 && rows[j + 1].s <= s) j++;
     const k = (i + 1) % N, a = columns[i].a, b = k ? columns[k].a : TAU, u = Math.min(1, Math.max(0, (turn * TAU - a) / (b - a || 1))), v = Math.min(1, Math.max(0, (s - rows[j].s) / (rows[j + 1].s - rows[j].s)));
-    return [0, 1, 2].map((c) => mix(mix(position[(j * N + i) * 3 + c], position[(j * N + k) * 3 + c], u), mix(position[((j + 1) * N + i) * 3 + c], position[((j + 1) * N + k) * 3 + c], u), v));
+    const at = (array, size, c) => mix(mix(array[(j * N + i) * size + c], array[(j * N + k) * size + c], u), mix(array[((j + 1) * N + i) * size + c], array[((j + 1) * N + k) * size + c], u), v);
+    return [at(position, 3, 0), at(position, 3, 1), at(position, 3, 2), at(lie, 4, 0) / 255];
   };
   for (let i = 0; i < N; i++) {
     const k = (i + 1) % N;
@@ -190,7 +192,7 @@ function wallMaterial() {
 	diffuseColor.rgb = ground * mix( 1.0, 0.6, uWet );`)
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( ( viewMatrix * vec4( n, 0.0 ) ).xyz );')
       .replace('#include <normal_fragment_maps>', '').replace('#include <lights_lambert_fragment>', '').replace('#include <lights_fragment_maps>', '').replace('#include <lights_fragment_end>', '')
-      .replace('#include <lights_fragment_begin>', ROCK_LIGHT_GLSL('mix( vLie.x, 1.0, uWet )', 'vLie.y', 'shut'));
+      .replace('#include <lights_fragment_begin>', ROCK_LIGHT_GLSL('mix( vLie.x, 1.0, uWet )', 'mix( vLie.y, 1.0, 0.12 )', 'mix( shut, 1.0, 0.3 )', 'mix( vec3( 1.0, 0.62, 0.36 ), vec3( 0.2 ), uWet )'));
   };
   material.customProgramCacheKey = () => 'butte';
   return material;
@@ -202,7 +204,8 @@ function wallMaterial() {
  * @param {object} D             circuit dimensions (armco, terrain)
  * @param {Function} fromTrack   (x, z) -> metres to the centreline
  * @returns the formations: { x, z, reach, area, over(x, z), lies(turn, s) }, `area`
- *          and `lies` for their aprons: square metres, and a spot on one
+ *          and `lies` for their aprons: square metres, and a spot on one, with
+ *          the share of the sun it gets
  */
 export function addMesas(parent, frames, D, fromTrack) {
   const ground = D.terrain ? (x, z) => D.terrain.height(x, z) : () => 0, cx = D.terrain?.centre?.x ?? 0, cz = D.terrain?.centre?.z ?? 0;
