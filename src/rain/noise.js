@@ -8,7 +8,11 @@ import { makeRandom } from '../scenery/rng.js';
  *   r  soft billows (five octaves)
  *   g  the same recipe from another seed, for warping and breaking up r
  *   b  ridged wisps: thin bright threads on dark, for torn edges of spray
- *   a  white noise, for dithering
+ *   a  grit: grains with the same contrast at every size of the picture
+ *
+ * An ordinary mip chain averages grains away as they get small. Wet stones do
+ * not fade like that: however far off, some of them glint and some do not. So
+ * the grit is dealt out afresh for every level and stays about a pixel across.
  */
 const SIZE = 256;
 
@@ -56,26 +60,37 @@ function field(name, { base, octaves, ridged = false }) {
   return out;
 }
 
+/** Grains for a level `size` across: white noise with its own neighbours taken off, so no two bright ones clump. */
+function grit(size) {
+  const random = makeRandom(`rain grit ${size}`), white = Float32Array.from({ length: size * size }, random), out = new Uint8Array(size * size);
+  const at = (x, y) => white[((y + size) % size) * size + (x + size) % size];
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const round = (at(x - 1, y) + at(x + 1, y) + at(x, y - 1) + at(x, y + 1)) / 4;
+    out[y * size + x] = 255 * Math.max(0, Math.min(1, 0.5 + (at(x, y) - 0.5) * 0.95 - (round - 0.5) * 0.6));
+  }
+  return out;
+}
+
 let texture = null;
 export function rainNoise() {
   if (texture) return texture;
-  const r = field('billow', { base: 4, octaves: 5 });
-  const g = field('warp', { base: 5, octaves: 5 });
-  const b = field('wisp', { base: 4, octaves: 4, ridged: true });
-  const white = makeRandom('rain white');
-  const data = new Uint8Array(SIZE * SIZE * 4);
-  for (let i = 0; i < SIZE * SIZE; i++) {
-    data[i * 4] = r[i] * 255;
-    data[i * 4 + 1] = g[i] * 255;
-    data[i * 4 + 2] = b[i] * 255;
-    data[i * 4 + 3] = white() * 255;
+  let soft = [field('billow', { base: 4, octaves: 5 }), field('warp', { base: 5, octaves: 5 }), field('wisp', { base: 4, octaves: 4, ridged: true })];
+  const mipmaps = [];
+  for (let size = SIZE; ; size >>= 1) {
+    const data = new Uint8Array(size * size * 4), grains = grit(size);
+    for (let i = 0; i < size * size; i++) { for (let k = 0; k < 3; k++) data[i * 4 + k] = soft[k][i] * 255; data[i * 4 + 3] = grains[i]; }
+    mipmaps.push({ data, width: size, height: size });
+    if (size === 1) break;
+    const half = size >> 1;
+    soft = soft.map((f) => Float32Array.from({ length: half * half }, (_, i) => { const o = (i % half) * 2 + Math.floor(i / half) * 2 * size; return (f[o] + f[o + 1] + f[o + size] + f[o + size + 1]) / 4; }));
   }
-  texture = new THREE.DataTexture(data, SIZE, SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
+  texture = new THREE.DataTexture(mipmaps[0].data, SIZE, SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
   texture.name = 'rain-noise';
+  texture.mipmaps = mipmaps;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
+  texture.generateMipmaps = false;
   texture.needsUpdate = true;
   return texture;
 }
