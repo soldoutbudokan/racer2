@@ -18,7 +18,7 @@ import { alongLap } from './rubber.js';
 const BEAD = 0, PATCH = 1;
 const VERTEX = /* glsl */`
 attribute vec4 lay;          // metres across and along from the middle, and half its size
-attribute vec4 how;          // what it is, a seed, how dark the tar and how dark the patch
+attribute vec4 how;          // what it is, a seed, how dark the tar, and how dark the patch or how much of a joint is tarred
 varying vec4 vLay;
 varying vec4 vHow;
 varying float vFade;
@@ -43,14 +43,16 @@ float band( float d, float h, float pixel ) { return clamp( ( min( d + 0.5 * pix
 void main() {
 	float seed = vHow.y * 97.0, a;
 	if ( vHow.x < 0.5 ) {
-		// Tar poured by hand: it wanders, swells and thins, and stops where the
-		// joint is still tight and shows only as a crack.
-		float y = vLay.y, d = vLay.x - ( grain( vec2( y * 0.6, seed ) ) - 0.5 ) * 0.06 - ( grain( vec2( y * 2.7, seed + 3.0 ) ) - 0.5 ) * 0.012;
-		float open = smoothstep( 0.42, 0.52, grain( vec2( y * 0.05, seed + 7.0 ) ) ), half_ = mix( 0.004, 0.020 + 0.024 * grain( vec2( y * 1.9, seed + 5.0 ) ), open );
-		a = vHow.z * band( d, half_, length( vec2( dFdx( vLay.x ), dFdy( vLay.x ) ) ) + 1e-4 ) * ( 0.8 + 0.4 * grain( vLay.xy * 9.0 + seed ) );
+		// A joint is a hairline, gone a few car lengths off. Here and there it has
+		// opened and been run over with tar, poured by hand: that wanders, swells
+		// and thins.
+		float y = vLay.y, share = vHow.w, open = smoothstep( 0.0, 0.10, share - grain( vec2( y * 0.07, seed + 7.0 ) ) * 0.72 - grain( vec2( y * 0.31, seed + 9.0 ) ) * 0.28 );
+		float d = vLay.x - ( ( grain( vec2( y * 0.6, seed ) ) - 0.5 ) * 0.05 + ( grain( vec2( y * 2.7, seed + 3.0 ) ) - 0.5 ) * 0.014 ) * ( 0.25 + 0.75 * share );
+		float half_ = mix( 0.0035, 0.009 + 0.019 * grain( vec2( y * 1.9, seed + 5.0 ) ), open );
+		a = vHow.z * mix( 0.75, 1.0, open ) * band( d, half_, length( vec2( dFdx( vLay.x ), dFdy( vLay.x ) ) ) + 1e-4 ) * ( 0.7 + 0.6 * grain( vLay.xy * 9.0 + seed ) );
 	} else {
 		vec2 d = abs( vLay.xy ) - vLay.zw, w = vec2( length( vec2( dFdx( vLay.x ), dFdy( vLay.x ) ) ), length( vec2( dFdx( vLay.y ), dFdy( vLay.y ) ) ) ) + 1e-4;
-		float rough = ( grain( vLay.xy * 1.6 + seed ) - 0.5 ) * 0.05, half_ = 0.018 + 0.022 * grain( vLay.xy * 2.3 - seed );
+		float rough = ( grain( vLay.xy * 1.6 + seed ) - 0.5 ) * 0.05, half_ = 0.010 + 0.018 * grain( vLay.xy * 2.3 - seed );
 		vec2 cut = vec2( band( d.x - rough, half_, w.x ) * step( d.y, 0.03 ), band( d.y - rough, half_, w.y ) * step( d.x, 0.03 ) ), in_ = clamp( 0.5 - d / w, 0.0, 1.0 );
 		a = max( vHow.w * in_.x * in_.y * ( 0.8 + 0.4 * grain( vLay.xy * vec2( 1.1, 0.35 ) + seed ) ), vHow.z * max( cut.x, cut.y ) );
 	}
@@ -73,15 +75,15 @@ export function addRepairs(group, frames, line, arcLens, half) {
   const point = (s, lat) => { const p = road(s), l = Math.max(-half, Math.min(half, lat)); at.push(p.x + p.lx * l, ROAD_LIFT + roadCrownY(l, half) + 0.003, p.z + p.lz * l); return l; };
   const quad = (a, b, c, d) => index.push(a, b, c, c, b, d);
 
-  /** A bead of tar from s0 to s1. `lat(s)` is where it runs, metres to the left. */
-  function bead(s0, s1, lat, dark = 0.5) {
-    const stops = steps(s0, s1, 2.4), last = stops.length - 1, seed = r(), first = at.length / 3, ROOM = 0.3;
-    for (let k = 0; k <= last; k++) { const s = stops[k], l = lat(s); for (const e of [ROOM, -ROOM]) { point(s, l + e); lay.push(e, s, 1, 1); how.push(BEAD, seed, dark * Math.min(1, 3 * Math.min(k, last - k)), 0); } if (k) { const v = first + k * 2; quad(v - 2, v, v - 1, v + 1); } }
+  /** A joint or a crack from s0 to s1, `tar` the share of it that is tarred. `lat(s)` is where it runs, metres to the left. */
+  function bead(s0, s1, lat, dark, tar, step = 2.4) {
+    const stops = steps(s0, s1, step), last = stops.length - 1, seed = r(), first = at.length / 3, ROOM = 0.3;
+    for (let k = 0; k <= last; k++) { const s = stops[k], l = lat(s); for (const e of [ROOM, -ROOM]) { point(s, l + e); lay.push(e, s, 1, 1); how.push(BEAD, seed, dark * Math.min(1, 0.5 * Math.min(k, last - k)), tar); } if (k) { const v = first + k * 2; quad(v - 2, v, v - 1, v + 1); } }
   }
   /** The same across the road at `s`, from `a` to `b` metres to the left. */
-  function across(s, a, b, dark = 0.5) {
+  function across(s, a, b, dark, tar) {
     const steps = Math.max(2, Math.ceil(Math.abs(b - a) / 1.2)), seed = r(), first = at.length / 3, ROOM = 0.3;
-    for (let k = 0; k <= steps; k++) for (const e of [ROOM, -ROOM]) { const l = point(s - e, b + (a - b) * k / steps); lay.push(-e, l + 40, 1, 1); how.push(BEAD, seed, dark, 0); if (k && e < 0) { const v = first + k * 2; quad(v, v - 2, v + 1, v - 1); } }
+    for (let k = 0; k <= steps; k++) for (const e of [ROOM, -ROOM]) { const l = point(s - e, b + (a - b) * k / steps); lay.push(-e, l + 40, 1, 1); how.push(BEAD, seed, dark, tar); if (k && e < 0) { const v = first + k * 2; quad(v, v - 2, v + 1, v - 1); } }
   }
   /** Newer asphalt from s0 to s0 + long, between `a` and `b` metres to the left. */
   function patch(s0, long, a, b, dark, tar = 0.5) {
@@ -92,21 +94,22 @@ export function addRepairs(group, frames, line, arcLens, half) {
     }
   }
 
-  // Paving lanes: a seam either side of the middle, and one down it.
-  for (const share of [0.5, 0, -0.5]) { const phase = r() * 9, seam = (s) => half * share + 0.13 * Math.sin(s / 67 + phase) + 0.04 * Math.sin(s / 23 + phase * 2); for (let s = 0; s < length; s += 240) bead(s, Math.min(length, s + 240), seam, 0.34); }
+  // Paving lanes: a seam either side of the middle, and one down it, as
+  // straight as the paver ran.
+  for (const share of [0.5, 0, -0.5]) { const phase = r() * 9, seam = (s) => half * share + 0.05 * Math.sin(s / 67 + phase) + 0.012 * Math.sin(s / 23 + phase * 2); for (let s = 0; s < length; s += 240) bead(s, Math.min(length, s + 240), seam, 0.4, 0.27); }
   // Where a day's paving ended. A few cross the whole road; most stop at a
   // lane, for the outer one was laid another day.
-  for (let k = 0; k < 11; k++) { const s = (k + rnd(0.1, 0.9)) / 11 * length, whole = r() < 0.4, cut = half * 0.5 * (r() < 0.5 ? 1 : -1); across(s, whole || cut > 0 ? -half - 0.4 : cut, whole || cut < 0 ? half + 0.4 : cut, 0.5); }
+  for (let k = 0; k < 7; k++) { const s = (k + rnd(0.1, 0.9)) / 7 * length, whole = r() < 0.4, cut = half * 0.5 * (r() < 0.5 ? 1 : -1); across(s, whole || cut > 0 ? -half - 0.4 : cut, whole || cut < 0 ? half + 0.4 : cut, 0.42, 0.45); }
   // Long strips of new surface, laid by lane.
   const LANE = [-1.2, -0.5, 0, 0.5, 1.2];
-  for (let k = 0; k < 8; k++) { const i = Math.floor(r() * 4), j = Math.min(4, i + 1 + Math.floor(r() * 2.2)); patch((k + rnd(0.1, 0.9)) / 8 * length, rnd(4, 24), LANE[i] * half, LANE[j] * half, rnd(0.07, 0.17), 0.55); }
+  for (let k = 0; k < 8; k++) { const i = Math.floor(r() * 4), j = Math.min(4, i + 1 + Math.floor(r() * 2.2)); patch((k + rnd(0.1, 0.9)) / 8 * length, rnd(4, 24), LANE[i] * half, LANE[j] * half, rnd(0.07, 0.17), 0.34); }
   // Holes mended where the ground is bad, two or three together.
-  for (let k = 0; k < 6; k++) { const s = r() * length; for (let i = 0, m = 1 + r() * 3; i < m; i++) { const l = rnd(-0.85, 0.75) * half; patch(s + rnd(0, 22), rnd(0.6, 3.4), l, l + rnd(0.5, 1.7), rnd(0.16, 0.32), 0.4); } }
-  // Cracks, tarred one by one: across, along, and wandering between.
-  for (let k = 0; k < 9; k++) {
-    const s = r() * length; for (let i = 0, m = 2 + r() * 5; i < m; i++) {
-      const s0 = s + rnd(-14, 14), long = rnd(5, 13), l0 = rnd(-0.9, 0.9) * half, lean = rnd(-0.45, 0.45), phase = r() * 9, wave = rnd(0.04, 0.16);
-      bead(s0, s0 + long, (t) => l0 + lean * (t - s0) + wave * Math.sin((t - s0) * 1.3 + phase) + 0.4 * wave * Math.sin((t - s0) * 3.1), 0.6);
+  for (let k = 0; k < 6; k++) { const s = r() * length; for (let i = 0, m = 1 + r() * 3; i < m; i++) { const l = rnd(-0.85, 0.75) * half; patch(s + rnd(0, 22), rnd(0.6, 3.4), l, l + rnd(0.5, 1.7), rnd(0.14, 0.28), 0.36); } }
+  // Cracks, tarred one by one: they start and stop, and wander as they go.
+  for (let k = 0; k < 6; k++) {
+    const s = r() * length; for (let i = 0, m = 1 + r() * 3; i < m; i++) {
+      const s0 = s + rnd(-14, 14), long = rnd(4, 11), l0 = rnd(-0.85, 0.85) * half, lean = rnd(-0.22, 0.22), a = r() * 9, b = r() * 9, wave = rnd(0.03, 0.08);
+      bead(s0, s0 + long, (t) => l0 + lean * (t - s0) + wave * (Math.sin((t - s0) * 0.9 + a) + 0.5 * Math.sin((t - s0) * 2.3 + b)), 0.46, 0.75, 0.5);
     }
   }
 
