@@ -25,21 +25,23 @@ const WINDOW = 0, LOGGIA = 1, SHOP = 2, SOLID = 3;
  * window: left, right, below and above it within its bay and floor; two zeros
  * and it runs on. `depth` is how far back the glass sits, `band` a strip at
  * the foot of each floor: the spandrel behind the glass, or a balcony's front.
+ * `lit` is the share of windows with a light on; `suite` how many panes an
+ * office is long, for its lights go on together.
  */
 const plain = { hole: [0, 0, 0, 0], depth: 0, frame: 0.05, panes: [1, 1], wall: 0xb9b5aa, rough: 0.88, band: 0x777777, high: 0, glass: 0x1c2a31, mirror: 0.09,
-  joints: [0, 0], joint: 0, dirt: 0.5, trim: 0x2c2f31, warp: 0.004, blinds: 0.28, lit: 0.05, arch: 0, mode: WINDOW };
+  joints: [0, 0], joint: 0, dirt: 0.5, trim: 0x2c2f31, warp: 0.004, blinds: 0.28, lit: 0.05, suite: 0, arch: 0, mode: WINDOW };
 const solid = (o) => ({ ...plain, mode: SOLID, ...o });
 export const LOOKS = {
   // Glass towers: a thin cap over each joint, clear glass over opaque.
-  blue: { ...plain, hole: [0.035, 0.035, 0, 0], depth: 0.13, frame: 0.045, wall: 0x8b979d, rough: 0.45, band: 0x27414f, high: 1.05, glass: 0x173142, mirror: 0.24, trim: 0x46545b, warp: 0.0042, blinds: 0.1, dirt: 0.1 },
-  green: { ...plain, hole: [0.03, 0.03, 0.05, 0.05], depth: 0.1, frame: 0.05, wall: 0xb4bcba, rough: 0.42, band: 0x3a5650, high: 0.9, glass: 0x1a332f, mirror: 0.2, trim: 0x73807d, warp: 0.0036, blinds: 0.12, dirt: 0.1 },
-  smoke: { ...plain, hole: [0, 0, 0.06, 0.06], depth: 0.22, frame: 0.05, wall: 0xc9ccca, rough: 0.4, band: 0x23282c, high: 0.8, glass: 0x15191c, mirror: 0.17, trim: 0x33383b, warp: 0.0045, blinds: 0.13, dirt: 0.12 },
+  blue: { ...plain, hole: [0.035, 0.035, 0, 0], depth: 0.13, frame: 0.045, wall: 0x8b979d, rough: 0.45, band: 0x27414f, high: 1.05, glass: 0x173142, mirror: 0.24, trim: 0x46545b, warp: 0.0042, blinds: 0.1, dirt: 0.1, suite: 9 },
+  green: { ...plain, hole: [0.03, 0.03, 0.05, 0.05], depth: 0.1, frame: 0.05, wall: 0xb4bcba, rough: 0.42, band: 0x3a5650, high: 0.9, glass: 0x1a332f, mirror: 0.2, trim: 0x73807d, warp: 0.0036, blinds: 0.12, dirt: 0.1, suite: 7 },
+  smoke: { ...plain, hole: [0, 0, 0.06, 0.06], depth: 0.22, frame: 0.05, wall: 0xc9ccca, rough: 0.4, band: 0x23282c, high: 0.8, glass: 0x15191c, mirror: 0.17, trim: 0x33383b, warp: 0.0045, blinds: 0.13, dirt: 0.12, suite: 8 },
   // Bands of window between bands of pale panel.
-  ribbon: { ...plain, hole: [0, 0, 0.95, 0.55], depth: 0.2, frame: 0.05, wall: 0xd3d2ca, rough: 0.55, glass: 0x1d2c33, mirror: 0.13, joints: [1.5, 0], joint: 0.28, trim: 0x3b4143, dirt: 0.4 },
+  ribbon: { ...plain, hole: [0, 0, 0.95, 0.55], depth: 0.2, frame: 0.05, wall: 0xd3d2ca, rough: 0.55, glass: 0x1d2c33, mirror: 0.13, joints: [1.5, 0], joint: 0.28, trim: 0x3b4143, dirt: 0.4, suite: 7 },
   // A deep egg-crate of concrete that keeps the sun off the glass.
-  grid: { ...plain, hole: [0.2, 0.2, 0.24, 0.24], depth: 0.62, frame: 0.06, panes: [2, 1], wall: 0xc8c3b8, band: 0x51504b, high: 0.75, glass: 0x1a2529, mirror: 0.1, trim: 0x3a3c3b, dirt: 0.55 },
+  grid: { ...plain, hole: [0.2, 0.2, 0.24, 0.24], depth: 0.62, frame: 0.06, panes: [2, 1], wall: 0xc8c3b8, band: 0x51504b, high: 0.75, glass: 0x1a2529, mirror: 0.1, trim: 0x3a3c3b, dirt: 0.55, suite: 5 },
   // Tall ribs from the ground to the roof.
-  ribs: { ...plain, hole: [0.24, 0.24, 0, 0], depth: 0.6, frame: 0.05, wall: 0xb3aea2, band: 0x3f403e, high: 1.15, glass: 0x182126, mirror: 0.1, trim: 0x2d3031, dirt: 0.65, lit: 0.1 },
+  ribs: { ...plain, hole: [0.24, 0.24, 0, 0], depth: 0.6, frame: 0.05, wall: 0xb3aea2, band: 0x3f403e, high: 1.15, glass: 0x182126, mirror: 0.1, trim: 0x2d3031, dirt: 0.65, lit: 0.1, suite: 5 },
   // Windows cut in stone, and in brick.
   stone: { ...plain, hole: [0.55, 0.55, 0.85, 0.65], depth: 0.3, frame: 0.07, panes: [2, 1], wall: 0xc6bfb1, joints: [0.9, 0.6], joint: 0.16, trim: 0x343836, dirt: 0.6 },
   brick: { ...plain, hole: [0.6, 0.6, 0.8, 0.6], depth: 0.2, frame: 0.07, panes: [2, 2], wall: 0x86604f, rough: 0.93, joints: [0.225, 0.075], joint: 0.3, trim: 0xb9b6a8, dirt: 0.55 },
@@ -96,7 +98,7 @@ function lookTexture() {
     list.push(new THREE.Vector4(...l.hole), new THREE.Vector4(l.depth, l.frame, ...l.panes));
     rgb(l.wall, l.rough); rgb(l.band, l.high); rgb(l.glass, l.mirror);
     list.push(new THREE.Vector4(...l.joints, l.joint, l.dirt));
-    rgb(l.trim, l.warp); list.push(new THREE.Vector4(l.blinds, l.lit, l.arch, l.mode));
+    rgb(l.trim, l.warp); list.push(new THREE.Vector4(l.blinds, l.lit + l.suite, l.arch, l.mode));
   }
   const texture = new THREE.DataTexture(new Float32Array(list.flatMap((v) => v.toArray())), ROWS, NAMES.length, THREE.RGBAFormat, THREE.FloatType); texture.needsUpdate = true;
   return texture;
@@ -234,8 +236,17 @@ const FACE = /* glsl */`{
 		}
 		vec3 glow = vec3( 0.0 ), rear = vec3( 0.0 ); float sheen = 1.0 - framing;
 		if ( room.w < 0.5 ) {
-			float on = mix( room.y, step( 1.0 - room.y * ( 1.0 + 2.4 * uStorm ), r.y ), close );
-			glow = mix( vec3( 1.0, 0.8, 0.54 ), vec3( 0.86, 0.94, 1.0 ), step( 0.55, r.z ) ) * on * uIndoors * ( 0.75 - 0.4 * blind ) * sheen;
+			// Homes light up a window at a time, offices a suite, and now and then a floor.
+			float suite = floor( room.y ), share = fract( room.y ) * ( 1.0 + 2.4 * uStorm ), on; vec4 who = r;
+			if ( suite > 0.0 ) {
+				vec2 cell = home * back.zw + floor( at / size ); vec4 storey = chances( ivec3( 3, int( cell.y ), seed + 31 ) );
+				who = chances( ivec3( int( floor( cell.x / ( suite * ( 0.6 + 0.9 * storey.x ) ) + storey.y * 9.0 ) ), int( cell.y ), seed + 47 ) );
+				who.y = storey.z > 0.94 ? 1.0 : who.y; who.z = who.z * 0.6 + 0.4;
+			}
+			on = mix( share, step( 1.0 - share, who.y ) * ( suite > 0.0 ? step( 0.12, r.y ) * ( 0.8 + 0.4 * r.w ) : 1.0 ), close );
+			// From below you see the ceiling, where the lamps are, at the top of the pane.
+			glow = mix( vec3( 1.0, 0.8, 0.54 ), vec3( 0.86, 0.94, 1.0 ), step( 0.55, who.z ) ) * on * uIndoors * ( 0.75 - 0.4 * blind ) * sheen
+				* mix( 0.8, 0.45 + 0.7 * fract( at.y / size.y ), close );
 			rear = mix( body, trim.rgb, framing );
 			if ( band.a > 0.0 ) {
 				float slab = covered( p.y + s.y, w.y, 0.0, band.a, per.y ), edge = covered( p.y + s.y, w.y, band.a - 0.5 * back.y, band.a + 0.5 * back.y, per.y );
