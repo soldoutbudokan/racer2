@@ -33,9 +33,11 @@ const MOST_CARS = 4, SWEPT = 16;
  * while the shutter is open and how much it grows, as shares of the picture,
  * and whether that shows, 0 to 1. uCars: from the camera's space to each car's.
  */
-const LENS_GLSL = /* glsl */`
+export const DISTANCE_GLSL = /* glsl */`
 uniform vec4 uLens;
 float metresOff( const in float depth ) { return uLens.x * uLens.y / ( uLens.y - depth * ( uLens.y - uLens.x ) ); }
+`;
+const LENS_GLSL = /* glsl */`${DISTANCE_GLSL}
 // How far a point spreads, in pixels each way: behind what is in focus above
 // zero, in front of it below.
 float softness( const in float z ) { return clamp( uLens.w * ( 1.0 - uLens.z / z ), - 1.4 * uLens.w, uLens.w ); }

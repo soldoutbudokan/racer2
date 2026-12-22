@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createTvCamera } from './tvCamera.js';
+import { OPEN, TURNING } from './shutter.js';
 
 /**
  * A player's camera. Four modes, in the order the key goes through them:
@@ -38,6 +39,7 @@ export function createChaseCamera(camera, { onboard = [1.32, 0.35], chassisHeigh
 
   const tmpQ = new THREE.Quaternion();
   const tmpV = new THREE.Vector3();
+  const lastPos = new THREE.Vector3(), lastTurn = new THREE.Quaternion(), then = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1);
   const fwd = new THREE.Vector3();
 
   const presets = [
@@ -71,18 +73,30 @@ export function createChaseCamera(camera, { onboard = [1.32, 0.35], chassisHeigh
 
     // Critically damped spring (frame-rate independent)
     const a = initialised && p.lag ? 1 - Math.exp(-dt / p.lag) : 1;
-    initialised = true;
     currentPos.lerp(targetPos, a);
     currentLook.lerp(targetLook, Math.min(1, a * 1.4));
 
     camera.position.copy(body.position).add(currentPos);
     camera.lookAt(tmpV.copy(body.position).add(currentLook));
+    camera.updateMatrixWorld();
+
+    // Where the camera stood when the shutter opened, for the streaks (shutter.js).
+    // A turn is shown less than it would be: it smears the road ahead, which a
+    // driver is looking at.
+    if (initialised && dt > 0) {
+      const share = OPEN / dt;
+      tmpV.lerpVectors(camera.position, lastPos, share); tmpQ.copy(camera.quaternion).slerp(lastTurn, Math.min(1, share * TURNING));
+      then.compose(tmpV, tmpQ, one).invert().multiply(camera.matrixWorld);
+      camera.userData.then = then; camera.userData.held = poses?.() ?? null;
+    } else camera.userData.then = null;
+    lastPos.copy(camera.position); lastTurn.copy(camera.quaternion);
+    initialised = true;
   }
 
   function setMode(to) {
     mode = to;
     initialised = false;
-    tv.cut(); camera.userData.focus = 0; camera.userData.held = null;
+    tv.cut(); camera.userData.focus = 0; camera.userData.held = camera.userData.then = null;
     // Out of a long lens there is nothing to ease from.
     if (presets[mode]) camera.fov = presets[mode].fov;
   }

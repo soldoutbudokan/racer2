@@ -356,11 +356,11 @@ export function createScene(canvas) {
     onChange: keepDepth,
   });
 
-  // The occlusion pass, the rain and a long lens read the scene's depth, so
-  // while one of them is on it has to be a texture. Disposing the target makes three
-  // rebuild it with, or without, the attachment.
+  // The occlusion pass, the rain, a long lens and the shutter read the scene's
+  // depth, so where there is a composer it has to be a texture. Disposing the
+  // target makes three rebuild it with, or without, the attachment.
   function keepDepth() {
-    const wanted = activePreset === 'high' || ((weather.raining || camera.userData.focus > 0) && activePreset !== 'performance');
+    const wanted = activePreset !== 'performance';
     if (wanted === !!sceneTarget.depthTexture) return;
     sceneTarget.dispose();
     sceneTarget.depthTexture = wanted ? new THREE.DepthTexture(sceneTarget.width, sceneTarget.height) : null;
