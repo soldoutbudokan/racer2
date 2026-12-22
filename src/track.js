@@ -32,6 +32,7 @@ import { segmentsForLength } from './tracks.js';
 import { getCarSpec } from './carSpecs.js';
 import { idealLineFor } from './idealLine.js';
 import { roadMarkingGeometry } from './scenery/roadMarkings.js';
+import { CHEQUER, LINE_YELLOW, PAINT_ORDER, SQUARE_M, STRIPE_M, ZEBRA, makeLinePaint } from './scenery/ground/lines.js';
 import { wetSurface, GROUND_ORDER } from './rain/surface.js';
 
 // Stable per-circuit seed so a track's hills are the same every reload.
@@ -134,32 +135,20 @@ export function createTrack(scene, world, materials, def) {
 
   if (theme.skid !== false) addRubber(group, frames, curvature, lineOffset, arcLens, { half: ROAD_WIDTH / 2 });
 
-  // White edge lines flush with the actual road edge
-  const lineMat = new THREE.MeshStandardMaterial({
-    color: 0xdcdcd6,
-    roughness: 0.7,
-    metalness: 0,
-    polygonOffset: true,
-    polygonOffsetFactor: -3,
-    polygonOffsetUnits: -3,
-  });
+  // White edge lines flush with the actual road edge, and the paint for the
+  // rest of the markings.
+  const paint = makeLinePaint(asphaltMat.normalMap);
   const lineWidth = 0.2;
-  const lineEdgeOffset = ROAD_WIDTH / 2 - lineWidth / 2 - 0.05;
-  const lineLeft = new THREE.Mesh(
-    buildEdgeLineGeometry(frames, lineEdgeOffset, lineWidth),
-    lineMat
-  );
-  lineLeft.position.y = 0.016;
-  group.add(lineLeft);
-  const lineRight = new THREE.Mesh(
-    buildEdgeLineGeometry(frames, -lineEdgeOffset, lineWidth),
-    lineMat
-  );
-  lineRight.position.y = 0.016;
-  group.add(lineRight);
-  // Without this the paint stays sunlit where a shadow crosses the road.
-  lineLeft.receiveShadow = lineRight.receiveShadow = true;
-  lineLeft.userData.wet = lineRight.userData.wet = 'paint';
+  for (const side of [1, -1]) {
+    const line = new THREE.Mesh(buildEdgeLineGeometry(frames, side * (ROAD_WIDTH / 2 - lineWidth / 2 - 0.05), lineWidth), paint);
+    line.name = 'edge-line';
+    line.position.y = 0.016;
+    // Without this the paint stays sunlit where a shadow crosses the road.
+    line.receiveShadow = true;
+    line.userData.wet = 'paint';
+    line.renderOrder = PAINT_ORDER;
+    group.add(line);
+  }
 
   // ---- Profiled 3D kerbs with rumble ripples at every corner ----
   // Threshold ≈ corners tighter than ~150 m radius, padded a few frames out.
@@ -202,21 +191,18 @@ export function createTrack(scene, world, materials, def) {
   }
 
   // Start/finish line
-  const sfTex = makeStartFinishTexture();
-  // One offset unit above the grid paint: the first row's front outline lies
-  // under the chequer, and at equal height and offset the two would z-fight.
-  const sfMat = new THREE.MeshStandardMaterial({
-    map: sfTex, roughness: 0.6,
-    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
-  });
-  const sf = new THREE.Mesh(roadMarkingGeometry(frames[0], ROAD_WIDTH, 1.6, ROAD_WIDTH / 2), sfMat);
-  sf.name = 'road-marking-finish';
-  sf.receiveShadow = true;
-  sf.userData.wet = 'paint';
-  group.add(sf);
+  const mark = (geometry, name) => {
+    const mesh = new THREE.Mesh(geometry, paint);
+    mesh.name = `road-marking-${name}`;
+    mesh.receiveShadow = true;
+    mesh.userData.wet = 'paint';
+    mesh.renderOrder = PAINT_ORDER;
+    group.add(mesh);
+  };
+  mark(roadMarkingGeometry(frames[0], ROAD_WIDTH - 0.1, 2 * SQUARE_M, ROAD_WIDTH / 2, 0, 0, { kind: CHEQUER, line: lineOffset[0] }), 'finish');
 
   // Painted starting grid behind the line, seated on the same crown.
-  addStartingGrid(group, frames[0], ROAD_WIDTH);
+  addStartingGrid(mark, frames[0], ROAD_WIDTH);
 
   // The five columns of start lights; the gantry they hang from is trackside's.
   const startLights = addStartLights(group, frames[0]);
@@ -250,7 +236,7 @@ export function createTrack(scene, world, materials, def) {
   scene.onBeforeRender = (renderer, _scene, camera) => { country?.show(renderer); forest?.show(renderer, camera); meadow?.show(camera); standing?.show(renderer); mirrored?.show(renderer); trackside?.show(renderer); town?.show(renderer); measurePixel(renderer, camera); };
   const town = theme.town ? addTown(group, frames, D, lap, theme) : null;
   if (town) forest = town.forest;
-  if (theme.crosswalks) addCrosswalks(group, frames, curvature, ROAD_WIDTH);
+  if (theme.crosswalks) addCrosswalks(mark, frames, curvature, lineOffset, ROAD_WIDTH);
   if (theme.mountains) { beginStream('mountains'); country = addDistantMountains(group, theme.mountains, terrain); }
   if (theme.desert) forest = addDesert(group, frames, D);
   if (theme.farmland) { beginStream('farmland'); addFarmland(group, frames, D); }
@@ -333,7 +319,7 @@ function layGround(group) {
   const wetted = new Set();
   const lay = (o, kind) => {
     if (o.isMesh && kind) {
-      if (kind !== 'soil') o.renderOrder = GROUND_ORDER;
+      if (kind !== 'soil' && !o.material.transparent) o.renderOrder = GROUND_ORDER;
       if (!wetted.has(o.material)) { wetted.add(o.material); wetSurface(o.material, kind); }
     }
     for (const child of o.children) lay(child, child.userData.wet ?? kind);
@@ -474,21 +460,6 @@ export function prepaintGroundTiles() {
   prepaintGround();
 }
 
-function makeStartFinishTexture() {
-  const c = document.createElement('canvas');
-  c.width = 256; c.height = 32;
-  const ctx = c.getContext('2d');
-  for (let x = 0; x < 16; x++) {
-    for (let y = 0; y < 2; y++) {
-      ctx.fillStyle = (x + y) % 2 === 0 ? '#ffffff' : '#000000';
-      ctx.fillRect(x * 16, y * 16, 16, 16);
-    }
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 // ---------- Scenery ----------
 
 // Ground height at a world point, or 0 when the circuit has no terrain object
@@ -546,35 +517,23 @@ function rectClearOfTrack(frames, px, pz, hw, hd, margin) {
 
 // ---------- Track features ----------
 
-function addStartingGrid(scene, startFrame, roadWidth) {
-  // Merge all eight outlines and nose bars into two batches instead of 40
-  // individual draw calls. Each strip follows the asphalt's shallow crown.
+function addStartingGrid(mark, startFrame, roadWidth) {
+  // All eight boxes in one batch and their nose bars in another, instead of 40
+  // draw calls. Each strip follows the asphalt's shallow crown.
   const outlines = [], fronts = [];
   const slotW = 2.0, slotL = 4.6, thick = 0.14;
-  const paint = (bucket, w, l, lat, along) => bucket.push(
-    roadMarkingGeometry(startFrame, w, l, roadWidth / 2, lat, along));
   for (let r = 0; r < 4; r++) {
     for (const sign of [-1, 1]) {
-      const back = -2.8 - r * 7, lat = 2.5 * sign;
+      const back = -2.8 - r * 7, lat = 2.5 * sign, half = roadWidth / 2;
       for (const end of [-1, 1]) {
-        paint(outlines, slotW, thick, lat, back + end * (slotL - thick) / 2);
-        paint(outlines, thick, slotL - 2 * thick, lat + end * (slotW - thick) / 2, back);
+        outlines.push(roadMarkingGeometry(startFrame, slotW, thick, half, lat, back + end * (slotL - thick) / 2, { line: lat }));
+        outlines.push(roadMarkingGeometry(startFrame, thick, slotL, half, lat + end * (slotW - thick) / 2, back, { line: lat }));
       }
-      paint(fronts, slotW - 0.4, 0.22, lat, back + slotL / 2 - 0.4);
+      fronts.push(roadMarkingGeometry(startFrame, slotW - 0.4, 0.22, half, lat, back + slotL / 2 - 0.4, { color: LINE_YELLOW, line: lat }));
     }
   }
-  for (const [geometries, color, name] of [
-    [outlines, 0xc8c9c3, 'road-marking-grid'],
-    [fronts, 0xd7b743, 'road-marking-grid-nose'],
-  ]) {
-    const mesh = new THREE.Mesh(mergeGeometries(geometries), new THREE.MeshStandardMaterial({
-      color, roughness: 0.83, metalness: 0,
-      polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
-    }));
-    mesh.name = name;
-    mesh.receiveShadow = true;
-    mesh.userData.wet = 'paint';
-    scene.add(mesh);
+  for (const [geometries, name] of [[outlines, 'grid'], [fronts, 'grid-nose']]) {
+    mark(mergeGeometries(geometries), name);
     geometries.forEach(g => g.dispose());
   }
 }
@@ -848,25 +807,8 @@ function buildBarrierPhysics(world, frames, offset, materials, bodies) {
 
 // Zebra crossings on the straights into the 90° corners — junction dressing
 // that sells "these are closed public streets".
-function addCrosswalks(scene, frames, curvature, road) {
-  const tex = (() => {
-    const c = document.createElement('canvas');
-    c.width = 256; c.height = 64;
-    const ctx = c.getContext('2d');
-    ctx.clearRect(0, 0, 256, 64);
-    for (let x = 8; x < 256 - 8; x += 26) {
-      ctx.fillStyle = 'rgba(235,235,230,0.92)';
-      ctx.fillRect(x, 4, 15, 56);
-    }
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  })();
-  const mat = new THREE.MeshStandardMaterial({
-    map: tex, transparent: true, alphaTest: 0.3, roughness: 0.7,
-    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
-  });
-  const n = frames.length;
+function addCrosswalks(mark, frames, curvature, line, road) {
+  const n = frames.length, width = STRIPE_M * (Math.floor((road - 1.4) / STRIPE_M) - 0.5);      // a stripe at either end
   let placed = 0;
   let cooldown = 0;
   for (let i = 0; i < n && placed < 5; i++) {
@@ -874,12 +816,7 @@ function addCrosswalks(scene, frames, curvature, road) {
     if (curvature[i] > 0.005 && curvature[(i - 1 + n) % n] <= 0.005) {
       const ai = (i - 12 + n) % n;
       if (curvature[ai] > 0.0014) { cooldown = 30; continue; }
-      const f = frames[ai];
-      const cw = new THREE.Mesh(roadMarkingGeometry(f, road - 1.4, 3.0, road / 2), mat);
-      cw.name = 'road-marking-crosswalk';
-      cw.receiveShadow = true;
-      cw.userData.wet = 'paint';
-      scene.add(cw);
+      mark(roadMarkingGeometry(frames[ai], width, 3.0, road / 2, 0, 0, { kind: ZEBRA, line: line[ai] }), 'crosswalk');
       placed++;
       cooldown = 40;
     }

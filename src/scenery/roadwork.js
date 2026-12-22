@@ -42,6 +42,7 @@ import {
 } from './noise.js';
 import { rand } from './rng.js';
 import { rainNoise } from '../rain/noise.js';
+import { LINE_WHITE } from './ground/lines.js';
 
 // track.js lifts the road mesh by this much; kerbs and skid marks are built in
 // absolute world y, so they add it back to stay welded to the asphalt. If the
@@ -441,95 +442,35 @@ export function buildRoadGeometry(frames, width, lineOffset, arcLens) {
 // ---------------------------------------------------------------------------
 
 /**
- * A flat ribbon following the centreline at a lateral offset.
- *
- * Three things changed from the original:
- *  - it sits on the cambered surface (`roadCrownY`), so the white lines follow
- *    the shoulder break and the verge picks up the drainage swale;
- *  - strips wide enough to straddle that swale get 5 columns instead of 2, so
- *    the gulley is real geometry rather than a painted suggestion;
- *  - narrow strips (paint) are frayed and worn: the width is eaten away from
- *    the inner edge and can pinch to nothing where cars have scrubbed the line
- *    off entirely, which is what a real edge line looks like at a corner exit.
- *
- * u always starts at the edge nearest the centreline, on BOTH sides, so an
- * asymmetric cross-section texture (the verge) is not mirrored on one side.
+ * A painted line that keeps `offset` from the middle of the road all the way
+ * round. What it looks like is the paint's business (ground/lines.js); this
+ * lays the strip and tells it, at each point, which way is across.
  */
 export function buildEdgeLineGeometry(frames, offset, width) {
-  const n = frames.length;
-  const sign = offset >= 0 ? 1 : -1;
-  const mid = Math.abs(offset);
-  const hw = roadHalfWidth;
-
-  // Paint frays; a 3.4 m pit apron does not.
-  const paint = smoothstep(0.65, 0.28, width);
-  // Only strips close enough to the road to cross the drainage swale need the
-  // extra columns — the city sidewalk sits 15 m out on dead-flat shoulder.
-  const across = (width > 1.0 && mid < hw + 4.5) ? 5 : 2;
-
-  const rows = n + 1;                       // duplicate the seam row (see road)
-  const positions = new Float32Array(rows * across * 3);
-  const uvs = new Float32Array(rows * across * 2);
-  const normals = new Float32Array(rows * across * 3);
-  const colors = new Float32Array(rows * across * 3);
-
+  const n = frames.length, sign = offset >= 0 ? 1 : -1, mid = Math.abs(offset), rows = n + 1;      // the first row again, to close the ring
+  const positions = new Float32Array(rows * 6), normals = new Float32Array(rows * 6), lay = new Float32Array(rows * 8), axis = new Float32Array(rows * 8), colors = new Float32Array(rows * 6);
+  let along = 0;
   for (let i = 0; i < rows; i++) {
     const f = frames[i % n];
-    const t = i / n;
-    // Wear runs at two scales: metre-scale scuffing, and long stretches that
-    // are thinner. Never so thin that the line breaks into dashes up the road.
-    const wear = fractalNoise(t * 46 + 3.1, 1.7, 4);
-    const gone = smoothstep(0.62, 0.86, fractalNoise(t * 13 + 8.4, 5.2, 3));
-    const w = width * (1 - paint * (wear * 0.16 + gone * 0.2));
-    const inner = mid - w / 2 + (width - w) / 2 * paint;   // paint wears off the road side
-    const outer = inner + w;
-
-    for (let k = 0; k < across; k++) {
-      const u = k / (across - 1);
-      const dist = inner + u * w;            // distance from the centreline
-      const lat = sign * dist;
-      const y = roadCrownY(lat, hw);
-      // Columns must run in the -left direction for the winding below to face
-      // up, so a strip on the -left side is emitted outer-first.
-      const c = sign > 0 ? k : (across - 1 - k);
-      const vi = i * across + c;
-      positions[vi * 3] = f.pos.x + f.left.x * lat;
-      positions[vi * 3 + 1] = y;
-      positions[vi * 3 + 2] = f.pos.z + f.left.z * lat;
-      uvs[vi * 2] = u;
-      uvs[vi * 2 + 1] = t;
-      normals[vi * 3] = 0; normals[vi * 3 + 1] = 1; normals[vi * 3 + 2] = 0;
-
-      // Grime for the verge, patchy paint for the lines.
-      const mottle = 0.88 + 0.22 * fractalNoise(t * 62 + u * 3.4, u * 7.7 + 2.1, 4);
-      const scrub = 1 - paint * wear * 0.34;
-      const v = mottle * scrub;
-      colors[vi * 3] = v;
-      colors[vi * 3 + 1] = v * (1 - paint * 0.012);
-      colors[vi * 3 + 2] = v * (1 - paint * 0.02);
+    if (i) along += f.pos.distanceTo(frames[i - 1].pos);
+    for (let k = 0; k < 2; k++) {
+      // From the driver's right to the left, or the faces look down.
+      const across = (k ? -0.5 : 0.5) * width, lat = sign * mid + across, v = i * 2 + k;
+      positions.set([f.pos.x + f.left.x * lat, roadCrownY(lat), f.pos.z + f.left.z * lat], v * 3);
+      normals[v * 3 + 1] = 1;
+      lay.set([across, along, width / 2, 1e6], v * 4);
+      axis.set([f.left.x, f.left.z, 0, 0.18], v * 4);
+      colors.set(LINE_WHITE, v * 3);
     }
   }
-
-  // Wound so the face normal points UP. Measured, not reasoned about: with the
-  // column remap above, the order `(a+k, b+k, a+k+1)` yields a face normal with
-  // y = -0.16 on BOTH sides, i.e. every white line and verge strip was
-  // back-facing and simply did not draw from a camera above the road. Reversing
-  // each triangle is the whole fix. If a flat strip ever "disappears" here,
-  // dump a face normal before touching anything else.
   const indices = [];
-  for (let i = 0; i < rows - 1; i++) {
-    const a = i * across;
-    const b = (i + 1) * across;
-    for (let k = 0; k < across - 1; k++) {
-      indices.push(a + k, a + k + 1, b + k);
-      indices.push(a + k + 1, b + k + 1, b + k);
-    }
-  }
+  for (let i = 0; i < rows - 1; i++) { const a = i * 2, b = a + 2; indices.push(a, b, a + 1, a + 1, b, b + 1); }
 
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   g.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  g.setAttribute('lay', new THREE.BufferAttribute(lay, 4));
+  g.setAttribute('axis', new THREE.BufferAttribute(axis, 4));
   g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   g.setIndex(indices);
   g.computeBoundingSphere();
