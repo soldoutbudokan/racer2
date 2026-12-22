@@ -179,10 +179,11 @@ if ( uWet > 0.0 ) {
 		vec3 halfway = lamp / d + toEye;
 		vec2 need = halfway.xz / max( halfway.y, 1e-4 );
 		float wide = uLampAt[ i ].w / ( d * max( halfway.y, 1e-4 ) );
-		float off = max( abs( dot( need, vec2( fwd.y, - fwd.x ) ) - across ) - wide, 0.0 );
+		float off = dot( need, vec2( fwd.y, - fwd.x ) ) - across;
 		float lean = dot( need, fwd ) - along;
+		// As large as the lamp itself, bright in the middle, and drawn out by the ripples.
 		float spread = mix( 0.0026, 0.0004, wetGloss );
-		seen += uLampGlow[ i ].rgb * carry * exp( - ( lean * lean + off * off ) / ( 2.0 * spread ) + 1.1 * wetGrain ) / ( 1.0 + 0.045 * d * d );
+		seen += uLampGlow[ i ].rgb * carry * exp( - 0.5 * ( lean * lean / ( spread + 0.16 * wide * wide ) + off * off / ( spread + 0.30 * wide * wide ) ) + 1.1 * wetGrain ) / ( 1.0 + 0.045 * d * d );
 	}
 	reflectedLight.indirectSpecular = seen * fresnel * wetFilm;
 	reflectedLight.directSpecular *= 0.25;
