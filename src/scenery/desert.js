@@ -98,7 +98,7 @@ export function addDesert(group, frames, D) {
     const f = frames[Math.floor(rand() * frames.length)], d = (rand() < 0.5 ? 1 : -1) * (D.armco + 4 + 128 * rand() ** 1.35), x = f.pos.x + f.left.x * d, z = f.pos.z + f.left.z * d;
     if (!free(x, z, 3.2) || tall.some((t) => Math.hypot(t[0] - x, t[1] - z) < 13) || fractalNoise(x / 90, z / 90, 2) < 0.42) continue;
     tall.push([x, z]);
-    const r = rand(), b = rnd(0.88, 1.1); stand(x, z, r < 0.42 ? 'saguaro' : r < 0.66 ? 'candelabra' : 'spear', rnd(0.72, 1.12), [b, b, b * rnd(0.92, 1.04)]);
+    const r = rand(), b = rnd(0.84, 1.12); stand(x, z, r < 0.34 ? 'saguaro' : r < 0.54 ? 'candelabra' : r < 0.72 ? 'lopsided' : 'spear', r < 0.72 ? rnd(0.7, 1.12) : rnd(0.55, 1.3), [b * rnd(0.94, 1.08), b, b * rnd(0.88, 1.1)]);
   }
   forest.plant(sites);
   return forest;
