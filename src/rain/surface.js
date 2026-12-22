@@ -79,22 +79,28 @@ if ( uWet > 0.0 ) {
 	vec2 lean = wetN.xz / max( wetN.y, 0.25 );
 	float film;
 	${kind === 'asphalt' ? /* glsl */`
-	// Tyres groom the water along the track: long parallel lines, some swept
-	// thin and rough, some left deeper and smooth. Metres across and along.
+	// Tyres groom the water along the track, everyone on the same line, so what
+	// they leave runs on for hundreds of metres: some of it swept thin and
+	// rough, some left deeper and smooth, and threads of water in the ruts.
+	// Metres across and along.
 	vec2 lane = vMapUv * 4.0;
-	float broad = texture2D( tStormNoise, vec2( lane.x * 0.110, lane.y * 0.0035 ) ).r;
-	float fine = texture2D( tStormNoise, vec2( lane.x * 0.520, lane.y * 0.0070 ) ).g;
+	float broad = texture2D( tStormNoise, vec2( lane.x * 0.110, lane.y * 0.0011 ) ).r;
+	float fine = texture2D( tStormNoise, vec2( lane.x * 0.520, lane.y * 0.0021 ) ).g;
+	float rut = texture2D( tStormNoise, vec2( lane.x * 0.270 + 0.31, lane.y * 0.0009 ) ).b;
 	film = smoothstep( 0.30, 0.72, broad * 0.55 + fine * 0.45 );
+	film = max( film, smoothstep( 0.66, 0.86, rut ) );
 	// Standing water gathers in broad shallow dips.
 	float dip = texture2D( tStormNoise, wetAt.xz * 0.021 ).r + ( broad - 0.5 ) * 0.22;
-	float pool = smoothstep( 0.60, 0.68, dip );
+	// Seen low enough, stones hide the gaps between them, any wet road is a
+	// mirror, and the edge of a pool cannot be made out.
+	float graze = ( vec4( normalize( vViewPosition ), 0.0 ) * viewMatrix ).y, low = 1.0 - smoothstep( 0.012, 0.085, graze );
+	float pool = smoothstep( 0.61 - 0.05 * low, 0.70 + 0.10 * low, dip ) * ( 1.0 - 0.45 * low );
 	wetGloss = max( pool, film * 0.45 );
 	lean *= mix( 0.42, 0.14, film ) * ( 1.0 - pool );
 	// Where the tyres have swept it thin the stones stand clear of the water
 	// and scatter what a whole film would mirror.
-	float graze = ( vec4( normalize( vViewPosition ), 0.0 ) * viewMatrix ).y;
-	wetFilm = mix( mix( 0.42, 1.12, film ), 1.0, pool );
-	float grit = wetGrit( lane, graze ) * mix( 1.0, 0.45, film ) * ( 1.0 - pool );
+	wetFilm = mix( mix( mix( 0.42, 1.12, film ), 1.0, pool ), 0.80 + 0.24 * film, 0.78 * low );
+	float grit = wetGrit( lane, graze ) * mix( 1.0, 0.45, film ) * ( 1.0 - pool ) * ( 1.0 - 0.6 * low );
 	lean += normalize( cameraPosition.xz - wetAt.xz ) * grit * 0.17;
 	` : kind === 'paving' ? /* glsl */`
 	film = 0.5;
@@ -167,7 +173,7 @@ if ( uWet > 0.0 ) {
 		float wide = uLampAt[ i ].w / ( d * max( halfway.y, 1e-4 ) );
 		float off = max( abs( dot( need, vec2( fwd.y, - fwd.x ) ) - across ) - wide, 0.0 );
 		float lean = dot( need, fwd ) - along;
-		float spread = mix( 0.0034, 0.0004, wetGloss );
+		float spread = mix( 0.0026, 0.0004, wetGloss );
 		seen += uLampGlow[ i ].rgb * exp( - ( lean * lean + off * off ) / ( 2.0 * spread ) ) / ( 1.0 + 0.004 * d * d );
 	}
 	reflectedLight.indirectSpecular = seen * fresnel * wetFilm;

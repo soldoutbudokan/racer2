@@ -125,8 +125,9 @@ export function createLamps(soft) {
         const l = found[i], c = l.kind === 'head' ? HEAD : TAIL;
         const seen = THREE.MathUtils.smoothstep(l.facing, l.kind === 'head' ? 0.05 : -0.05, 0.75) * l.strength;
         uniforms.uLampAt.value[i].set(l.x, l.y, l.z, l.radius);
-        const streak = (l.kind === 'head' ? 9 : 3.2) * seen;
-        uniforms.uLampGlow.value[i].set(c.r * streak, c.g * streak, c.b * streak, seen);
+        // Water mirrors a white lamp warmer and dimmer than it looks itself.
+        const head = l.kind === 'head', streak = (head ? 5.2 : 3.2) * seen;
+        uniforms.uLampGlow.value[i].set(c.r * streak, c.g * streak * (head ? 0.93 : 1), c.b * streak * (head ? 0.76 : 1), seen);
         uniforms.uLampTint.value[i].set(c.r, c.g, c.b, 1);
         uniforms.uLampAim.value[i].set(l.ax, l.ay, l.az, (l.kind === 'head' ? 0.55 : l.single ? 0.62 : 0.22) * l.strength);
         aLamp.array.set([l.x, l.y, l.z, (l.kind === 'head' ? 0.55 : 0.5) * (0.6 + 0.4 * seen)], i * 4);

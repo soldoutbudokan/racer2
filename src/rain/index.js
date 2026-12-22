@@ -37,7 +37,7 @@ const RAIN = {
   hemiSky: 0xc2ccd3, hemiGround: 0x34372f, hemi: 0.95,
   ground: 0x2b2e2c,
   // Metres of falling rain that hide 63 % of what is behind them.
-  visibility: 430,
+  visibility: 760,
 };
 
 export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, aimSun, dryEnv, captureEnv, sceneTarget, finish, cloudWidth, onChange }) {
