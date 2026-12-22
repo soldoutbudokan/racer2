@@ -155,11 +155,11 @@ function block({ detail, planes, sharp, chips }) {
 const LOOKS = {
   // Grey limestone: pale lichen, moss where water stands, dark where it runs.
   alpine: /* glsl */`
-	vec3 stone = mix( vec3( 0.13, 0.13, 0.125 ), vec3( 0.36, 0.35, 0.325 ), clamp( 0.45 + stain * 1.2, 0.0, 1.0 ) );
-	stone = mix( stone, vec3( 0.47, 0.48, 0.42 ), 0.8 * smoothstep( 0.16, 0.26, coarse.a - 0.5 + ( tex.a - 0.5 ) * 0.5 ) );
+	vec3 stone = mix( vec3( 0.20, 0.20, 0.19 ), vec3( 0.47, 0.46, 0.43 ), clamp( 0.5 + stain * 1.2, 0.0, 1.0 ) );
+	stone = mix( stone, vec3( 0.56, 0.56, 0.50 ), 0.8 * smoothstep( 0.16, 0.26, coarse.a - 0.5 + ( tex.a - 0.5 ) * 0.5 ) );
 	float moss = smoothstep( 0.02, 0.2, n.y * 0.34 - 0.30 - stain * 1.5 + ( 1.0 - tex.b ) * 0.5 );
 	stone = mix( stone, mix( vec3( 0.05, 0.046, 0.02 ), vec3( 0.105, 0.095, 0.036 ), tex.a ), moss * 0.8 ); lumpy = mix( 1.0, 0.45, moss );
-	stone = mix( vec3( 0.085, 0.075, 0.05 ), stone, smoothstep( 0.0, 0.32, vLow + stain * 0.2 ) );`,
+	stone = mix( vec3( 0.13, 0.115, 0.08 ), stone, smoothstep( 0.0, 0.15, vLow + stain * 0.12 ) );`,
   // Fallen sandstone, sand lying on its flats.
   desert: /* glsl */`
 	vec3 stone = mix( vec3( 0.22, 0.095, 0.055 ), vec3( 0.46, 0.25, 0.145 ), clamp( 0.5 + stain * 1.3, 0.0, 1.0 ) );
@@ -193,7 +193,8 @@ void main() {
 	diffuseColor.rgb = stone * mix( vec3( 1.0 ), vColor, 1.0 ) * mix( 1.0, 0.5, uWet );
 	vec3 bump = vec3( 0.0, a.r, a.g ) * toward.x + vec3( b.r, 0.0, b.g ) * toward.y + vec3( c.g, c.r, 0.0 ) * toward.z - 0.5 * vec3( toward.y + toward.z, toward.x + toward.z, toward.x + toward.y );
 	n = normalize( n + bump * 1.5 * lumpy );
-	crownAo = mix( 1.0, tex.b, 0.55 * lumpy ) * mix( 0.35, 1.0, smoothstep( - 0.1, 0.9, vLow ) );`)
+	// The foot of a stone sees half as much sky, and the lit grass round it.
+	crownAo = mix( 1.0, tex.b, 0.5 * lumpy ) * mix( 0.62, 1.12, smoothstep( - 0.05, 0.45, vLow ) );`)
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( ( viewMatrix * vec4( n, 0.0 ) ).xyz );\n\tvec3 nonPerturbedNormal = normal;')
       // Wet stone throws the sky back at a low angle.
       .replace('#include <lights_fragment_end>', /* glsl */`#include <lights_fragment_end>
