@@ -148,13 +148,18 @@ float landGrown = 1.0, landLit = 1.0, sidelong = 0.0;
 	vec3 colour = near * coverTint( p ) * growth;
 
 	${kind === 'sand' ? '' : /* glsl */`
+	// Not one green. Coarse grass and clover stand in darker, bluer patches, and
+	// where it is thin last year's straw shows between the blades.
+	float lush = smoothstep( 0.50, 0.72, drift.b * 0.55 + grit.b * 0.45 ), straw = smoothstep( 0.50, 0.74, drift.a * 0.45 + grit.a * 0.40 + field.a * 0.15 );
+	colour *= mix( vec3( 1.0 ), vec3( 0.78, 0.89, 0.98 ), lush ) * mix( vec3( 1.0 ), vec3( 1.26, 1.07, 1.42 ), straw * ( 1.0 - lush ) );
 	// Cut in passes along the track. Long grass is darker, for the shade in it.
 	colour *= 1.0 + 0.05 * sin( at.r * 3.3 ) * ( 1.0 - smoothstep( -0.8, 0.4, at.a ) );
 	float rank = leftLong( p, at.a );
 	colour *= mix( vec3( 1.0 ), vec3( 0.86, 0.84, 0.8 ) * ( 0.7 + 0.6 * grit.a ), rank );`}
 
 	float ragged = ( drift.b - 0.5 ) * 0.8 + ( grit.a - 0.5 ) * 0.5;
-	float lip = 1.0 - smoothstep( 0.02, 0.34, at.r - 0.2 - ragged * 0.7 );
+	// Here grass grows up to the tarmac and over its lip, there wheels have kept half a metre bare.
+	float kept = smoothstep( 0.38, 0.66, field.a * 0.55 + drift.a * 0.45 ), lip = 1.0 - smoothstep( 0.02, 0.34, at.r - mix( - 0.12, 0.42, kept ) - ragged * 0.7 );
 	float worn = smoothstep( 0.42, 0.72, at.b + ragged * 0.6 );
 	float earth = clamp( max( lip, worn ) - smoothstep( 0.9, 1.7, tall ) * 0.75, 0.0, 1.0 );
 	${kind === 'sand' ? /* glsl */`
@@ -174,7 +179,8 @@ float landGrown = 1.0, landLit = 1.0, sidelong = 0.0;
 	vec3 gravel = uStone * ( 0.5 + 0.72 * texture2D( gritMap, far ).g ) * ( 0.86 + 0.28 * drift.b ) * ( 1.0 + 0.06 * sin( at.g * 11.0 + drift.a * 5.0 ) );
 	colour = mix( colour, gravel, stones );
 
-	diffuseColor.rgb *= colour;
+	// Close in under the barrier it is dark, and nothing keeps it clear.
+	diffuseColor.rgb *= colour * ( 1.0 - 0.42 * exp( - abs( at.a + 0.06 ) * 7.0 ) );
 	landGrown = ( 1.0 - earth ) * ( 1.0 - stones );
 }`)
       // Standing blades catch a low sun that flat ground hardly feels. With it
