@@ -1,6 +1,6 @@
 import { thin } from '../scenery/thin.js';
 import { GRAIN_GLSL } from './noise.js';
-import { storm, wet, lampUniforms, MAX_LAMPS, STORM_SKY_GLSL } from './shared.js';
+import { storm, wet, lampUniforms, MAX_LAMPS, STORM_LIGHT_GLSL } from './shared.js';
 export { GROUND_ORDER } from './shared.js';
 
 /**
@@ -25,7 +25,9 @@ uniform vec2 uWetFocal;
 uniform vec4 uLampAt[ ${MAX_LAMPS} ];
 uniform vec4 uLampGlow[ ${MAX_LAMPS} ];
 uniform int uLampCount;
-${STORM_SKY_GLSL}
+uniform sampler2D tStormNoise;
+uniform float uStormTime;
+${STORM_LIGHT_GLSL}
 ${GRAIN_GLSL}
 
 float wetGloss = 0.0;             // 0: thin film over the stones, 1: standing water
@@ -170,7 +172,7 @@ if ( uWet > 0.0 ) {
 	} else {
 		// No mirror: the sky, over a dark band where trees and stands would be.
 		vec3 up = reflect( - toEye, normalize( vec3( wetTilt.x, 1.0, wetTilt.y ) ) );
-		seen = stormSky( up, 0.0 ) * mix( 0.38, 1.0, smoothstep( 0.03, 0.16, up.y ) );
+		seen = stormLight( up ) * mix( 0.38, 1.0, smoothstep( 0.03, 0.16, up.y ) );
 	}
 	// Lamps: the highlight of a small light on rippled water. The ripples lean
 	// every way alike, but at a low angle a small lean toward or away from the

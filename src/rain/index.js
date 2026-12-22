@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { rainNoise } from './noise.js';
 import { storm, wet, GROUND_ORDER } from './shared.js';
 import { createMirror } from './mirror.js';
+import { paintDeck } from './deck.js';
 import { createSpray } from './spray.js';
 import { createLamps } from './lamps.js';
 import { createRainfall } from './rainfall.js';
@@ -74,6 +75,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
 
   function start() {
     storm.tStormNoise.value = rainNoise();
+    storm.tDeck.value ??= paintDeck(renderer, 2048);
     const lamps = createLamps(soft);
     const spray = createSpray(soft);
     const mirror = createMirror();

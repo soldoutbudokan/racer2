@@ -14,6 +14,7 @@ export const GROUND_ORDER = 5;
  */
 export const storm = {
   tStormNoise: { value: null },
+  tDeck: { value: null },                             // the cloud's underside (deck.js)
   uStormLow: { value: new THREE.Color(0x9aa3a8) },    // at the horizon; also the fog colour
   uStormHigh: { value: new THREE.Color(0x4f585f) },   // straight up
   uStormTime: { value: 0 },
@@ -44,29 +45,20 @@ export const lampUniforms = {
  * The rain cloud, as radiance along a world direction. The dome draws it, the
  * environment capture lights the scene with it, and the wet road falls back on
  * it wherever its reflected ray leaves the screen, so the three always agree.
+ * STORM_LIGHT_GLSL is the smooth sky alone; STORM_SKY_GLSL has the cloud in it.
  */
 export const STORM_FALLOFF = '3.4';    // how soon the horizon's light gives way to the dark overhead
-export const STORM_SKY_GLSL = /* glsl */`
-uniform sampler2D tStormNoise;
+export const STORM_LIGHT_GLSL = /* glsl */`
 uniform vec3 uStormLow;
 uniform vec3 uStormHigh;
-uniform float uStormTime;
+vec3 stormLight( const in vec3 dir ) { return mix( uStormLow, uStormHigh, 1.0 - exp( - max( dir.y, 0.0 ) * ${STORM_FALLOFF} ) ); }
+`;
+export const STORM_SKY_GLSL = /* glsl */`
+uniform sampler2D tDeck;
+${STORM_LIGHT_GLSL}
 vec3 stormSky( const in vec3 dir, const in float detail ) {
-	float up = max( dir.y, 0.0 );
-	vec3 col = mix( uStormLow, uStormHigh, 1.0 - exp( - up * ${STORM_FALLOFF} ) );
-	if ( detail > 0.0 ) {
-		// The cloud base is a plane overhead, so its billows crowd together
-		// toward the horizon and melt into the haze there.
-		vec2 p = dir.xz / ( up + 0.085 );
-		vec2 drift = uStormTime * vec2( 0.0030, 0.0018 );
-		vec2 warp = texture2D( tStormNoise, p * 0.021 - drift * 0.6 ).gr - 0.5;
-		vec2 q = p * 0.034 + warp * 0.10 + drift;
-		float big = texture2D( tStormNoise, q ).r;
-		float lit = texture2D( tStormNoise, q + vec2( 0.016, -0.011 ) ).r;
-		float fine = texture2D( tStormNoise, p * 0.16 + warp * 0.35 + drift * 2.4 ).g;
-		float shape = ( big - 0.5 ) * 1.25 + ( fine - 0.5 ) * 0.35;
-		col *= 1.0 + ( shape * 0.55 + ( big - lit ) * 1.6 ) * smoothstep( 0.015, 0.22, up ) * detail;
-	}
-	return max( col, vec3( 0.0 ) );
+	float lit = texture2D( tDeck, vec2( atan( dir.x, dir.z ) * 0.15915494, sqrt( max( dir.y, 0.0 ) ) ) ).r * 2.0;
+	// Bluer where it is thick, as rain clouds are.
+	return stormLight( dir ) * mix( vec3( 1.0 ), lit * mix( vec3( 0.975, 0.995, 1.025 ), vec3( 1.015, 1.0, 0.98 ), smoothstep( 0.6, 1.5, lit ) ), detail );
 }
 `;

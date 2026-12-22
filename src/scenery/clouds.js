@@ -51,7 +51,7 @@ const VOLUME = 64;
  *   a  the same as g with other lumps, half as large
  */
 let volume = null;
-function cloudVolume() {
+export function cloudVolume() {
   if (volume) return volume;
   const S = VOLUME, N = S * S * S;
   // A dome over every one of a scatter of points, one to a cell: 1 at the
