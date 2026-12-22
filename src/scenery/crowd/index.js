@@ -108,11 +108,14 @@ function photograph(renderer, what, shape, rain) {
   for (const mesh of scene.children) mesh.dispose(); for (const g of people) g.dispose(); material.dispose();
 }
 
+const HOLDER = 13;           // whoever holds the umbrella, once it rains (figures.js)
 const PLACE = /* glsl */`
+uniform float uPrint;        // 1 in the dry, 0 in the rain
 struct Someone { vec3 world, right, toEye; vec4 frames; float part, flip, figure, own; };
 Someone stand( mat4 m, vec3 eye, vec2 corner, vec3 look, float time ) {
 	Someone s; float code = floor( look.r + 0.5 );
-	s.figure = mod( code, 32.0 ); s.flip = mod( floor( code / 32.0 ), 2.0 ) * 2.0 - 1.0; s.own = mod( floor( look.g / 8192.0 ), 64.0 ) / 64.0;
+	s.figure = mod( code, 32.0 ); if ( s.figure > 15.5 ) s.figure = uPrint > 0.5 ? s.figure - 16.0 : ${HOLDER}.0;
+	s.flip = mod( floor( code / 32.0 ), 2.0 ) * 2.0 - 1.0; s.own = mod( floor( look.g / 8192.0 ), 64.0 ) / 64.0;
 	// Now and then somebody claps.
 	if ( s.figure == ${CLAPS}.0 ) s.figure += step( 0.0, sin( time * ( 17.0 + s.own * 6.0 ) + s.own * 40.0 ) ) * step( 0.3, sin( time * 0.37 + s.own * 31.0 ) );
 	vec2 to = eye.xz / max( length( eye.xz ), 1e-3 ), face = m[ 2 ].xz; s.toEye = vec3( to.x, 0.0, to.y ); s.right = vec3( to.y, 0.0, - to.x );
@@ -177,7 +180,13 @@ void main() {`)
 	if ( cut < 0.9 ) shirt = mix( shirt, vec3( 0.5 ) - shirt * 0.4, line * step( 0.5, fract( vWithin.y * 27.0 ) ) );
 	else if ( cut < 2.6 ) shirt *= 1.0 + line * ( step( 0.5, fract( vWithin.y * 31.0 ) ) + step( 0.5, fract( vWithin.x * 13.0 ) ) - 1.0 );
 	else if ( cut < 5.0 ) shirt = mix( shirt, vec3( 0.55 ) - shirt * 0.5, 0.6 * uPrint * smoothstep( 0.12, 0.08, abs( vWithin.x ) ) * smoothstep( 0.03, 0.02, abs( vWithin.y - 0.55 ) ) );
-	diffuseColor.rgb = shirt * part.r + vSkin * part.g + vLegs * part.b + vHair * max( 0.0, 1.0 - part.r - part.g - part.b );
+	vec3 legs = vLegs;
+	if ( vOwn.w > 0.98 ) {
+		// A marshal: silver bands round the chest, the waist and the shins.
+		float wide = max( fwidth( vWithin.y ), 0.004 ); vec4 from = abs( vWithin.y - vec4( 0.547, 0.475, 0.203, 0.153 ) ), band = clamp( ( 0.013 + 0.5 * wide - from ) / wide, 0.0, 1.0 );
+		shirt = mix( shirt, vec3( 0.58, 0.60, 0.60 ), max( band.x, band.y ) ); legs = mix( legs, vec3( 0.58, 0.60, 0.60 ), max( band.z, band.w ) );
+	}
+	diffuseColor.rgb = shirt * part.r + vSkin * part.g + legs * part.b + vHair * max( 0.0, 1.0 - part.r - part.g - part.b );
 	diffuseColor.rgb *= mix( 0.35, 1.0, smoothstep( 0.0, 0.3, form.z ) ); diffuseColor.a = 1.0;
 	vec3 face = vec3( form.xy * 2.0 - 1.0, 0.0 ); face.z = sqrt( max( 0.05, 1.0 - dot( face.xy, face.xy ) ) );
 	vec3 bodyNormal = normalize( vRight * face.x * vOwn.y + vec3( 0.0, face.y, 0.0 ) + vToEye * face.z );
@@ -204,14 +213,16 @@ gl_Position = projectionMatrix * mvPosition;`);
     figure ??= marshal ? (r() < 0.75 ? 14 : 12) : standing ? SEATED + Math.floor(r() * (FIGURES.length - SEATED)) : Math.floor(r() * SEATED);
     if (figure === CLAPS + 1) figure = CLAPS;
     const { hair } = FIGURES[figure], hat = hair === 'cap' || hair === 'hat', orange = DYES.length - 1;
-    const top = marshal ? orange : FROM.shirt + (shirt ?? choose.shirt(r)), low = marshal ? orange : FROM.legs + choose.legs(r), head = hat ? FROM.hat + (marshal ? 0 : choose.hat(r)) : FROM.hair + choose.hair(r), skin = FROM.skin + choose.skin(r);
-    const own = marshal ? 0.9 : r(), flip = r() < 0.5 ? 1 : 0;
+    const top = marshal ? orange : FROM.shirt + (shirt ?? choose.shirt(r)), low = marshal ? orange : FROM.legs + choose.legs(r), head = hat ? FROM.hat + (marshal ? 1 : choose.hat(r)) : FROM.hair + choose.hair(r), skin = FROM.skin + choose.skin(r);
+    const own = marshal ? 1 : r() * 0.984, flip = r() < 0.5 ? 1 : 0; let held = 0;
     // Those under the open sky who brought an umbrella: more of them on the banks than in the stands.
     if (!marshal && shirt === null && shade > 0.72 && q() < (standing ? 0.42 : 0.13)) {
       const [a, b] = UMBRELLAS[chooseUmbrella(q)];
-      umbrellas.push({ x: x + 0.1 * Math.cos(yaw), y: y + (standing ? 2.12 : 1.26) + q() * 0.08, z: z - 0.1 * Math.sin(yaw), turn: q() * 6.28, lean: 0.05 + q() * 0.24, towards: q() * 6.28, size: 0.86 + q() * 0.36, look: [a, b, 0.94 + q() * 0.12] });
+      // On its feet: by the stick, in the hand before the chest. In the stands it rests in the lap.
+      const [hx, hz, tip] = standing ? [flip ? 0.1 : -0.1, 0.29, 2.08] : [0.1, 0, 1.26], c = Math.cos(yaw), s = Math.sin(yaw); held = standing ? 16 : 0;
+      umbrellas.push({ x: x + hx * c + hz * s, y: y + tip + (standing ? 0 : q() * 0.08), z: z - hx * s + hz * c, turn: q() * 6.28, lean: standing ? 0.03 + q() * 0.1 : 0.05 + q() * 0.24, towards: q() * 6.28, size: 0.86 + q() * 0.36, look: [a, b, 0.94 + q() * 0.12] });
     }
-    people[standing ? 1 : 0].push({ x, y, z, yaw, size: size ?? 0.92 + r() * 0.15, look: [figure + 32 * flip + 64 * top + 4096 * low, head + 64 * skin + 8192 * Math.floor(own * 63.9), shade] });
+    people[standing ? 1 : 0].push({ x, y, z, yaw, size: size ?? 0.92 + r() * 0.15, look: [figure + held + 32 * flip + 64 * top + 4096 * low, head + 64 * skin + 8192 * Math.floor(own * 63.9), shade] });
   }
 
   const canopies = [];

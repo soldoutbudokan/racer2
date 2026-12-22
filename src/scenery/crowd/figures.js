@@ -144,6 +144,8 @@ export const SEATED = 11, CLAPS = 6;
 
 /** What each of them puts on for the rain, over what they wear above. */
 const COAT = { sleeves: 'long', shorts: false, stout: true, slim: false, glasses: false }, HOOD = { ...COAT, hood: true }, PONCHO = { ...HOOD, poncho: true };
-const RAINWEAR = [PONCHO, { ...HOOD, hair: 'cap' }, PONCHO, HOOD, { ...COAT }, HOOD, HOOD, HOOD, HOOD, PONCHO, COAT, PONCHO, COAT, HOOD, COAT, HOOD];
+// The one with an arm up in the dry holds an umbrella (index.js).
+const UMBRELLA = { ...HOOD, elbows: [[-0.25, 0.2, -0.04], [0.27, 0.25, 0.09]], hands: [[-0.22, -0.04, 0.06], [0.1, 0.42, 0.24]] };
+const RAINWEAR = [PONCHO, { ...HOOD, hair: 'cap' }, PONCHO, HOOD, { ...COAT }, HOOD, HOOD, HOOD, HOOD, PONCHO, COAT, PONCHO, COAT, UMBRELLA, COAT, HOOD];
 
 export const makeFigure = (i, rain = false) => person(rain ? { ...FIGURES[i], ...RAINWEAR[i] } : FIGURES[i]);
