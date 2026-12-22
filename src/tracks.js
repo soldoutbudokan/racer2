@@ -170,7 +170,7 @@ export const TRACKS = [
     theme: {
       ground: 'grass',
       fog: [0xd2cdbd, 1000, 4400],
-      barrier: 'armco',
+      barrier: 'double',
       kerbs: true, gravel: false, skid: true,
       pit: true, catchFence: false, grandstands: true, sponsors: true,
       tyreWalls: false, brakeMarkers: false,

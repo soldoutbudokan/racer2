@@ -14,7 +14,7 @@ import { addDistantMountains, countryStart } from './scenery/mountains.js';
 import { CLOUDS } from './scenery/clouds.js';
 import { scatterTrees } from './scenery/trees.js';
 import { addDesert } from './scenery/desert.js';
-import { addArmco } from './scenery/barriers.js';
+import { addArmco } from './scenery/armco.js';
 import { dressCircuit } from './scenery/trackside/index.js';
 import { clearVegetation } from './scenery/clearing.js';
 import { laneSites, resample } from './scenery/lanes.js';
@@ -212,10 +212,11 @@ export function createTrack(scene, world, materials, def) {
   // ---- Outer barrier (visual) — style varies by circuit ----
   beginStream('barrier');
   // A town brings walls of its own.
-  if (!theme.town) addArmco(group, frames, ARMCO_OFFSET, { style: theme.barrier || 'armco', terrain });
+  const lap = makeLap(frames, ARMCO_OFFSET);
+  if (!theme.town) addArmco(group, lap, { style: theme.barrier, height: (x, z) => terrain.height(x, z) });
 
   // ---- What people have put up for the race ----
-  const firstBuilding = group.children.length, lap = makeLap(frames, ARMCO_OFFSET);
+  const firstBuilding = group.children.length;
   const trackside = theme.town ? null : dressCircuit(group, lap, theme, D);
   const footprints = trackside?.footprints ?? [], venues = trackside?.venues ?? [];
   D.lanes = (trackside?.lanes ?? []).map((points) => resample(points.map(([x, z]) => new THREE.Vector3(x, 0, z)), 4));
