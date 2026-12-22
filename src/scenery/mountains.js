@@ -255,6 +255,29 @@ void main() {
 	}
 }`;
 
+/**
+ * Single trees standing about in the fields: x is 1 inside a crown, y how far
+ * up it. They are drawn on the ground they hide from the eye: `hides` is how
+ * much of it for each metre of tree, the flatter it lies the more, and `aside`
+ * how far that strip leads to the side for each metre outward.
+ */
+const LONE_GLSL = /* glsl */`
+vec2 lone( vec2 at, float share, float hides, float aside ) {
+	const vec2 ROOM = vec2( 46.0, 170.0 );
+	at.x -= aside * fract( at.y / ROOM.y ) * ROOM.y;
+	vec2 p = at / ROOM, c = floor( p );
+	vec4 r = fract( sin( vec4( dot( c, vec2( 41.3, 289.1 ) ), dot( c, vec2( 113.5, 71.9 ) ), dot( c, vec2( 67.7, 157.3 ) ), dot( c, vec2( 19.1, 233.7 ) ) ) ) * 43758.5453 );
+	if ( r.x > share ) return vec2( 0.0 );
+	float wide = 3.6 + 3.6 * r.y, tall = wide * ( 1.9 + 0.7 * r.z ) * hides, fit = min( 1.0, 160.0 / tall );
+	wide *= fit; tall *= fit;
+	vec2 q = ( fract( p ) * ROOM - vec2( mix( 9.0, 37.0, r.w ), 4.0 ) ) / vec2( wide, tall );
+	if ( q.y < 0.0 || q.y > 1.0 ) return vec2( 0.0 );
+	// A crown on a short trunk.
+	vec2 round_ = vec2( q.x, ( q.y - 0.56 ) / 0.44 );
+	float ragged = 0.13 * sin( at.x * 1.15 + r.y * 40.0 ) * sin( at.y / hides * 0.95 + r.z * 40.0 ) + 0.06 * sin( at.x * 2.7 + at.y / hides * 1.9 );
+	return vec2( max( smoothstep( 1.06, 0.88, length( round_ ) + ragged ), step( abs( q.x ), 0.09 ) * step( q.y, 0.3 ) ), q.y );
+}`;
+
 /** What lies on the ground, by kind. Each sets `ground`, `n` and `shut`. */
 const COVER = {
   near: /* glsl */`
@@ -278,16 +301,30 @@ const COVER = {
 	float patchy = ( coarse.a - 0.5 );
 	vec3 meadow = mix( vec3( 0.075, 0.115, 0.028 ), vec3( 0.155, 0.150, 0.055 ), clamp( 0.5 + patchy * 2.2, 0.0, 1.0 ) );
 	ground = meadow * ( 0.85 + 0.3 * fine.a );
-	float trees = smoothstep( 1.0, 4.0, wood + patchy * 6.0 );`,
+	vec2 single = lone( land, 0.30, hides, aside );
+	float trees = smoothstep( 1.0, 4.0, wood + patchy * 6.0 );
+	if ( single.x > trees ) { trees = single.x; upTree = single.y; }`,
   hills: /* glsl */`
 	// Fields: straight-edged, each its own crop, hedges between them.
-	vec2 lot = vec2( place.x * 7600.0 + place.z * 0.12, place.z + y * 1.5 ) / vec2( 210.0, 120.0 );
+	vec2 lot = vec2( land.x + place.z * 0.12, land.y ) / vec2( 210.0, 120.0 );
 	lot.x += 0.37 * floor( lot.y ) + 0.05 * lot.y; vec2 cell = floor( lot ), in_ = abs( fract( lot ) - 0.5 );
 	float crop = fract( sin( dot( cell, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
 	vec3 field = crop < 0.34 ? vec3( 0.34, 0.25, 0.095 ) : crop < 0.62 ? vec3( 0.085, 0.120, 0.030 ) : crop < 0.8 ? vec3( 0.19, 0.185, 0.065 ) : crop < 0.9 ? vec3( 0.16, 0.115, 0.07 ) : vec3( 0.115, 0.14, 0.04 );
+	field = mix( field, vec3( 0.105, 0.125, 0.040 ), 0.5 * uWet );
 	ground = field * ( 0.82 + 0.36 * fine.a );
-	float hedge = smoothstep( 0.472, 0.486, max( in_.x, in_.y ) ) * step( 0.3, fract( crop * 7.0 ) );
-	float trees = max( hedge * 0.85, smoothstep( 1.0, 4.0, wood ) );`,
+	// Seen from down here a row of trees hides a good part of the field behind it.
+	float beyond = fract( lot.y ) * 120.0;
+	// Two sets of crowns, of different widths, one behind the other.
+	vec2 col = ( land.x - aside * beyond ) / vec2( 9.7, 6.1 ) + cell.y * vec2( 5.3, 3.1 ), own = fract( sin( floor( col ) * 78.233 ) * 43758.5453 );
+	vec2 crownTop = 1.0 - pow( abs( fract( col ) * 2.0 - 1.0 ), vec2( 2.2 ) ), high = mix( vec2( 2.2, 3.0 ), vec2( 12.0, 7.5 ), own * own ) * ( 0.42 + 0.58 * crownTop );
+	float tall = max( high.x, high.y ) * ( 0.94 + 0.09 * sin( col.x * 23.0 ) * sin( col.y * 31.0 ) );
+	tall = mix( tall, 5.2, smoothstep( 2.0, 6.0, fwidth( face.x ) ) ) * min( hides, 9.0 );
+	float hedge = step( 0.22, fract( crop * 7.0 ) ) * smoothstep( 1.0, 0.92, beyond / tall );
+	float line = step( 0.3, fract( crop * 11.0 ) ) * smoothstep( 0.470, 0.484, in_.x + ( own.y - 0.5 ) * 0.012 );
+	vec2 single = lone( land, 0.16, hides, aside );
+	float trees = max( line, smoothstep( 1.0, 4.0, wood ) );
+	if ( single.x > trees ) { trees = single.x; upTree = single.y; }
+	if ( hedge > 0.5 ) { trees = 1.0; upTree = beyond / tall; }`,
   mesa: /* glsl */`
 	// Sand lies deep at the foot and in seams along the beds higher up. It
 	// thins out over the rubble rather than stopping at an edge, and is mostly
@@ -346,7 +383,7 @@ export function addDistantMountains(scene, kind = 'far', terrain = null) {
       // Haze thins with height: a summit is clearer than its foot.
       .replace('#include <fog_vertex>', '#include <fog_vertex>\n\tvFogDepth *= 1.0 - 0.2 * smoothstep( 60.0, 620.0, transformed.y );');
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', /* glsl */`uniform sampler2D tLie, tRock, tWood; uniform vec3 uSunWorld, uSkyUp, uSkyDown; uniform float uWet;\n${vary}${STORM_SKY_GLSL}${STRATA_GLSL}\nvoid main() {`)
+      .replace('void main() {', /* glsl */`uniform sampler2D tLie, tRock, tWood; uniform vec3 uSunWorld, uSkyUp, uSkyDown; uniform float uWet;\n${vary}${STORM_SKY_GLSL}${STRATA_GLSL}${LONE_GLSL}\nvoid main() {`)
       // In the rain the tops are in the cloud, and what shows of the feet is
       // seen through the same air as the sky behind them.
       .replace('#include <fog_fragment>', /* glsl */`if ( uWet > 0.5 ) {
@@ -355,7 +392,8 @@ export function addDistantMountains(scene, kind = 'far', terrain = null) {
 		#ifdef TONE_MAPPING
 			cloud.rgb = toneMapping( cloud.rgb );
 		#endif
-		gl_FragColor.rgb = mix( gl_FragColor.rgb, linearToOutputTexel( cloud ).rgb, max( 1.0 - exp( far_ / fogNear ), smoothstep( 40.0, 190.0, vPlace.y ) ) );
+		// It always rains harder over the hills.
+		gl_FragColor.rgb = mix( gl_FragColor.rgb, linearToOutputTexel( cloud ).rgb, max( 1.0 - exp( ( far_ + max( far_ - 1000.0, 0.0 ) ) / fogNear ), smoothstep( 40.0, 190.0, vPlace.y ) ) );
 	} else {
 	#include <fog_fragment>
 	}`)
@@ -370,11 +408,16 @@ export function addDistantMountains(scene, kind = 'far', terrain = null) {
 	vec4 coarse = texture2D( tRock, face / 400.0 ), fine = texture2D( tRock, face / 90.0 + 0.37 );
 	vec2 lean = ( coarse.rg - 0.5 ) * 1.5 + ( fine.rg - 0.5 );
 	vec3 ground;
+	// Metres round and outward, along the slope, and what a tree there hides.
+	vec2 land = vec2( place.x * 7600.0, place.z + y * 1.5 );
+	float level = length( vFogRay.xz ), climb = - dot( lie.xz, vFogRay.xz ) / ( level * lie.y ), upTree = 0.7;
+	float outward = max( dot( vFogRay.xz, out_.xz ) / level, 0.25 ) + 1.5 * max( climb, 0.0 );
+	float hides = outward / max( climb - vFogRay.y / level, 0.045 ), aside = dot( vFogRay.xz, side.xz ) / level * 1210.0 / place.z / outward;
 	${COVER[kind] || COVER.far}
 	vec4 crown = texture2D( tWood, face / 128.0 );
 	vec3 leaves = mix( vec3( 0.020, 0.034, 0.014 ), vec3( 0.052, 0.070, 0.022 ), crown.b ) * ( 0.75 + 0.5 * coarse.a );
 	vec3 bough = normalize( side * ( crown.r * 2.0 - 1.0 ) * 1.1 + vec3( 0.0, 0.42 + ( crown.g * 2.0 - 1.0 ), 0.0 ) - out_ * 0.75 + lie * 0.35 );
-	ground = mix( ground, leaves, trees ); n = normalize( mix( n, bough, trees ) ); shut = mix( shut, crown.a, trees );
+	ground = mix( ground, leaves, trees ); n = normalize( mix( n, bough, trees ) ); shut = mix( shut, crown.a * mix( 0.55, 1.2, upTree ), trees );
 	diffuseColor.rgb = ground;`)
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( ( viewMatrix * vec4( n, 0.0 ) ).xyz );')
       .replace('#include <normal_fragment_maps>', '')
