@@ -15,10 +15,11 @@ import { SKY_BEFORE_ROAD, SKY_LAST } from '../sky.js';
 /**
  * The weather switch, and the order of a rainy frame.
  *
- *   sky, scenery and cars   as in the dry, under the rain cloud's light
+ *   cars from below         as the road sees them (mirror.js)
+ *   sky and scenery         as in the dry, under the rain cloud's light
  *   mirror                  what the wet ground reflects, worked out from the
- *                           frame so far (mirror.js)
- *   road, paint and kerbs   drawn last of the solid things, reading the mirror
+ *                           frame so far and the cars from below
+ *   cars, road, paint       the road last of the solid things, reading the mirror
  *   spray and lamp glows    gathered into a small buffer (spray.js, lamps.js)
  *   final colour pass       looks at the frame through that buffer (postfx.js)
  *   falling rain            over the finished picture (rainfall.js)
@@ -187,6 +188,9 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     },
     /** The field has been put back on the grid: nothing hangs in the air. */
     clear() { field = []; fx?.spray.clear(); fx?.lamps.clear(); },
+
+    /** Before the scene is drawn into the composer's target. */
+    prepare(r) { if (fx) fx.mirror.drawCars(r, scene, camera, field); },
 
     // ---- Called by the final pass, with the frame drawn into `from` ----
     gather(r, from) {

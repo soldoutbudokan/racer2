@@ -6,6 +6,8 @@ import * as THREE from 'three';
  * behind cars and barriers, and is then never shaded.
  */
 export const GROUND_ORDER = 5;
+/** Cars come between what stands round the circuit and the ground: the wet road mirrors them apart (mirror.js). */
+export const CAR_ORDER = GROUND_ORDER - 0.5;
 
 /**
  * Uniforms the rain's shaders have in common, passed around as the same

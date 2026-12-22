@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HUB_LOCAL_Y, stanceFor } from '../stance.js';
 import { getCarSpec } from '../carSpecs.js';
+import { CAR_ORDER } from '../rain/shared.js';
 import { buildContactShadow } from './contactShadow.js';
 import { carPlace, glassMaterial, headlampMaterial, kitMaterial, paintMaterial, taillampMaterial } from './lacquer.js';
 import { paintLivery } from './livery.js';
@@ -82,9 +83,10 @@ export function buildVisualCar(archetypeKey = 'gt', bodyColor = 0xc8161d, { hubL
     const mesh = meshes[name] = new THREE.Mesh(geometry, materials[name]);
     mesh.name = `car-${name}`;
     mesh.receiveShadow = name === 'paint' || name === 'kit';
+    mesh.renderOrder = CAR_ORDER;
     body.add(mesh);
   }
-  if (meshes.glass) meshes.glass.renderOrder = 1;   // over the lamps behind it
+  if (meshes.glass) meshes.glass.renderOrder = CAR_ORDER + 0.1;   // over the lamps behind it
   // Far off, what is behind the dark glass is not worth its triangles.
   if (Number.isFinite(made.outside)) meshes.kit.onBeforeRender = (renderer, scene, camera) => {
     const e = meshes.kit.matrixWorld.elements, c = camera.matrixWorld.elements;

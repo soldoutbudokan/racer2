@@ -342,6 +342,7 @@ export function createScene(canvas) {
   // Balanced uses only the output transform and anti-aliasing. AO and bloom
   // are allocated lazily for High, then released when leaving it.
   const composer = new EffectComposer(renderer);
+  composer.addPass({ enabled: true, needsSwap: false, setSize() {}, dispose() {}, render: (r) => weather.prepare(r) });
   composer.addPass(new RenderPass(scene, camera));
   const finish = new FinishPass(camera);
   composer.addPass(finish);
@@ -384,8 +385,8 @@ export function createScene(canvas) {
     if (preset === 'high' && !gtao) {
       gtao = new DepthAOPass(scene, camera);
       bloom = new GlowPass(new THREE.Vector2(1, 1), 0.12, 0.5, 1.05);
-      composer.insertPass(gtao, 1);
-      composer.insertPass(bloom, 2);
+      composer.insertPass(gtao, 2);
+      composer.insertPass(bloom, 3);
     } else if (preset !== 'high' && gtao) {
       composer.removePass(gtao); composer.removePass(bloom);
       gtao.dispose(); bloom.dispose();

@@ -1,18 +1,25 @@
 import * as THREE from 'three';
+import { measurePixel } from '../scenery/thin.js';
 import { storm, wet, STORM_SKY_GLSL } from './shared.js';
 
 /**
  * What the wet ground reflects.
  *
  * The circuits are flat, so a road point sees exactly the picture from a
- * camera mirrored under the road, and nearly everything in that picture is
- * already on the screen, higher up. So nothing is drawn twice: once the frame
- * holds everything except the wet ground (see `barrier`), a half-size pass
- * follows the reflected ray of each road pixel up the screen through the depth
- * buffer until it meets something, and falls back on the rain cloud where it
- * meets nothing. A second pass smears that up and down the picture, the way a
- * rippled film spreads a reflection at a low angle: along the line of sight
- * and hardly at all across it. The road's own shader (surface.js) reads both.
+ * camera mirrored under the road, and most of that picture is already on the
+ * screen, higher up. So scenery is not drawn twice: once the frame holds it
+ * (see `barrier` in index.js), a half-size pass follows the reflected ray of
+ * each road pixel up the screen through the depth buffer until it meets
+ * something, and falls back on the rain cloud where it meets nothing.
+ *
+ * The cars are what one looks at, and the road sees parts of them that the
+ * screen does not: their floors, the far side of a wheel. They are drawn once
+ * more, from under the road, and join the frame only after the trace, so that
+ * it finds what stands behind them.
+ *
+ * A last pass smears the image up and down the picture, the way a rippled film
+ * spreads a reflection at a low angle: along the line of sight and hardly at
+ * all across it. The road's own shader (surface.js) reads both.
  *
  * alpha carries the reach: 0 where the thing reflected stands on the road
  * right here, toward 1 as it gets far away. Near things smear less.
@@ -31,6 +38,8 @@ uniform vec2 uTexel;
 uniform sampler2D tScene;
 uniform highp sampler2D tDepth;
 uniform sampler2D tSpray;
+uniform sampler2D tCars;
+uniform highp sampler2D tCarsDepth;
 uniform mat4 uViewProjection;
 uniform vec2 uNearFar;
 uniform float uSprayOn;
@@ -124,6 +133,21 @@ void main() {
 			seen = mix( sky, min( texture2D( tScene, uvEnd ).rgb, vec3( 1.6 ) ), guess );
 		}
 	}
+	// The cars' own picture is this one upside down.
+	vec2 low = gl_FragCoord.xy * uTexel; low.y = 1.0 - low.y;
+	vec4 car = texture2D( tCars, low );
+	if ( car.a > 0.004 ) {
+		float z = texture2D( tCarsDepth, low ).x, away = uNearFar.x * uNearFar.y / ( uNearFar.y - z * ( uNearFar.y - uNearFar.x ) );
+		if ( hit < 0.0 || away < 0.4 + 1.0 / mix( near, far, hit ) ) {
+			seen = min( car.rgb, vec3( 1.6 ) ) + seen * ( 1.0 - car.a );
+			// Through a window with nothing behind it there is only the scenery's distance.
+			if ( z < 1.0 ) {
+				reach = clamp( 1.0 - a.w / away, 0.0, 1.0 );
+				vec4 there = uViewProjection * vec4( vWorld + ray * range * ( away / a.w - 1.0 ), 1.0 );
+				uvEnd = there.xy / there.w * 0.5 + 0.5;
+			}
+		}
+	}
 	if ( uSprayOn > 0.5 ) {
 		// Last frame's spray stands between the road and whatever was hit.
 		vec4 mist = texture2D( tSpray, clamp( uvEnd, 0.0, 0.995 ) );
@@ -133,31 +157,33 @@ void main() {
 }
 `;
 
-// Weighted along the vertical, over a width that grows with the reach.
+// Up and down the picture. A lean of the water moves what stands far off a
+// long way in it and what stands close hardly at all, and never shows one
+// behind the other: so each pair of points mixes over the nearer one's width.
 const SMEAR = /* glsl */`
 uniform sampler2D tMirror;
 uniform vec2 uTexel;
 uniform float uSpread;
 varying vec3 vWorld;
+const float AT[ 6 ] = float[ 6 ]( 0.0, 0.25, 0.56, 0.96, 1.5, 2.2 );
+const float SPAN[ 6 ] = float[ 6 ]( 0.25, 0.28, 0.355, 0.47, 0.62, 0.78 );
 void main() {
 	vec2 uv = gl_FragCoord.xy * uTexel;
 	vec4 here = texture2D( tMirror, uv );
 	// Standard deviation of the smear, as a share of the picture's height.
-	float reach = here.a;
-	float sigma = uSpread * reach;
-	float gap = max( sigma * 0.5, uTexel.y );
-	float lod = max( log2( gap / uTexel.y ) - 0.5, 0.0 );
-	vec4 sum = here * 0.0;
-	float total = 0.0;
-	for ( int i = - 5; i <= 5; i ++ ) {
-		float k = float( i ) * 0.5;
-		vec4 s = textureLod( tMirror, uv + vec2( 0.0, float( i ) * gap ), lod );
-		float weight = exp( - 0.5 * k * k ) * step( 0.0005, s.a );
-		sum += s * weight;
-		total += weight;
+	float sigma = max( uSpread * here.a, 0.35 * uTexel.y );
+	vec4 sum = here * SPAN[ 0 ]; float total = SPAN[ 0 ];
+	for ( int i = 1; i < 6; i ++ ) {
+		float off = AT[ i ] * sigma, lod = max( log2( SPAN[ i ] * sigma / uTexel.y ) - 0.4, 0.0 );
+		for ( int side = - 1; side < 2; side += 2 ) {
+			vec4 s = textureLod( tMirror, uv + vec2( 0.0, off * float( side ) ), lod );
+			if ( s.a < 0.0005 ) continue;
+			float own = clamp( uSpread * s.a, 0.35 * uTexel.y, sigma ), k = off / own, weight = SPAN[ i ] * sigma / own * exp( - 0.5 * k * k );
+			sum += s * weight; total += weight;
+		}
 	}
-	sum /= max( total, 1e-4 );
-	gl_FragColor = vec4( sum.rgb, mix( reach, sum.a, 0.5 ) );
+	sum /= total;
+	gl_FragColor = vec4( sum.rgb, mix( here.a, sum.a, 0.5 ) );
 }
 `;
 
@@ -171,11 +197,15 @@ function target(mipmaps) {
 
 export function createMirror() {
   const sharp = target(true), soft = target(false);
+  const under = new THREE.PerspectiveCamera(), below = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+  below.depthTexture = new THREE.DepthTexture(1, 1);
+  under.matrixWorldAutoUpdate = false;
   const flat = { vertexShader: VERTEX, side: THREE.DoubleSide, depthTest: false, depthWrite: false, blending: THREE.NoBlending };
   const trace = new THREE.ShaderMaterial({
     ...flat, name: 'mirror-trace', fragmentShader: TRACE,
     uniforms: {
       tScene: { value: null }, tDepth: { value: null }, tSpray: { value: null },
+      tCars: { value: below.texture }, tCarsDepth: { value: below.depthTexture },
       uSprayOn: { value: 0 }, uTexel: { value: new THREE.Vector2() },
       uViewProjection: { value: new THREE.Matrix4() },
       uNearFar: { value: new THREE.Vector2() },
@@ -198,8 +228,29 @@ export function createMirror() {
   return {
     setSize(width, height) {
       const w = Math.max(1, Math.round(width / 2)), h = Math.max(1, Math.round(height / 2));
-      sharp.setSize(w, h); soft.setSize(w, h);
+      sharp.setSize(w, h); soft.setSize(w, h); below.setSize(w, h);
       smear.uniforms.uTexel.value.set(1 / w, 1 / h); trace.uniforms.uTexel.value.set(1 / w, 1 / h);
+    },
+    /**
+     * The cars as the road sees them, before the frame itself is drawn. The
+     * camera under the road is this one mirrored, and turned head over heels
+     * to stay right-handed. It draws the same scene with all else taken out, so
+     * the materials keep the lights they are set up for.
+     */
+    drawCars(renderer, scene, camera, cars) {
+      const [a, b, c, , d, e, f, , g, h, i, , x, y, z] = camera.matrixWorld.elements;
+      under.matrixWorld.set(a, -d, g, x, -b, e, -h, -y, c, -f, i, z, 0, 0, 0, 1);
+      under.matrixWorldInverse.copy(under.matrixWorld).invert();
+      under.projectionMatrix.copy(camera.projectionMatrix); under.projectionMatrixInverse.copy(camera.projectionMatrixInverse); under.fov = camera.fov;
+      const { children, onBeforeRender } = scene, into = renderer.getRenderTarget(), clearAlpha = renderer.getClearAlpha(), auto = renderer.autoClear;
+      scene.children = children.filter((o) => o.isLight);
+      for (const car of cars) scene.children.push(car.visual.root, ...car.visual.wheels);
+      scene.onBeforeRender = () => measurePixel(renderer, under);
+      renderer.setRenderTarget(below); renderer.setClearAlpha(0); renderer.autoClear = true;
+      try { renderer.render(scene, under); } finally {
+        scene.children = children; scene.onBeforeRender = onBeforeRender;
+        renderer.setClearAlpha(clearAlpha); renderer.autoClear = auto; renderer.setRenderTarget(into);
+      }
     },
     /** Draw both images for the frame held in `from`, then go back to it. */
     render(renderer, camera, from, spray) {
@@ -229,7 +280,7 @@ export function createMirror() {
       wet.uWetScreen.value.set(1 / from.width, 1 / from.height, 1, 0);
     },
     dispose() {
-      sharp.dispose(); soft.dispose(); trace.dispose(); smear.dispose(); plane.dispose();
+      sharp.dispose(); soft.dispose(); below.depthTexture.dispose(); below.dispose(); trace.dispose(); smear.dispose(); plane.dispose();
       wet.tMirror.value = wet.tMirrorSoft.value = null;
       wet.uWetScreen.value.z = 0;
     },

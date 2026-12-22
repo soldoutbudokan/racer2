@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp01, mix } from './clay.js';
 import { FINISH, Kit } from './kit.js';
-import { wet } from '../rain/shared.js';
+import { CAR_ORDER, wet } from '../rain/shared.js';
 
 /**
  * Wheels: tyre, rim, disc and caliper in one draw.
@@ -211,7 +211,7 @@ export function buildWheel(key = 'gt', side = 1) {
     made.set(id, { slow: build(style, side, false), fast: build(style, side, true) });
   }
   const { slow, fast } = made.get(id), material = made.get(key), wheel = new THREE.Group();
-  const parts = [slow, fast].map((geometry) => { const m = new THREE.Mesh(geometry, material); m.receiveShadow = true; wheel.add(m); return m; });
+  const parts = [slow, fast].map((geometry) => { const m = new THREE.Mesh(geometry, material); m.receiveShadow = true; m.renderOrder = CAR_ORDER; wheel.add(m); return m; });
   parts[1].visible = false;
   // A quarter of the gap between spokes in a sixtieth of a second.
   const limit = Math.PI * 2 / (style.spokes * (style.fork || style.cross ? 2 : 1)) / 4 * 60;
