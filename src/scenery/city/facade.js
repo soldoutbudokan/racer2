@@ -217,6 +217,49 @@ vec3 garageRoom( const in vec3 o, const in vec3 d, const in vec2 room, const in 
 	float lamps = ( 0.62 + 0.38 * up ) * ( 0.55 + 0.45 * smoothstep( 0.0, 1.6, at.y + 2.0 * up ) );
 	return look * ( vec3( 1.02, 1.0, 0.95 ) * lamps + vec3( 0.97, 1.0, 1.03 ) * day * exp( - max( at.z, 0.0 ) * 0.62 ) );
 }
+// What a shop has put in its window, a step behind the glass: clothes on
+// stands, goods piled up, or lamps over a counter with somebody at it. g:
+// across the bay and up; a: how much of the pixel it fills.
+vec4 display( const in vec2 g, const in float soft, const in vec4 luck, const in int seed ) {
+	float kind = floor( luck.x * 3.0 ), wide = kind < 0.5 ? 0.84 : kind < 1.5 ? 0.44 : 0.98, i = floor( g.x / wide + luck.y ), x = ( fract( g.x / wide + luck.y ) - 0.5 ) * wide;
+	vec4 h = chances( ivec3( int( i ), seed, 21 ) ), k = chances( ivec3( int( i ), seed, 22 ) );
+	vec3 cool = mix( vec3( 0.05, 0.10, 0.22 ), vec3( 0.62, 0.60, 0.55 ), step( 0.45, h.x ) ), warm = mix( vec3( 0.42, 0.07, 0.06 ), vec3( 0.46, 0.33, 0.12 ), step( 0.5, k.x ) );
+	vec3 one = mix( cool, warm, step( 0.72, h.y ) ), two = mix( vec3( 0.035 ), vec3( 0.36, 0.32, 0.26 ), step( 0.6, k.y ) );
+	vec4 got = vec4( mix( vec3( 0.46, 0.44, 0.40 ), vec3( 0.13, 0.10, 0.075 ), step( 0.55, luck.z ) ), stripe( g.y, - 1.0, 0.60, soft ) );
+	x -= ( k.z - 0.5 ) * wide * 0.2;
+	float y = g.y - 0.60, on;
+	if ( kind < 0.5 ) {
+		// Shoulders, a waist, and a skirt or a coat below it.
+		float w = mix( 0.125, 0.205, smoothstep( 0.78, 1.14, y ) ), hem = 0.18 + 0.38 * k.w;
+		w = mix( w, 0.125 + 0.15 * h.z, smoothstep( 0.80, hem, y ) ) * smoothstep( 1.27, 1.17, y ); w = y < hem ? 0.07 : w;
+		on = clamp( ( w - abs( x ) ) / soft + 0.5, 0.0, 1.0 ) * stripe( y, 0.0, 1.27, soft ) * step( 0.18, h.w );
+		got = mix( got, vec4( y < hem ? vec3( 0.05 ) : y < 0.82 ? two : one, 1.0 ), on );
+		on = clamp( ( 0.092 - length( vec2( x, ( y - 1.37 ) * 0.82 ) ) ) / soft + 0.5, 0.0, 1.0 ) * step( 0.18, h.w );
+		got = mix( got, vec4( vec3( 0.52, 0.49, 0.45 ), 1.0 ), on );
+	} else if ( kind < 1.5 ) {
+		// Boxes on boxes, with their labels, and a card on a string over some.
+		float tall = 0.16 + 0.34 * h.z, tier = floor( y / tall ), high = 1.0 + floor( 2.6 * h.w ); vec4 b = chances( ivec3( int( i ), seed + int( tier ), 23 ) );
+		on = clamp( ( wide * ( 0.30 + 0.17 * b.x ) - abs( x ) ) / soft + 0.5, 0.0, 1.0 ) * stripe( y, 0.0, high * tall, soft );
+		vec3 box = mix( one, two, step( 0.6, b.y ) ) * ( 0.7 + 0.6 * b.z );
+		box = mix( box, vec3( 0.58, 0.55, 0.49 ), stripe( abs( x ), - 1.0, wide * 0.17, soft ) * stripe( fract( y / tall ), 0.3, 0.72, soft / tall ) );
+		got = mix( got, vec4( box * ( 0.75 + 0.25 * stripe( fract( y / tall ), 0.05, 0.95, soft / tall ) ), 1.0 ), on );
+		on = stripe( x, - 0.17, 0.17, soft ) * stripe( g.y, 1.82, 2.34, soft ) * step( 0.62, k.x );
+		got = mix( got, vec4( mix( warm, vec3( 0.62 ), stripe( g.y, 1.92, 2.08, soft ) ), 1.0 ), on );
+	} else {
+		// The counter, whoever is at it, and a lamp on a cord.
+		got = mix( got, vec4( two * 0.8 + 0.03, 1.0 ), stripe( g.y, 0.3, 1.04, soft ) ); got.rgb = mix( got.rgb, vec3( 0.42, 0.31, 0.20 ), stripe( g.y, 1.0, 1.07, soft ) );
+		float person = step( 0.42, h.w ), lean = ( k.w - 0.5 ) * 0.12;
+		on = clamp( ( 0.21 * smoothstep( 1.52, 1.40, g.y ) - abs( x - lean * 0.5 ) ) / soft + 0.5, 0.0, 1.0 ) * stripe( g.y, 1.04, 1.50, soft ) * person;
+		got = mix( got, vec4( one * 0.8, 1.0 ), on );
+		on = clamp( ( 0.10 - length( vec2( x - lean, ( g.y - 1.63 ) * 0.8 ) ) ) / soft + 0.5, 0.0, 1.0 ) * person;
+		got = mix( got, vec4( mix( vec3( 0.30, 0.19, 0.13 ), vec3( 0.05, 0.035, 0.03 ), smoothstep( 1.60, 1.66, g.y ) ), 1.0 ), on );
+		x -= wide * 0.24;
+		on = clamp( ( 0.17 - 0.62 * max( g.y - 2.06, 0.0 ) - abs( x ) ) / soft + 0.5, 0.0, 1.0 ) * stripe( g.y, 2.06, 2.26, soft ) + 0.6 * stripe( x, - 0.008, 0.008, soft ) * step( 2.26, g.y );
+		got = mix( got, vec4( vec3( 0.03 ), 1.0 ), on );
+		got = mix( got, vec4( vec3( 4.2, 3.1, 1.9 ), 1.0 ), clamp( ( 0.12 - abs( x ) ) / soft + 0.5, 0.0, 1.0 ) * stripe( g.y, 2.02, 2.07, soft ) );
+	}
+	return got;
+}
 // Goods on a shop's shelves, g: across and up the back wall.
 vec3 shelves( const in vec2 g, const in float soft, const in vec4 keeper, const in int seed ) {
 	float gap = mix( 0.36, 0.55, keeper.y ), row = floor( g.y / gap ), y = fract( g.y / gap ) * gap; vec4 r = chances( ivec3( int( row ), seed, 9 ) );
@@ -337,9 +380,11 @@ const FACE = /* glsl */`{
 				surface = mix( surface, vec3( 0.16, 0.12, 0.09 ) * ( 0.8 + 0.4 * step( 0.96, hit.y ) ), step( hit.y, 1.02 ) * step( 0.5, fract( hit.x / per.x + shopkeeper.w ) ) );
 			} else if ( wide.y < wide.x ) surface = into.y > 0.0
 				? vec3( 0.62 ) + 5.0 * step( abs( fract( hit.x / 1.5 ) - 0.5 ), 0.09 ) * step( 0.25, fract( hit.z / 1.3 ) ) : vec3( 0.25, 0.22, 0.19 );
-			else surface = vec3( 0.44, 0.41, 0.37 );
+			else surface = mix( vec3( 0.44, 0.41, 0.37 ), shelves( hit.zy + 1.7, 3.0 * max( w.x, w.y ), shopkeeper, seed + 31 ), step( 0.3, shopkeeper.w ) * step( hit.y, 2.2 ) * step( 0.7, hit.z ) );
 			vec3 inside = surface * tint * fall * mix( 0.5, 1.0, shopkeeper.y ) * room.y;
-			glow = mix( vec3( 0.42 ) * tint, inside, close ) * uIndoors * 1.5 * sheen; rear = mix( vec3( 0.012 ), trim.rgb, framing );
+			vec2 set = q + into.xy * 0.5; vec4 out_ = display( set, 1.5 * max( w.x, w.y ), chances( ivec3( home, seed + 78 ) ), seed + int( home.x ) * 7 + int( home.y ) * 3 );
+			out_.a *= close * step( 0.0, set.x ) * step( set.x, per.x ); inside = mix( inside, out_.rgb * tint * ( 0.35 + 0.65 * smoothstep( 0.0, 2.4, set.y ) ) * room.y, out_.a );
+			glow = mix( vec3( 0.42 ) * tint, inside, close ) * uIndoors * 1.5 * sheen; rear = mix( mix( vec3( 0.012 ), min( out_.rgb, 0.6 ) * 0.5, out_.a ), trim.rgb, framing );
 		}
 		if ( fresnel > 0.0 && glass > 0.01 ) {
 			vec3 mirror = reflect( - V, n ); float soft = ( 1.0 - close ) * 3.0 + 0.4;
