@@ -74,9 +74,9 @@ export const STONE_SPREAD_GLSL = /* glsl */`
 export function makeAsphaltMaterial() {
   // Everything larger than a stone and smaller than the 4 m tile: the mix
   // varies, water and dust stain it, and hairline cracks wander through it.
-  // Patches, joints, groove and marbles are in the road's vertex colours
-  // instead, for a tile comes round 300 times a lap and any feature you could
-  // recognise in it becomes a stamped pattern.
+  // Patches and joints are laid on it instead (repairs.js), for a tile comes
+  // round 300 times a lap and any feature you could recognise in it becomes a
+  // stamped pattern.
   const colorTex = makeNoiseTexture(1024, makeTileable((x, y) => {
     const grain = fractalNoise(x * 26, y * 26, 5);
     const patch = fractalNoise(x * 6.5 + 4, y * 6.5 + 9, 3);
@@ -107,17 +107,27 @@ export function makeAsphaltMaterial() {
     polygonOffsetUnits: -1,
   });
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', /* glsl */`
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float lane;\nvarying float vLane;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvLane = lane;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLane;').replace('#include <normal_fragment_maps>', /* glsl */`
 	vec4 stone = texture2D( normalMap, vNormalMapUv );
 	vec3 mapN = stone.xyz * 2.0 - 1.0;
 	float stoneLen = min( length( mapN ), 0.999 );
 	mapN.xy *= normalScale;
 	normal = normalize( tbn * mapN );
 	diffuseColor.rgb *= ${stoneTone()};
+	// The groove. Every car lays its two lanes of rubber a little to one side of
+	// the last one's, so it is not two smooth bands but hundreds of thin lines,
+	// tens of metres long, thickest where the most of them have run together.
+	float mid = textureLod( map, vMapUv, 10.0 ).g;
+	float drawn = texture2D( map, vec2( vLane * 0.115 + 0.13, vMapUv.y * 0.0063 ) ).g * 0.6 + texture2D( map, vec2( vLane * 0.46, vMapUv.y * 0.021 + 0.4 ) ).g * 0.4;
+	float lanes = 0.62 * exp( - ( abs( vLane ) - 0.86 ) * ( abs( vLane ) - 0.86 ) / 0.6 ) + 0.42 * exp( - vLane * vLane / 6.5 );
+	float rubber = clamp( lanes * ( 0.4 + 1.2 * clamp( 0.5 + ( drawn / mid - 1.0 ) * 7.0, 0.0, 1.0 ) ), 0.0, 1.0 );
+	diffuseColor.rgb *= 1.0 - 0.32 * rubber;
 	// Tyres polish the faces of the stones; the bitumen between them is matt.
-	// Rubber and sealant are smoother than dry stone, and they are what
-	// darkens the vertex colour, so the racing line shines toward the sun.
-	roughnessFactor *= 0.99 - 0.26 * stone.a - 0.30 * ( 1.0 - min( vColor.g, 1.0 ) );
+	// Rubber is smoother than dry stone, so the racing line shines toward the sun.
+	roughnessFactor *= 0.99 - 0.26 * stone.a - 0.09 * rubber;
 	${STONE_SPREAD_GLSL}
 `);
   };

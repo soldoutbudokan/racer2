@@ -45,17 +45,25 @@ void main() {
 }`;
 
 /**
- * @param {number[]} arcLens  metres round the lap at each frame
- * @param {{ half: number, grid?: boolean }} road
+ * The road by distance round the lap. `road(s)` is a point on its middle, the
+ * way to its left, and where the racing `line` is there, metres to the left.
  */
-export function addRubber(group, frames, curvature, line, arcLens, { half, grid = true }) {
-  const n = frames.length, length = arcLens[n - 1] + frames[n - 1].pos.distanceTo(frames[0].pos), r = makeRandom('rubber'), at = [], rub = [], index = [];
-  /** The road s metres round: a point `lat` to the side of its middle, and the racing line there. */
+export function alongLap(frames, arcLens, line) {
+  const n = frames.length, length = arcLens[n - 1] + frames[n - 1].pos.distanceTo(frames[0].pos);
   function road(s) {
     s = ((s % length) + length) % length; let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (arcLens[m] <= s) lo = m; else hi = m; }
     const last = s >= arcLens[n - 1], i = last ? n - 1 : lo, j = (i + 1) % n, a = frames[i], b = frames[j], t = (s - arcLens[i]) / ((last ? length : arcLens[j]) - arcLens[i]), mix = (p, q) => p + (q - p) * t;
     return { x: mix(a.pos.x, b.pos.x), z: mix(a.pos.z, b.pos.z), lx: mix(a.left.x, b.left.x), lz: mix(a.left.z, b.left.z), line: mix(line[i], line[j]) };
   }
+  return { length, road };
+}
+
+/**
+ * @param {number[]} arcLens  metres round the lap at each frame
+ * @param {{ half: number, grid?: boolean }} road
+ */
+export function addRubber(group, frames, curvature, line, arcLens, { half, grid = true }) {
+  const n = frames.length, r = makeRandom('rubber'), at = [], rub = [], index = [], { road } = alongLap(frames, arcLens, line);
   /** One tyre's mark from s0 to s1. `lat(k, line)` with k from 0 to 1 is where it runs. */
   function mark(s0, s1, lat, { width = 0.14, dark = 0.3, rise = 3, fall = 0.4 } = {}) {
     dark *= 1.4; const steps = Math.max(3, Math.round((s1 - s0) / STEP)), seed = r(), first = at.length / 3;

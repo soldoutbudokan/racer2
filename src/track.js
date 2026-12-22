@@ -8,6 +8,7 @@ import { makeGroundMap } from './scenery/ground/map.js';
 import { makeMeadow } from './scenery/ground/meadow.js';
 import { prepaintGround } from './scenery/ground/textures.js';
 import { addRubber } from './scenery/ground/rubber.js';
+import { addRepairs } from './scenery/ground/repairs.js';
 import { makeStripMaterial } from './scenery/ground/strip.js';
 import { addDistantMountains, countryStart } from './scenery/mountains.js';
 import { CLOUDS } from './scenery/clouds.js';
@@ -123,7 +124,7 @@ export function createTrack(scene, world, materials, def) {
   // it is cached on these frames, so the GT3's drivers get it for free.
   const lineOffset = idealLineFor({ frames, width: ROAD_WIDTH }, getCarSpec()).offset;
 
-  // ---- Asphalt ribbon with a baked racing groove (vertex colours) ----
+  // ---- Asphalt ribbon, and what has been done to it since ----
   beginStream('asphalt');
   const asphaltMat = makeAsphaltMaterial();
   const roadGeo = buildRoadGeometry(frames, ROAD_WIDTH, lineOffset, arcLens);
@@ -133,6 +134,7 @@ export function createTrack(scene, world, materials, def) {
   road.userData.wet = 'asphalt';
   group.add(road);
 
+  addRepairs(group, frames, lineOffset, arcLens, ROAD_WIDTH / 2);
   if (theme.skid !== false) addRubber(group, frames, curvature, lineOffset, arcLens, { half: ROAD_WIDTH / 2 });
 
   // White edge lines flush with the actual road edge, and the paint for the

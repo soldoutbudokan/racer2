@@ -10,14 +10,11 @@
  *     the white lines, the kerbs, the verge and the skid marks all lie on ONE
  *     surface. The orchestrator must use it for the start/finish plate and the
  *     starting grid too, or those decals will hover over the crown.
- *  2. AUTHORED SURFACE DETAIL. Real asphalt is a patchwork: sealed paving-lane
- *     joints wandering down the road, transverse cold joints where a paving
- *     day ended, resurfacing patches with cut edges, pothole repairs. None of
- *     that can live in a tiling texture (a 4 m tile would repeat a distinctive
- *     patch 300 times a lap). It lives in the mesh instead — the road is built
- *     as an arc-length walk, so a feature edge simply inserts a pair of
- *     sections at its exact arc position and the vertex colours step across
- *     them. Cost is ~4 sections per feature, and no feature ever repeats.
+ *  2. PLAIN ROAD. The road mesh carries its shape, a slow drift of tone and how
+ *     far each spot is from the racing line. Joints, patches and repairs lie on
+ *     it as decals (ground/repairs.js), rubber is worked out per pixel
+ *     (ground/asphalt.js): baked into vertices 1.25 m apart, each of them was a
+ *     soft grey smear.
  *  3. WINDING. The old edge-line/verge/kerb strips were wound face-DOWN — the
  *     index order `(a, c, b)` with `b` on the +left side gives a face normal
  *     of (0,-1,0), which is back-facing from above under the default
@@ -141,276 +138,31 @@ function arcSampler(frames, arcLens) {
   return { total, at, locate };
 }
 
-function lerpAt(arr, loc) {
-  return arr[loc.i] + (arr[loc.j] - arr[loc.i]) * loc.f;
-}
-
-// ---------------------------------------------------------------------------
-// Authored surface features
-// ---------------------------------------------------------------------------
-
 /**
- * Hand-authored (never stepped) positions for the things that make asphalt
- * look built rather than extruded. Lap fractions are irregular on purpose —
- * the owner has rejected evenly-spaced anything — and each entry is jittered a
- * little at load so two sessions are not pixel-identical.
- *
- * `breaks` collects every arc position that needs its own mesh section, so a
- * cut edge lands exactly on a vertex row instead of smearing over 2 m.
- */
-function authorSurfaceFeatures(total, width) {
-  const hw = width / 2;
-  const breaks = [];
-  const R = (a, b) => a + rand() * (b - a);
-
-  // --- Transverse construction joints -------------------------------------
-  // Cold joints where a paving shift ended. A few run the full width, most
-  // stop short of one edge because the outer lane was laid separately.
-  const jointF = [0.028, 0.117, 0.149, 0.271, 0.408, 0.497, 0.548, 0.663, 0.769, 0.812, 0.917];
-  const joints = [];
-  for (let k = 0; k < jointF.length; k++) {
-    const s = ((jointF[k] + R(-0.006, 0.006)) * total + total) % total;
-    const full = k % 3 !== 1;
-    const halfW = R(0.022, 0.045);
-    const latA = full ? -hw - 1 : (k % 2 ? -hw - 1 : -hw * R(0.05, 0.35));
-    const latB = full ? hw + 1 : (k % 2 ? hw * R(0.05, 0.35) : hw + 1);
-    joints.push({ s, halfW, latA, latB, depth: R(0.18, 0.34) });
-    for (const d of [-halfW - 0.025, -halfW, halfW, halfW + 0.025]) breaks.push(s + d);
-  }
-
-  // --- Resurfacing patches -------------------------------------------------
-  // Big differently-toned rectangles with a sealed cut edge all round. Lateral
-  // extents are given as fractions of the half width; the mesh snaps them to
-  // the nearest column, which is invisible at 1.2 m column spacing.
-  const patchSpec = [
-    { f: 0.061, len: 17.5, a: -1.05, b: -0.16, tone: -0.085, warm: -0.03 },
-    { f: 0.204, len: 6.2, a: 0.24, b: 1.05, tone: 0.075, warm: 0.04 },
-    { f: 0.335, len: 23.0, a: -1.05, b: 1.05, tone: -0.055, warm: -0.02 },
-    { f: 0.451, len: 4.4, a: -0.62, b: 0.10, tone: 0.095, warm: 0.05 },
-    { f: 0.588, len: 11.0, a: 0.05, b: 1.05, tone: -0.10, warm: -0.035 },
-    { f: 0.706, len: 8.0, a: -1.05, b: -0.30, tone: 0.06, warm: 0.03 },
-    { f: 0.845, len: 14.5, a: -0.45, b: 0.55, tone: -0.07, warm: -0.02 },
-    { f: 0.958, len: 5.6, a: 0.40, b: 1.05, tone: 0.085, warm: 0.045 },
-  ];
-  const patches = [];
-  for (const p of patchSpec) {
-    const s0 = ((p.f + R(-0.004, 0.004)) * total + total) % total;
-    const s1 = s0 + p.len * R(0.85, 1.2);
-    const seal = 0.045;
-    patches.push({
-      s0, s1, seal,
-      latA: p.a * hw, latB: p.b * hw,
-      tone: p.tone, warm: p.warm,
-    });
-    for (const s of [s0, s1]) {
-      for (const d of [-seal - 0.02, -seal, seal, seal + 0.02]) breaks.push(s + d);
-    }
-  }
-
-  // --- Pothole / utility-cut repairs ---------------------------------------
-  // Small black sealant squares, deliberately clustered rather than spread —
-  // bad ground shows up in stretches.
-  const repairF = [0.043, 0.048, 0.092, 0.238, 0.243, 0.256, 0.372, 0.517, 0.631,
-                   0.639, 0.734, 0.881, 0.889, 0.972];
-  const repairs = [];
-  for (let k = 0; k < repairF.length; k++) {
-    const s = ((repairF[k] + R(-0.003, 0.003)) * total + total) % total;
-    const len = R(0.55, 2.1);
-    const lat = R(-0.82, 0.82) * hw;
-    repairs.push({ s0: s, s1: s + len, lat, wid: R(0.5, 1.6), depth: R(0.16, 0.30) });
-    for (const d of [-0.03, 0.0, len, len + 0.03]) breaks.push(s + d);
-  }
-
-  return { breaks, joints, patches, repairs };
-}
-
-// ---------------------------------------------------------------------------
-// Road
-// ---------------------------------------------------------------------------
-
-/**
- * The asphalt ribbon.
- *
- * Column layout is the interesting part. Most columns are evenly spaced across
- * the road, but three pairs are dedicated to the sealed paving-lane joints —
- * the two columns of a pair sit 6 cm apart and their lateral position WANDERS
- * slowly down the lap, which is what turns a straight seam into a tar snake.
- * A pair is clamped inside the gap between its even neighbours so the columns
- * can never cross and fold a quad.
+ * The asphalt ribbon: a section at every frame, columns 1.25 m apart.
  *
  * UVs are in tile units: u = lat / 4 m, v = arc / (an exact divisor of the lap
  * length) so the texture wraps cleanly at the start/finish seam instead of
- * compressing one whole tile into the closing 2 m section, which is what the
- * old `arc / 4` did.
+ * compressing one whole tile into the closing 2 m section. `lane` is how many
+ * metres each vertex lies from the racing line, `lineOffset`.
  */
 export function buildRoadGeometry(frames, width, lineOffset, arcLens) {
-  const n = frames.length;
-  const hw = width / 2;
-  roadHalfWidth = hw;
-
-  const S = arcSampler(frames, arcLens);
-  const total = S.total;
-  const F = authorSurfaceFeatures(total, width);
-
-  // ---- section arcs: every frame, plus every authored feature edge ----
-  const raw = [];
-  for (let i = 0; i < n; i++) raw.push(arcLens[i]);
-  for (const s of F.breaks) raw.push(((s % total) + total) % total);
-  raw.sort((a, b) => a - b);
-  const secArc = [];
-  for (const a of raw) {
-    if (!secArc.length || a - secArc[secArc.length - 1] > 0.004) secArc.push(a);
-  }
-  // Duplicate the first section at arc = total so the ring closes with a
-  // continuous UV instead of snapping v back to 0 across the last quad.
-  secArc.push(total);
-  const M = secArc.length;
-
-  // ---- column layout ----
-  const evenCount = Math.max(9, Math.round(width / 1.25) + 1);
-  const evenLat = [];
-  for (let k = 0; k < evenCount; k++) evenLat.push(hw - (k / (evenCount - 1)) * width);
-
-  const seamNominal = [width * 0.25, 0, -width * 0.25];
-  const seams = seamNominal.map((L, si) => {
-    let above = hw, below = -hw;
-    for (const e of evenLat) {
-      if (e > L && e < above) above = e;
-      if (e < L && e > below) below = e;
-    }
-    const amp = Math.max(0, Math.min(0.30, Math.min(above - L, L - below) / 2 - 0.09));
-    return { L, amp, seed: 11.3 + si * 37.7, half: 0.032 };
-  });
-
-  // Merge into one descending column list. `seam` indexes into `seams`,
-  // `sub` is -1 for the inner-side column of the pair and +1 for the outer.
-  const cols = evenLat.map((lat) => ({ lat, seam: -1, sub: 0 }));
-  seams.forEach((sm, si) => {
-    cols.push({ lat: sm.L + sm.half, seam: si, sub: +1 });
-    cols.push({ lat: sm.L - sm.half, seam: si, sub: -1 });
-  });
-  cols.sort((a, b) => b.lat - a.lat);
-  const C = cols.length;
-
-  const positions = new Float32Array(M * C * 3);
-  const uvs = new Float32Array(M * C * 2);
-  const colors = new Float32Array(M * C * 3);
-
-  const seamLat = new Float32Array(seams.length);
-  const lats = new Float32Array(C);
-  const tmp = new THREE.Vector3();
-  const K = Math.max(1, Math.round(total / ASPHALT_TILE));
-  const vPer = total / K;
-
+  const n = frames.length, hw = roadHalfWidth = width / 2, C = Math.max(9, Math.round(width / 1.25) + 1), M = n + 1;
+  const total = arcLens[n - 1] + frames[0].pos.distanceTo(frames[n - 1].pos), perTile = total / Math.max(1, Math.round(total / ASPHALT_TILE));
+  const positions = new Float32Array(M * C * 3), uvs = new Float32Array(M * C * 2), colors = new Float32Array(M * C * 3), lanes = new Float32Array(M * C);
   for (let m = 0; m < M; m++) {
-    const arc = secArc[m];
-    const loc = S.locate(arc);
-    const A = frames[loc.i], B = frames[loc.j];
-    const px = A.pos.x + (B.pos.x - A.pos.x) * loc.f;
-    const pz = A.pos.z + (B.pos.z - A.pos.z) * loc.f;
-    let lx = A.left.x + (B.left.x - A.left.x) * loc.f;
-    let lz = A.left.z + (B.left.z - A.left.z) * loc.f;
-    const ll = Math.hypot(lx, lz) || 1;
-    lx /= ll; lz /= ll;
-    const groove = lerpAt(lineOffset, loc);
-
-    // Where the sealed joints run this section.
-    for (let si = 0; si < seams.length; si++) {
-      const sm = seams[si];
-      const w = (fractalNoise(arc * 0.0085 + sm.seed, sm.seed * 0.31, 3) - 0.5) * 2;
-      seamLat[si] = sm.L + w * sm.amp;
-    }
-
-    // Slow tone mottling of the whole surface so long straights are not one
-    // flat grey under the chase camera.
+    // The last section is the first again, so the ring closes with v unbroken.
+    const { pos, left } = frames[m % n], arc = m === n ? total : arcLens[m], flat = Math.hypot(left.x, left.z) || 1;
+    // Slow tone mottling so long straights are not one flat grey.
     const macro = 0.945 + 0.09 * fractalNoise(arc * 0.011, 0.37, 3);
-
     for (let c = 0; c < C; c++) {
-      const col = cols[c];
-      lats[c] = col.seam < 0 ? col.lat : seamLat[col.seam] + col.sub * seams[col.seam].half;
-    }
-    // Belt and braces against a fold: columns must stay strictly ordered.
-    for (let c = 1; c < C; c++) {
-      if (lats[c] > lats[c - 1] - 0.012) lats[c] = lats[c - 1] - 0.012;
-    }
-
-    for (let c = 0; c < C; c++) {
-      const col = cols[c];
-      const lat = lats[c];
-      const y = roadCrownY(lat, hw);
-      tmp.set(px + lx * lat, y, pz + lz * lat);
-      const vi = m * C + c;
-      positions[vi * 3] = tmp.x;
-      positions[vi * 3 + 1] = tmp.y;
-      positions[vi * 3 + 2] = tmp.z;
-      uvs[vi * 2] = lat / ASPHALT_TILE;
-      uvs[vi * 2 + 1] = arc / vPer;
-
-      // ---- vertex colour: everything the texture cannot carry ----
-      let v = macro;
-
-      // Rubbered groove: two tyre bands astride the racing line, plus a
-      // broader wash of rubber between them.
-      const d = Math.abs(lat - groove);
-      const band = Math.exp(-((d - 0.88) ** 2) / 0.62) + Math.exp(-((d + 0.88) ** 2) / 0.62);
-      const rubber = Math.min(1, band);
-      v *= 1 - 0.235 * rubber - 0.075 * Math.exp(-d * d / 5.5);
-
-      // Dusty marbles just inside the white lines — pale, dry, and dirtier
-      // the further out you go.
-      const edge = Math.max(0, Math.abs(lat) / hw - 0.78) / 0.22;
-      v *= 1 + edge * 0.13;
-
-      // Oil and coolant down the middle of the lane the field uses most.
-      v *= 1 - 0.05 * Math.exp(-((lat - groove) ** 2) / 0.10);
-
-      let warm = 0;
-
-      // Sealed paving-lane joint: a near-black core with the stained margin
-      // real sealant always leaves.
-      for (let si = 0; si < seams.length; si++) {
-        const dl = Math.abs(lat - seamLat[si]);
-        const fat = 0.55 + 0.45 * fractalNoise(arc * 0.03 + si * 5.1, 2.2, 3);
-        if (col.seam === si) v *= 1 - 0.42 * fat;
-        else v *= 1 - 0.085 * fat * Math.exp(-(dl * dl) / 0.42);
-      }
-
-      // Transverse cold joints.
-      for (const j of F.joints) {
-        if (lat < j.latA || lat > j.latB) continue;
-        const ds = Math.min(Math.abs(arc - j.s), total - Math.abs(arc - j.s));
-        if (ds > j.halfW + 0.03) continue;
-        const t = 1 - smoothstep(j.halfW, j.halfW + 0.025, ds);
-        v *= 1 - j.depth * t;
-      }
-
-      // Resurfacing patches: a tone step inside a dark sealed cut edge.
-      for (const p of F.patches) {
-        if (lat < p.latA || lat > p.latB) continue;
-        const rel = ((arc - p.s0) % total + total) % total;
-        const span = p.s1 - p.s0;
-        if (rel > span + p.seal + 0.02 && rel < total - p.seal - 0.02) continue;
-        const inside = rel <= span;
-        if (inside) { v *= 1 + p.tone; warm += p.warm; }
-        const dEdge = Math.min(Math.abs(rel), Math.abs(rel - span), Math.abs(rel - total));
-        const cut = 1 - smoothstep(p.seal, p.seal + 0.02, dEdge);
-        v *= 1 - 0.30 * cut;
-      }
-
-      // Pothole and utility-cut repairs.
-      for (const r of F.repairs) {
-        if (Math.abs(lat - r.lat) > r.wid / 2) continue;
-        const rel = ((arc - r.s0) % total + total) % total;
-        const span = r.s1 - r.s0;
-        if (rel > span + 0.04 && rel < total - 0.04) continue;
-        const t = rel <= span ? 1 : 1 - smoothstep(0, 0.04, Math.min(rel - span, total - rel));
-        v *= 1 - r.depth * t;
-        warm -= 0.02 * t;
-      }
-
-      colors[vi * 3] = v * (1 + warm);
-      colors[vi * 3 + 1] = v * (1 + warm * 0.55);
-      colors[vi * 3 + 2] = v * (1 - warm * 0.35) * 1.008;
+      const lat = hw - c / (C - 1) * width, o = m * C + c;
+      positions.set([pos.x + left.x / flat * lat, roadCrownY(lat, hw), pos.z + left.z / flat * lat], o * 3);
+      uvs.set([lat / ASPHALT_TILE, arc / perTile], o * 2);
+      // Dust and marbles off the line: paler the further out you go.
+      const tone = macro * (1 + 0.13 * Math.max(0, Math.abs(lat) / hw - 0.78) / 0.22);
+      colors.set([tone, tone, tone * 1.008], o * 3);
+      lanes[o] = lat - lineOffset[m % n];
     }
   }
 
@@ -430,6 +182,7 @@ export function buildRoadGeometry(frames, width, lineOffset, arcLens) {
   g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  g.setAttribute('lane', new THREE.BufferAttribute(lanes, 1));
   g.setIndex(indices.length > 65535 ? new THREE.Uint32BufferAttribute(indices, 1)
                                     : new THREE.Uint16BufferAttribute(indices, 1));
   g.computeVertexNormals();   // picks up the camber tilt; nothing else can
