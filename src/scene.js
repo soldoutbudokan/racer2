@@ -9,6 +9,7 @@ import { createWeather } from './rain/index.js';
 import { STORM_FALLOFF } from './rain/shared.js';
 import { SUN_DIR } from './sun.js';
 import { createStandingShade } from './standingShade.js';
+import { createSkyline } from './skyline.js';
 import { forest } from './scenery/forest/crownLight.js';
 import { meadowReach } from './scenery/ground/meadow.js';
 
@@ -218,6 +219,7 @@ export function createScene(canvas) {
   const shade = createStandingShade(scene);
   // track.js hands it each new circuit through this.
   scene.userData.shade = shade;
+  scene.userData.skyline = createSkyline();
 
   const sunDir = new THREE.Vector3(), shadowRight = new THREE.Vector3(), shadowUp = new THREE.Vector3();
   let halfUp = SHADOW_HALF_M;

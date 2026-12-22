@@ -21,6 +21,7 @@
  */
 import * as THREE from 'three';
 import { brush, canvasFor, paint } from './scenery/paint.js';
+import { eachStanding, standIn } from './scenery/standIns.js';
 
 const MOST = 2048;          // texels along the longer side
 const MARGIN = 110;         // m of ground beyond the circuit that is covered
@@ -159,26 +160,10 @@ export function createStandingShade(scene) {
       if (!cut.has(m)) { const c = solid.clone(); c.map = m.map; c.alphaMap = m.alphaMap; c.alphaTest = m.alphaTest; cut.set(m, c); made.push(c); }
       return cut.get(m);
     };
-    const visit = (o) => {
-      if (!o.visible) return;
-      if (o.isMesh && o.castShadow) {
-        const one = Array.isArray(o.material) ? o.material[0] : o.material, card = !!o.customDepthMaterial, cutout = one.alphaTest > 0 && (one.map || one.alphaMap);
-        const twin = (into, geometry, material) => {
-          let t;
-          if (o.isInstancedMesh) {
-            t = new THREE.InstancedMesh(geometry, material, 0);
-            if (!o.boundingSphere) o.computeBoundingSphere();
-            Object.assign(t, { instanceMatrix: o.instanceMatrix, instanceColor: o.instanceColor, count: o.count, boundingSphere: o.boundingSphere });
-          } else t = new THREE.Mesh(geometry, material);
-          t.matrixAutoUpdate = false; t.matrix.copy(o.matrixWorld); t.frustumCulled = into === stand;
-          into.add(t);
-        };
-        twin(stand, o.geometry, o.customDepthMaterial ?? (cutout ? cutOut(one) : solid));
-        if (card || !cutout) twin(flat, card ? square : o.geometry, card ? patch : print);
-      }
-      for (const child of o.children) visit(child);
-    };
-    visit(group);
+    eachStanding(group, (o, material, card, cutout) => {
+      stand.add(standIn(o, o.geometry, o.customDepthMaterial ?? (cutout ? cutOut(material) : solid)));
+      if (card || !cutout) flat.add(standIn(o, card ? square : o.geometry, card ? patch : print, false));
+    });
     return { stand, flat, free() { for (const m of made) m.dispose(); } };
   }
 

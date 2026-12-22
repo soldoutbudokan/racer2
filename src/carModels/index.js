@@ -1,186 +1,120 @@
 import * as THREE from 'three';
-import { buildLoftHull } from './loftBuilder.js';
-import { makePaint } from './carMaterials.js';
-import { buildWheel } from './wheels.js';
-import { buildContactShadow } from './parts.js';
-import { mergeByMaterial } from './merge.js';
-import { addLivery } from './livery.js';
 import { HUB_LOCAL_Y, stanceFor } from '../stance.js';
 import { getCarSpec } from '../carSpecs.js';
-import { cutWheelWells } from './wheelWells.js';
+import { buildContactShadow } from './contactShadow.js';
+import { carPlace, glassMaterial, headlampMaterial, kitMaterial, paintMaterial, taillampMaterial } from './lacquer.js';
+import { paintLivery } from './livery.js';
 import { appendShadowCaster, castAsWhole } from './shadowCaster.js';
-import { findLamps } from './lampPoints.js';
+import { buildWheel } from './wheels.js';
 
-import * as gtCoupe from './gtCoupe.js';
+import * as formula from './formula.js';
+import * as gt from './gt.js';
+import * as hatch from './hatch.js';
+import * as hypercar from './hypercar.js';
 import * as muscle from './muscle.js';
-import * as rallyHatch from './rallyHatch.js';
-import * as openWheel from './openWheel.js';
-import * as roadster from './roadster.js';
-import * as supercar from './supercar.js';
+import * as speedster from './speedster.js';
 
-const ARCHETYPES = {
-  gt: gtCoupe,
-  muscle,
-  hatch: rallyHatch,
-  'open-wheel': openWheel,
-  roadster,
-  supercar,
-};
+/**
+ * Each body module gives:
+ *   build()              its Shell (shell.js): paint, parts, glass and lamps
+ *   livery(ink, colours) its paintwork (livery.js)
+ *   LOOK                 { colours: { second, third, dark }, wheel, flake, lift }
+ */
+const ARCHETYPES = { gt, muscle, hatch, 'open-wheel': formula, roadster: speedster, supercar: hypercar };
+export const ARCHETYPE_KEYS = Object.keys(ARCHETYPES);
+const known = (key) => (Object.hasOwn(ARCHETYPES, key) ? key : 'gt');
 
-// Body is authored in an axle-centred frame (wheel centre = y 0, ground = -0.36)
-// then dropped so the wheel centre lands at its physics-local height.
-//
-// That height is NOT a constant of the car: the shell is rigid on the sprung
-// chassis while the wheels raycast independently, so it is right at exactly one
-// suspension compression. Use the settled one — `stance.js` derives it from the
-// spring rather than leaving it as a measured magic number. (It used to be
-// -0.37, the full-droop offset, which is the pose a car holds only for the
-// third of a second it spends falling onto the grid; every other frame of every
-// race, the shell rode 5.7 cm too low.) Since 2026-10-18 it is also per car:
-// car.js passes the hub offset for the spec's centre-of-mass height, and the
-// default below is only for callers that build a body with no car in hand.
-const BODY_DROP = HUB_LOCAL_Y;
+// Bodies are modelled with the wheel centres at y 0, then hung so that those
+// come to the hubs' height at the settled ride height (stance.js). A car may
+// ride `lift` higher than that: a rally car on gravel springs shows daylight
+// above its tyres.
 
-// Where an archetype's wheel openings are cut. The axles follow the spec's
-// wheelbase, so the physics wheels and the painted arches always agree; a
-// body may widen the opening (`r`) or move its inboard limit (`innerX`).
-function archesFor(key, def) {
-  const half = getCarSpec(key).wheelbase / 2;
-  return { zF: half, zR: -half, r: 0.408, innerX: 0.665, ...(def.ARCHES ?? {}) };
+const INSIDE_SEEN_M = 40;        // m, through a lens of 60 degrees
+
+// The geometry of a body is the same for every car of its kind: made once.
+const bodies = new Map();
+function bodyOf(key) {
+  if (bodies.has(key)) return bodies.get(key);
+  const shell = ARCHETYPES[key].build(), spec = getCarSpec(key), { paint, kit, glass, head, tail, lamps } = shell;
+  const parts = Object.fromEntries(Object.entries({ paint, kit, glass, head, tail }).filter(([, m]) => m.count).map(([name, m]) => [name, m.geometry()]));
+  const x = (spec.trackWidth ?? 1.72) / 2, z = spec.wheelbase / 2, lift = ARCHETYPES[key].LOOK.lift ?? 0;
+  appendShadowCaster(parts.paint, [paint, glass, { position: kit.position, index: kit.index, until: shell.outside }], [[x, -lift, z], [-x, -lift, z], [x, -lift, -z], [-x, -lift, -z]]);
+  const box = parts.paint.boundingBox, half = [Math.max(box.max.x, -box.min.x), (box.max.z - box.min.z) / 2], middle = (box.max.z + box.min.z) / 2;
+  const body = { parts, lamps, outside: shell.glass.count ? shell.outside : Infinity, half, middle, axles: [z - middle, z + middle], track: x };
+  bodies.set(key, body);
+  return body;
 }
 
-// Hull geometry is identical for every car of an archetype → build once.
-const hullCache = new Map();
-function getHull(key, def) {
-  if (!hullCache.has(key)) {
-    // The surfaced profile pins a vertex column every ~28 mm along the
-    // section (loftBuilder RES), and 12 rings per segment samples z at
-    // ~25 mm, so the two spacings match and a flared arch is as smooth along
-    // the car as it is around it. That is ~9 k triangles per road-car hull:
-    // one draw call, shared by every car of the archetype, and a small
-    // fraction of a single forest batch. profilePoints is ignored once a car
-    // declares surface features.
-    let hull = def.keys ? buildLoftHull(def.keys, {
-      ringsPerSegment: 12, profilePoints: 16, panes: def.PANES,
-      capRoll: def.CAP_ROLL,
-    }) : null;
-    if (hull && key !== 'open-wheel') {
-      const shell = cutWheelWells(hull, archesFor(key, def));
-      hull.dispose();
-      hull = shell;
-    }
-    hullCache.set(key, hull);
+// Liveries are kept too, the few used last: a sheet is some 20 MB on the GPU.
+const sheets = new Map(), KEEP = 6;
+function sheetOf(key, color, size) {
+  const id = `${key} ${color} ${size}`, { livery, LOOK } = ARCHETYPES[key];
+  let sheet = sheets.get(id);
+  if (!sheet) {
+    const colours = { base: `#${new THREE.Color(color).getHexString()}`, ...LOOK.colours };
+    sheet = { map: paintLivery(colours, (ink) => livery(ink, colours), { size, seed: ARCHETYPE_KEYS.indexOf(key) + 1 }), users: 0 };
   }
-  return hullCache.get(key);
+  sheets.delete(id); sheets.set(id, sheet);      // most recent last
+  for (const [other, { map, users }] of sheets) { if (sheets.size <= KEEP) break; if (!users && other !== id) { map.dispose(); sheets.delete(other); } }
+  sheet.users++;
+  return sheet;
 }
 
 /**
- * Build the full visual car. Preserves the contract expected by car.js:
- *   { root: THREE.Group, wheels: [4 THREE.Group], brakeLights: Mesh, _brakeLevel }
+ * Build the full visual car, as car.js expects it:
+ *   root         everything the chassis carries
+ *   wheels       four groups that turn about their own x, front two first
+ *   shadow       the dark under the car, to be laid on the road
+ *   brakeLights  a mesh with a material of its own; _brakeLevel drives it
+ *   lamps        { head, tail }, lists of { at, radius } in root's frame
+ *   place(t)     where on the lap it is, 0 to 1, for what its paint mirrors
+ * `sheet` is the size of the livery in pixels.
  */
-export function buildVisualCar(archetypeKey = 'gt', bodyColor = 0xc8161d, { hubLocalY = BODY_DROP } = {}) {
-  // Normalize before caching or adding details, so stale/invalid saved IDs
-  // consistently use the GT (including keys inherited from Object.prototype).
-  const key = Object.hasOwn(ARCHETYPES, archetypeKey) ? archetypeKey : 'gt';
-  const def = ARCHETYPES[key];
-  const root = new THREE.Group();
-  // Everything except the physics-driven wheels lives in the dropped body group.
-  // BODY_LIFT raises the shell over its wheels without touching the physics:
-  // a rally car on gravel springs shows daylight above its tyres.
-  const body = new THREE.Group();
-  body.position.y = hubLocalY + (def.BODY_LIFT ?? 0);
+export function buildVisualCar(archetypeKey = 'gt', bodyColor = 0xc8161d, { hubLocalY = HUB_LOCAL_Y, sheet = 2048 } = {}) {
+  const key = known(archetypeKey), { LOOK } = ARCHETYPES[key], made = bodyOf(key), livery = sheetOf(key, bodyColor, sheet);
+  const root = new THREE.Group(), body = new THREE.Group(), place = carPlace(made.half[0], made.half[1]);
+  body.position.y = hubLocalY + (LOOK.lift ?? 0);
   root.add(body);
-  const arches = archesFor(key, def);
 
-  const paint = makePaint(bodyColor);
-  const hullGeo = getHull(key, def);
-  let hull = null;
-  if (hullGeo) {
-    hull = new THREE.Mesh(hullGeo, paint);
-    hull.receiveShadow = true;
-    hull.userData.noMerge = true;   // keep the shared hull geometry un-baked
-    body.add(hull);
+  const own = { paint: paintMaterial(livery.map, place, LOOK.flake), glass: glassMaterial(place), tail: taillampMaterial() };
+  const materials = { ...own, kit: kitMaterial(), head: headlampMaterial() }, meshes = {};
+  for (const [name, geometry] of Object.entries(made.parts)) {
+    const mesh = meshes[name] = new THREE.Mesh(geometry, materials[name]);
+    mesh.name = `car-${name}`;
+    mesh.receiveShadow = name === 'paint' || name === 'kit';
+    body.add(mesh);
   }
+  if (meshes.glass) meshes.glass.renderOrder = 1;   // over the lamps behind it
+  // Far off, what is behind the dark glass is not worth its triangles.
+  if (Number.isFinite(made.outside)) meshes.kit.onBeforeRender = (renderer, scene, camera) => {
+    const e = meshes.kit.matrixWorld.elements, c = camera.matrixWorld.elements;
+    meshes.kit.geometry.setDrawRange(0, Math.hypot(e[12] - c[12], e[13] - c[13], e[14] - c[14]) * camera.fov > INSIDE_SEEN_M * 60 ? made.outside : Infinity);
+  };
+  castAsWhole(meshes.paint);
 
-  const deco = def.decorate(body, { color: bodyColor, arches });
-  addLivery(body, def.keys, key, def.PANES);
-
-  // The hull casts for the whole car, so nothing else may. The parts flagged
-  // `castShadow` are the ones that change the outline: wings, splitter,
-  // mirrors, helmet. The first car of an archetype welds them into its caster.
-  if (hull) {
-    body.updateMatrixWorld(true);
-    const toBody = new THREE.Matrix4().copy(body.matrixWorld).invert();
-    const parts = [];
-    body.traverse((o) => {
-      if (!o.castShadow) return;
-      parts.push({ geometry: o.geometry, matrix: new THREE.Matrix4().multiplyMatrices(toBody, o.matrixWorld) });
-      o.castShadow = false;
-    });
-    if (hullGeo.drawRange.count === Infinity) {
-      const halfTrack = (getCarSpec(key).trackWidth ?? 1.72) / 2, y = hubLocalY - body.position.y;
-      const wheels = [arches.zF, arches.zR].flatMap((z) => [{ x: halfTrack, y, z }, { x: -halfTrack, y, z }]);
-      appendShadowCaster(hullGeo, { keys: def.keys, capRoll: def.CAP_ROLL, parts, wheels });
-    }
-    castAsWhole(hull);
-  }
-
-  // Where the lamps are, while each is still a mesh of its own (rain/lamps.js).
-  const lamps = findLamps(root, deco.brakeLights);
-
-  // Collapse the many small decoration meshes into one mesh per material.
-  // Hull (shared geo), glass/lenses (transparent) and the brake light are
-  // left as their own meshes.
-  mergeByMaterial(body);
-
-  const wheels = [];
-  for (let i = 0; i < 4; i++) wheels.push(buildWheel(def.wheelStyle));
-
-  // The contact shadow hangs off the ROOT, not the dropped body group: it is
-  // ground furniture, so car.js re-seats it flat on the asphalt every frame
-  // (see buildContactShadow). Keeping it under `root` means main.js's existing
-  // add/remove of the root still carries it in and out of the scene.
-  //
-  // Size and centre it on the finished bodywork rather than one hard-coded
-  // rectangle: the three archetypes measure 1.98–2.56 m across the shell.
-  body.updateMatrixWorld(true);
-  const bb = new THREE.Box3().setFromObject(body);
-  const shadow = buildContactShadow({
-    w: (bb.max.x - bb.min.x) * 1.12,
-    len: (bb.max.z - bb.min.z) * 1.06,
-  });
-  shadow.geometry.translate((bb.max.x + bb.min.x) / 2, 0, (bb.max.z + bb.min.z) / 2);
+  const shadow = buildContactShadow(made);
+  shadow.geometry.translate(0, 0, made.middle);
   root.add(shadow);
 
+  const lamps = Object.fromEntries(Object.entries(made.lamps).map(([kind, list]) => [kind, list.map(({ at, radius }) => ({ at: new THREE.Vector3(at[0], at[1] + body.position.y, at[2]), radius }))]));
   return {
-    root,
-    wheels,
-    shadow,
-    brakeLights: deco.brakeLights,
-    lamps,
+    root, shadow, lamps,
+    wheels: [1, -1, 1, -1].map((side) => buildWheel(LOOK.wheel, side)),
+    brakeLights: meshes.tail,
     _brakeLevel: 0,
+    place(t) { place.uPlace.value = t; },
+    // Bodies, wheels and the parts' material are shared by every car.
     dispose() {
-      // Hulls, wheel templates, paint and trim are cached across cars, as is
-      // any geometry a body flags `sharedGeometry` (the speedster's humps).
-      // Body decorations and the contact-shadow plane belong to this instance.
-      const geometries = new Set();
-      root.traverse(o => {
-        if (o.geometry && o.geometry !== hullGeo && !o.userData.sharedGeometry) geometries.add(o.geometry);
-      });
-      for (const geometry of geometries) geometry.dispose();
-      deco.brakeLights?.material.dispose();
-      shadow.material.dispose();
+      for (const m of Object.values(own)) m.dispose();
+      shadow.geometry.dispose(); shadow.material.dispose();
+      livery.users--;
     },
   };
 }
 
-export const ARCHETYPE_KEYS = Object.keys(ARCHETYPES);
-
 // Showroom geometry for a car with no physics behind it: where its chassis
 // origin sits over a flat floor and where its wheel hubs go.
 export function showroomStance(archetypeKey = 'gt') {
-  const key = Object.hasOwn(ARCHETYPES, archetypeKey) ? archetypeKey : 'gt';
-  const spec = getCarSpec(key);
-  const { chassisHeight, hubLocalY } = stanceFor(spec.cgHeight);
+  const spec = getCarSpec(known(archetypeKey)), { chassisHeight, hubLocalY } = stanceFor(spec.cgHeight);
   return { chassisHeight, hubLocalY, halfWheelbase: spec.wheelbase / 2, halfTrack: (spec.trackWidth ?? 1.72) / 2 };
 }

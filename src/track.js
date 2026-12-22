@@ -262,10 +262,11 @@ export function createTrack(scene, world, materials, def) {
   const meadow = land && theme.ground !== 'sand' ? makeMeadow(group, { land, terrain }) : null;
   let country = null;
   const standing = scene.userData.shade;             // standingShade.js
+  const mirrored = scene.userData.skyline;           // skyline.js
   // The trees near a camera are models, and grass stands only near it: both
   // are put in place before each view. What the GPU draws for itself once, it
   // draws before the first.
-  scene.onBeforeRender = (renderer, _scene, camera) => { country?.show(renderer); forest?.show(renderer, camera); meadow?.show(camera); standing?.show(renderer); };
+  scene.onBeforeRender = (renderer, _scene, camera) => { country?.show(renderer); forest?.show(renderer, camera); meadow?.show(camera); standing?.show(renderer); mirrored?.show(renderer); };
   if (theme.sidewalks) addSidewalks(group, frames, D);
   if (theme.buildings) {
     beginStream('buildings');
@@ -309,10 +310,11 @@ export function createTrack(scene, world, materials, def) {
 
   layGround(group);
   standing?.fit(group, frames);
+  mirrored?.fit(group, frames, country?.map, theme.desert ? 0x7d7a52 : 0x3a4a24);
 
   function dispose() {
     scene.onBeforeRender = () => {};
-    standing?.clear();
+    standing?.clear(); mirrored?.clear();
     scene.remove(group);
     disposeObject3D(group);
     for (const b of bodies) world.removeBody(b);

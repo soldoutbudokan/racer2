@@ -42,7 +42,7 @@ export function createCar(world, materials, options = {}) {
   // Where this car's centre of mass sits over its wheels (stance.js). The
   // visual body is dropped to the same hub height so shell and wheels agree.
   const stance = stanceFor(SPEC.cgHeight);
-  const visual = buildVisualCar(archetype, bodyColor, { hubLocalY: stance.hubLocalY });
+  const visual = buildVisualCar(archetype, bodyColor, { hubLocalY: stance.hubLocalY, sheet: options.sheet });
 
   // Chassis body
   const half = { ...CHASSIS_HALF, ...(SPEC.chassisHalf ?? {}) };
@@ -647,6 +647,7 @@ export function createCar(world, materials, options = {}) {
   const _invQ = new THREE.Quaternion();
   const _off = new THREE.Vector3();
   const _lerpQ = new THREE.Quaternion();
+  const STEP_S = 1 / 120;     // physics.js
   // Clear the asphalt (0.01) and its cambered crown, but stay well under the
   // 0.36 wheel radius so the blob can never ride up over a tyre.
   const SHADOW_LIFT = 0.03;
@@ -712,6 +713,9 @@ export function createCar(world, materials, options = {}) {
           a.rotation + (b.rotation - a.rotation) * t);
       }
     }
+
+    // Spokes smear once they pass too fast to follow (carModels/wheels.js).
+    for (let i = 0; i < 4; i++) wheelMeshes[i].userData.turn(Math.abs(curr.wheels[i].rotation - prev.wheels[i].rotation) / STEP_S);
 
     // Re-seat the fake contact shadow on the ROAD. It rides under `root`, so
     // it inherits the chassis pose — which is exactly wrong for it: the sprung

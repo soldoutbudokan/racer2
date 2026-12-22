@@ -20,6 +20,13 @@ export function nearestFrameIndex(track, position) {
   return bestI;
 }
 
+/** How far round the lap a point is, 0 to 1, without steps between frames. */
+export function placeOnLap(track, position) {
+  const { frames } = track, n = frames.length, i = nearestFrameIndex(track, position), f = frames[i], next = frames[(i + 1) % n];
+  const along = (position.x - f.pos.x) * f.tan.x + (position.z - f.pos.z) * f.tan.z, step = Math.hypot(next.pos.x - f.pos.x, next.pos.z - f.pos.z);
+  return ((i + Math.max(-0.5, Math.min(0.5, along / step)) + n) % n) / n;
+}
+
 // Returns a shared scratch array; callers copy it before the next call.
 export function wheelSurfaces(track, car) {
   const frames = track.frames;

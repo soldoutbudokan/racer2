@@ -34,33 +34,18 @@ const vertexShader = /* glsl */`
   }
 `;
 
-const fragmentShader = /* glsl */`
+/** The clear sky along a world direction, without the sun's disc. Car paint and glass mirror it too. */
+export const CLEAR_SKY_GLSL = /* glsl */`
   uniform vec3 uZenith;
   uniform vec3 uMid;
   uniform vec3 uHorizon;
-  uniform vec3 uGround;
   uniform vec3 uSunColor;
   uniform vec3 uSunDir;
-  uniform float uIntensity;
-  uniform float uDisc;
-  uniform float uSaturation;
-  uniform float uGroundMix;
-  uniform float uStorm;
   uniform sampler2D tClouds;
   uniform float uClouds;
-  varying vec3 vWorldPosition;
-  ${STORM_SKY_GLSL}
   ${CLOUD_LOOKUP_GLSL}
-
-  float hash(vec2 p) {
-    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
-  }
-
-  void main() {
-    vec3 dir = normalize(vWorldPosition - cameraPosition);
-    float up = dir.y;
-    float t = max(up, 0.0);
-
+  vec3 clearSky(const in vec3 dir) {
+    float t = max(dir.y, 0.0);
     vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.26, t));
     col = mix(col, uZenith, smoothstep(0.10, 0.95, t));
 
@@ -78,22 +63,47 @@ const fragmentShader = /* glsl */`
     // Forward scattering: a broad glow and a tight aureole.
     float c = max(cosT, 0.0);
     col += uSunColor * (pow(c, 7.0) * 0.16 + pow(c, 60.0) * 0.42 + pow(c, 900.0) * 1.6);
-    // A small solar disc inside a broad atmospheric glow. The former 3°
-    // disc read as an oversized white spotlight in the driving view.
-    col += uSunColor * smoothstep(0.999975, 0.999989, cosT) * uDisc;
 
     if (uClouds > 0.0) {
       vec4 cloud = cloudsAt(tClouds, dir);
       col = col * (1.0 - cloud.a) + cloud.rgb * uClouds;
     }
+    return col;
+  }
+`;
 
-    if (uStorm > 0.5) col = stormSky(dir, 1.0);
+const fragmentShader = /* glsl */`
+  uniform vec3 uGround;
+  uniform float uIntensity;
+  uniform float uDisc;
+  uniform float uSaturation;
+  uniform float uGroundMix;
+  uniform float uStorm;
+  varying vec3 vWorldPosition;
+  ${STORM_SKY_GLSL}
+  ${CLEAR_SKY_GLSL}
+
+  float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+  }
+
+  void main() {
+    vec3 dir = normalize(vWorldPosition - cameraPosition);
+    vec3 col = uStorm > 0.5 ? stormSky(dir, 1.0) : clearSky(dir);
+
+    // A small solar disc inside the broad atmospheric glow, and behind the
+    // clouds. The former 3° disc read as an oversized white spotlight in the
+    // driving view.
+    if (uStorm < 0.5) {
+      float veil = uClouds > 0.0 ? cloudsAt(tClouds, dir).a : 0.0;
+      col += uSunColor * smoothstep(0.999975, 0.999989, dot(dir, uSunDir)) * uDisc * (1.0 - veil);
+    }
 
     // Below the horizon: ground bounce, reached quickly so reflections get a
     // crisp horizon line. Only the environment capture uses it; the visible
     // dome keeps the haze colour there, because from a high camera the edge
     // of the world is below the horizon and would show a dark band.
-    col = mix(col, uGround, smoothstep(0.0, -0.06, up) * uGroundMix);
+    col = mix(col, uGround, smoothstep(0.0, -0.06, dir.y) * uGroundMix);
 
     col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, uSaturation);
     col *= uIntensity;
@@ -118,23 +128,28 @@ export const SKY_DEFAULTS = {
 // mirrors what is in the frame, and that has to hold the sky.
 export const SKY_LAST = GROUND_ORDER + 1, SKY_BEFORE_ROAD = GROUND_ORDER - 2;
 
+const col = (hex) => ({ value: new THREE.Color(hex) });
+/** What the sky looks like now. One set for the dome and for everything that mirrors it. */
+export const skyLook = {
+  uZenith: col(SKY_DEFAULTS.zenith),
+  uMid: col(SKY_DEFAULTS.mid),
+  uHorizon: col(SKY_DEFAULTS.horizon),
+  uSunColor: col(SKY_DEFAULTS.sun),
+  uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+  uStorm: { value: 0 },
+  tClouds: { value: null },
+  uClouds: { value: 0 },            // how bright the clouds are; 0 for none
+};
+
 export function createSky(sunDir) {
-  const col = (hex) => new THREE.Color(hex);
+  skyLook.uSunDir.value.copy(sunDir).normalize();
   const uniforms = {
-    uZenith: { value: col(SKY_DEFAULTS.zenith) },
-    uMid: { value: col(SKY_DEFAULTS.mid) },
-    uHorizon: { value: col(SKY_DEFAULTS.horizon) },
-    uGround: { value: col(SKY_DEFAULTS.ground) },
-    uSunColor: { value: col(SKY_DEFAULTS.sun) },
-    uSunDir: { value: sunDir.clone().normalize() },
+    ...skyLook, ...storm,
+    uGround: col(SKY_DEFAULTS.ground),
     uIntensity: { value: 1 },
     uDisc: { value: 26 },
     uSaturation: { value: 1 },
     uGroundMix: { value: 0 },
-    uStorm: { value: 0 },
-    tClouds: { value: null },
-    uClouds: { value: 0 },          // how bright the clouds are; 0 for none
-    ...storm,
   };
   const material = new THREE.ShaderMaterial({
     name: 'sky',

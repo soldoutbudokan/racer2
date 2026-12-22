@@ -55,13 +55,14 @@ float uneven( vec2 dir, float k, float seed ) { return 0.5 + 0.9 * swells( dir *
 /**
  * Kinds of country. `land` gives the height in metres of a spot p (metres from
  * the middle, r out, dir the direction). `gully` is the depth and spacing of
- * the largest gullies; the four smaller sizes follow from it. `trees` puts
+ * the largest gullies; the four smaller sizes follow from it. `tone` is its
+ * colour from afar. `trees` puts
  * their tops on the skyline: up to which height, on what slope.
  */
 const KINDS = {
   // An alpine pass: forest, scree, then pale walls with snow lying in them.
   near: {
-    ring: [900, 2500], gully: [30, 250], conifers: 1,
+    tone: [0.17, 0.20, 0.23], ring: [900, 2500], gully: [30, 250], conifers: 1,
     land: /* glsl */`
 float land( vec2 p, float r, vec2 dir ) {
 	float foot = 1000.0 + 330.0 * uneven( dir, 1.9, 1.0 );
@@ -82,7 +83,7 @@ float wooded( float h, float slope, vec2 p ) { return smoothstep( 0.0, 0.25, ( 2
   // Wooded hills with meadows in them, one behind another. Kept low: this is
   // parkland, not a mountain circuit.
   far: {
-    ring: [1100, 2700], gully: [7, 270], conifers: 0.35,
+    tone: [0.13, 0.17, 0.17], ring: [1100, 2700], gully: [7, 270], conifers: 0.35,
     land: /* glsl */`
 float land( vec2 p, float r, vec2 dir ) {
 	float foot = 1240.0 + 420.0 * uneven( dir, 1.7, 2.0 );
@@ -96,7 +97,7 @@ float wooded( float h, float slope, vec2 p ) { return smoothstep( - 0.06, 0.1, s
   },
   // Farmland in long swells.
   hills: {
-    ring: [1050, 2700], gully: [3.5, 320], conifers: 0.1,
+    tone: [0.19, 0.19, 0.15], ring: [1050, 2700], gully: [3.5, 320], conifers: 0.1,
     land: /* glsl */`
 float land( vec2 p, float r, vec2 dir ) {
 	float foot = 1180.0 + 460.0 * uneven( dir, 1.6, 3.0 );
@@ -111,7 +112,7 @@ float wooded( float h, float slope, vec2 p ) { return smoothstep( 0.1, 0.16, swe
   // What is left of a plateau: flat tops, one wall, and the slope of what has
   // fallen from it.
   mesa: {
-    ring: [950, 2700], gully: [9, 110], conifers: 0,
+    tone: [0.30, 0.20, 0.14], ring: [950, 2700], gully: [9, 110], conifers: 0,
     land: /* glsl */`
 float land( vec2 p, float r, vec2 dir ) {
 	vec2 q = p / 1000.0 + uSeed;
@@ -405,6 +406,8 @@ export function addDistantMountains(scene, kind = 'far', terrain = null) {
 
   let shown = false;
   return {
+    /** Its heights, for whoever wants to know how high it stands (skyline.js). */
+    map: { high: high.texture, ring, grid, middle: new THREE.Vector2(group.position.x, group.position.z), colour: new THREE.Color(...K.tone) },
     show(renderer) {
       if (shown) return;
       shown = true;

@@ -23,7 +23,7 @@ import { idealLineFor, hasIdealLine, adoptIdealLine } from './idealLine.js';
 import { CAR_SPECS } from './carSpecs.js';
 import { createAudio } from './audio.js';
 import { STATIC_CHASSIS_HEIGHT } from './stance.js';
-import { wheelSurfaces, nearestFrameIndex } from './surfaces.js';
+import { wheelSurfaces, nearestFrameIndex, placeOnLap } from './surfaces.js';
 import {
   createGhostRecorder, loadGhost, saveGhost, createGhostCar, crossedSplit, GHOST_SECTORS,
 } from './ghost.js';
@@ -743,7 +743,7 @@ function addPlayerCar(ctx, bindings, color, gridIdx, archetype = 'gt') {
 }
 
 function addAICar(ctx, color, gridIdx, skill, archetype = 'gt', driver = null, driverIdx = gridIdx) {
-  const car = createCar(ctx.world, ctx.materials, { color, archetype });
+  const car = createCar(ctx.world, ctx.materials, { color, archetype, sheet: 1024 });
   ctx.scene.add(car.visual.root);
   car.visual.wheels.forEach((w) => ctx.scene.add(w));
   const spawn = gridSpawn(ctx.track, gridIdx, car.stance);
@@ -1002,7 +1002,7 @@ function tick(ctx, dt, now) {
   // the last two steps so motion stays continuous whatever the frame rate
   // (see the render-state interpolation note in car.js).
   const alpha = acc / fixedDt;
-  for (const c of ctx.cars) c.car.update(alpha);
+  for (const c of ctx.cars) { c.car.update(alpha); c.car.visual.place(placeOnLap(ctx.track, c.car.pose.position)); }
 
   // Containment failsafe — the barrier walls should make this unreachable,
   // but if a car ever ends up beyond the armco line (or under the world),

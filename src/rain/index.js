@@ -5,7 +5,7 @@ import { createMirror } from './mirror.js';
 import { createSpray } from './spray.js';
 import { createLamps } from './lamps.js';
 import { createRainfall } from './rainfall.js';
-import { makeHeadlight } from '../carModels/carMaterials.js';
+import { lightCars } from '../carModels/lacquer.js';
 import { forest, lightForest } from '../scenery/forest/crownLight.js';
 import { paintClouds } from '../scenery/clouds.js';
 import { SKY_BEFORE_ROAD, SKY_LAST } from '../sky.js';
@@ -43,7 +43,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
   const dry = {
     sunDir: aimSun().clone(), sun: sun.color.clone(), sunIntensity: sun.intensity,
     hemiSky: hemi.color.clone(), hemiGround: hemi.groundColor.clone(), hemi: hemi.intensity,
-    fill: fill.intensity, headlight: makeHeadlight().emissiveIntensity,
+    fill: fill.intensity,
   };
   const rainFog = new THREE.Fog(0x000000, -RAIN.visibility, 1e6);
   const soft = { tDepth: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) }, uNearFar: { value: new THREE.Vector2(1, 2) } };
@@ -131,7 +131,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     hemi.color.set(look.hemiSky); hemi.groundColor.set(look.hemiGround); hemi.intensity = look.hemi;
     fill.intensity = rain ? 0 : dry.fill;
     lightForest(look.sunDir, kind);
-    makeHeadlight().emissiveIntensity = rain ? 7 : dry.headlight;
+    lightCars(kind);
     scene.environment = (rain ? wetEnv : dryEnv).texture;
     rainFog.color.copy(storm.uStormLow.value);
     rainFog.far = storm.uStormHigh.value.g / storm.uStormLow.value.g;
