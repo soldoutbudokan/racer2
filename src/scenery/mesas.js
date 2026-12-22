@@ -49,8 +49,10 @@ function design(kind, x, z, ground) {
     let b = a + rnd(...K.block) / rim(a); if (TAU - b < 0.4 * (b - a)) b = TAU;
     const out = rnd(-1, 1) * K.jut, gap = Math.min(0.2 * (b - a), 0.35 * K.joint / rim(a)), n = Math.max(1, Math.round((b - a) * rim(a) / K.step));
     const fallen = rand() < K.broken ? beds[Math.floor(rnd(beds.length * 0.4, beds.length - 1))] : 2;
-    for (let i = 0; i <= n; i++) { const t = i / n, at = a + gap + (b - a - 2 * gap) * t; columns.push({ a: at, wall: rim(at) + out + 0.5 * K.jut * Math.sin(Math.PI * t), fallen, joint: 0 }); }
-    columns.push({ a: b, wall: rim(b) - K.joint * rnd(0.5, 1.3), fallen: Math.min(fallen, rand() < 0.3 ? beds[beds.length - 2] : 2), joint: 1 });
+    // Its own height: weather has had more off the top of one than of the next.
+    const lost = 0.10 * rand() ** 2.4;
+    for (let i = 0; i <= n; i++) { const t = i / n, at = a + gap + (b - a - 2 * gap) * t; columns.push({ a: at, wall: rim(at) + out + 0.5 * K.jut * Math.sin(Math.PI * t), fallen, joint: 0, lost }); }
+    columns.push({ a: b, wall: rim(b) - K.joint * rnd(0.5, 1.3), fallen: Math.min(fallen, rand() < 0.3 ? beds[beds.length - 2] : 2), joint: 1, lost: lost + 0.05 * rand() });
     a = b;
   }
   const F = { kind, x, z, yaw, R, long, seed, wall, apron, beds, proud, columns, rim, shelf: K.shelf, ground, wide: apron * REPOSE };
@@ -109,7 +111,7 @@ function build(F, near) {
       const gone = row.part === 'top' ? 1 : beds[row.bed];
       const above = c.fallen < 2 && (row.part === 'top' || gone > c.fallen || (gone === c.fallen && row.over === 1));
       const jut = row.part === 'top' ? proud[beds.length - 1] : proud[row.over ? row.bed + 1 : row.bed];
-      let r = c.wall + jut + nib * 0.5 * (row.part === 'wall' ? 1 : 0) - (above ? F.shelf : 0), y = base + F.wall * gone + (row.over ? 0.12 : 0);
+      let r = c.wall + jut + nib * 0.5 * (row.part === 'wall' ? 1 : 0) - (above ? F.shelf : 0), worn = c.lost + 0.13 * Math.max(0, fractalNoise(Math.cos(c.a) * 1.3 - F.seed, Math.sin(c.a) * 1.3 + F.seed, 2) - 0.42), y = base + F.wall * (gone - worn * gone ** 3) + (row.over ? 0.12 : 0);
       if (row.part === 'top') { r *= row.k; y += F.wall * 0.02 * (1 - row.k) + nib; }
       put(o, r, c.a, y, arc[i], y, 0);
     }
@@ -150,7 +152,8 @@ function build(F, near) {
       sky += 1 - up / Math.sqrt(1 + up * up);
     }
     // A wall sees half the sky at best, and that is allowed for by its normal.
-    const shut = wall && c.joint ? 0.36 : 1;
+    // The lip of a bed lies in under the next.
+    const shut = (wall && c.joint ? 0.36 : 1) * (wall && rows[j].over ? 0.62 : 1);
     lie[o * 4] = Math.round(smoothstep(-0.8, 0.8, clear) * mix(shut, 1, 0.2) * 255); lie[o * 4 + 1] = Math.round(Math.min(1, sky / 8 * (wall ? 1.9 : 1.12)) * shut * 255);
     lie[o * 4 + 3] = wall ? 255 : 0;
   }
@@ -189,7 +192,8 @@ function wallMaterial() {
 	vec2 lean = ( coarse.rg - 0.5 ) * 1.3 + ( grain.rg - 0.5 ) * 1.1 * steep, lies = ( lain.rg - 0.5 ) * 1.3 * ( 1.0 - steep );
 	n = normalize( n + ( side * lean.x + up * lean.y + vec3( lies.x, 0.0, lies.y ) ) * mix( 0.6, 1.0, bare ) * ( 1.0 - 0.7 * vLie.z ) );
 	float shut = mix( 1.0, coarse.b * mix( fine.b, 1.0, 0.35 ), mix( 0.45, 1.0, bare ) );
-	diffuseColor.rgb = ground * mix( 1.0, 0.6, uWet );`)
+	// Rain fills its pores; a wall sheds it, and mirrors a little of the sky.
+	diffuseColor.rgb = ground * mix( 1.0, mix( 0.52, 0.86, vLie.w * steep ), uWet );`)
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( ( viewMatrix * vec4( n, 0.0 ) ).xyz );')
       .replace('#include <normal_fragment_maps>', '').replace('#include <lights_lambert_fragment>', '').replace('#include <lights_fragment_maps>', '').replace('#include <lights_fragment_end>', '')
       .replace('#include <lights_fragment_begin>', ROCK_LIGHT_GLSL('mix( vLie.x, 1.0, uWet )', 'mix( vLie.y, 1.0, 0.12 )', 'mix( shut, 1.0, 0.3 )', 'mix( vec3( 1.0, 0.62, 0.36 ), vec3( 0.2 ), uWet )'));

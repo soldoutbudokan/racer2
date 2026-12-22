@@ -98,6 +98,7 @@ function aerialFogChunks(sunColor) {
 		uniform float fogNear;
 		uniform float fogFar;
 	#endif
+	float rainOnLand( const in float metres ) { return 1.0 - 0.17 * smoothstep( 140.0, 950.0, metres ) + 0.11 * smoothstep( 1000.0, 2600.0, metres ); }
 	const vec3 AERIAL_SUN_DIR = ${v3(SUN_DIR)};
 	const vec2 AERIAL_SUN_FLAT = vec2( ${flat.x.toFixed(5)}, ${flat.y.toFixed(5)} );
 	const vec3 AERIAL_SUN_COLOR = ${c3(sunColor)};
@@ -128,6 +129,9 @@ function aerialFogChunks(sunColor) {
 			float fogDist = length( vFogRay );
 			fogFactor = 1.0 - exp( fogDist / fogNear );
 			fogTint *= mix( 1.0, fogFar, 1.0 - exp( - max( vFogRay.y, 0.0 ) / fogDist * ${STORM_FALLOFF} ) );
+			// Land a mile off in the rain is one flat tone, a little darker than the
+			// sky over it: the cloud lights the rain in front of it from fewer sides.
+			fogTint *= rainOnLand( fogDist );
 			#ifdef TONE_MAPPING
 				fogTint = toneMapping( fogTint );
 			#endif

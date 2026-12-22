@@ -20,6 +20,8 @@ export const forest = {
   // gives the ground beside them; a Lambert material does not get any).
   uSkyUp: { value: new THREE.Color() },
   uSkyDown: { value: new THREE.Color() },
+  // What the rain does to the colour of what grows here.
+  uSoaked: { value: new THREE.Color(1, 1, 1) },
   uForestTime: { value: 0 },
   uWind: { value: 1 },
   // Distance from the camera at which a model hands over to its picture, and
@@ -34,11 +36,12 @@ export const SKYLIGHT = {
   dry: { up: [0.66, 0.79, 0.99], down: [0.53, 0.54, 0.48] },
   rain: { up: [0.37, 0.395, 0.415], down: [0.12, 0.125, 0.12] },
 };
-export function lightForest(sunDir, kind) {
+export function lightForest(sunDir, kind, soaked = [1, 1, 1]) {
   forest.uSunWorld.value.copy(sunDir).normalize();
   forest.uSunHigh.value = kind === 'rain' ? 1 : 0;
   forest.uSkyUp.value.setRGB(...SKYLIGHT[kind].up);
   forest.uSkyDown.value.setRGB(...SKYLIGHT[kind].down);
+  forest.uSoaked.value.setRGB(...(kind === 'rain' ? soaked : [1, 1, 1]));
   forest.uWind.value = kind === 'rain' ? 2 : 1;
 }
 
@@ -174,11 +177,11 @@ export function makeTreeMaterial(atlas, { height }) {
 attribute vec4 axis, light; attribute vec3 tint; attribute vec2 corner;
 ${UNPACK_GLSL}${SUN_ON_GLSL}${SUN_SHARE_GLSL}${SPRAY_GLSL}
 uniform vec2 uHandover;
-uniform float uForestTime, uWind, uTall;
+uniform float uForestTime, uWind, uTall; uniform vec3 uSoaked;
 varying vec4 vLeaf;
 ${VERTEX_SHADE_GLSL}
 void main() {`)
-      .replace('#include <color_vertex>', `vColor = tint * ${TINT_SPAN.toFixed(1)} * mix( vec3( 1.0 ), treeTint( instanceColor ), 0.35 + 0.65 * axis.w );`)
+      .replace('#include <color_vertex>', `vColor = tint * ${TINT_SPAN.toFixed(1)} * mix( vec3( 1.0 ), treeTint( instanceColor ), 0.35 + 0.65 * axis.w ) * uSoaked;`)
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3( 0.0, 1.0, 0.0 );')
       .replace('#include <project_vertex>', /* glsl */`
 mat4 tree = modelMatrix * instanceMatrix;

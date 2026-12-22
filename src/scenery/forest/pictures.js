@@ -180,7 +180,7 @@ vec4 mvPosition = viewMatrix * vec4( p.world, 1.0 );
 gl_Position = vSpot.y > 0.0 ? projectionMatrix * mvPosition : vec4( 2.0, 2.0, 2.0, 1.0 );`);
     shader.fragmentShader = plantLights(shader.fragmentShader)
       .replace('void main() {', /* glsl */`
-uniform sampler2D uColour, uLight; uniform vec2 uSheet;
+uniform sampler2D uColour, uLight; uniform vec2 uSheet; uniform vec3 uSoaked;
 varying vec4 vFrames, vSpot; varying vec3 vSun, vTint; varying vec2 vPlace, vSlide, vBody;
 ${KEEP_COVERAGE_GLSL}${SUN_SHARE_GLSL}${UNPACK_GLSL}
 void main() {`)
@@ -203,7 +203,7 @@ void main() {`)
 	vec4 given = mix( textureLod( uLight, at, mip - 1.0 ), textureLod( uLight, next, mip - 1.0 ), share );
 	// Bark is the redder of the two.
 	leafKind = vBody.y > - 0.5 ? smoothstep( -0.015, 0.02, painted.g - painted.r ) : step( vBody.y, - 1.5 );
-	diffuseColor = vec4( painted * painted * mix( vec3( 1.0 ), vTint, 0.35 + 0.65 * leafKind ), 1.0 );
+	diffuseColor = vec4( painted * painted * mix( vec3( 1.0 ), vTint, 0.35 + 0.65 * leafKind ) * uSoaked, 1.0 );
 	float crowded = crowdShade( vBody.x, vSpot.z );
 	leafSun = sunShare( given, vSun.xy, vSun.z ) * crowded * vSpot.w;
 	leafSky = given.w * mix( 1.0, crowded, 0.7 );`)

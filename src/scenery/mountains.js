@@ -56,13 +56,13 @@ float uneven( vec2 dir, float k, float seed ) { return 0.5 + 0.9 * swells( dir *
  * Kinds of country. `land` gives the height in metres of a spot p (metres from
  * the middle, r out, dir the direction). `gully` is the depth and spacing of
  * the largest gullies; the four smaller sizes follow from it. `tone` is its
- * colour from afar. `trees` puts
- * their tops on the skyline: up to which height, on what slope.
+ * colour from afar, `cloud` between which heights the rain cloud swallows it.
+ * `trees` puts their tops on the skyline: up to which height, on what slope.
  */
 const KINDS = {
   // An alpine pass: forest, scree, then pale walls with snow lying in them.
   near: {
-    tone: [0.17, 0.20, 0.23], ring: [900, 2500], gully: [30, 250], conifers: 1,
+    tone: [0.17, 0.20, 0.23], ring: [900, 2500], gully: [30, 250], conifers: 1, cloud: [190, 330],
     land: /* glsl */`
 float land( vec2 p, float r, vec2 dir ) {
 	float foot = 1000.0 + 330.0 * uneven( dir, 1.9, 1.0 );
@@ -83,7 +83,7 @@ float wooded( float h, float slope, vec2 p ) { return smoothstep( 0.0, 0.25, ( 2
   // Wooded hills with meadows in them, one behind another. Kept low: this is
   // parkland, not a mountain circuit.
   far: {
-    tone: [0.13, 0.17, 0.17], ring: [1100, 2700], gully: [7, 270], conifers: 0.35,
+    tone: [0.13, 0.17, 0.17], ring: [1100, 2700], gully: [7, 270], conifers: 0.35, cloud: [240, 360],
     land: /* glsl */`
 float land( vec2 p, float r, vec2 dir ) {
 	float foot = 1240.0 + 420.0 * uneven( dir, 1.7, 2.0 );
@@ -97,7 +97,7 @@ float wooded( float h, float slope, vec2 p ) { return smoothstep( - 0.06, 0.1, s
   },
   // Farmland in long swells.
   hills: {
-    tone: [0.19, 0.19, 0.15], ring: [1050, 2700], gully: [3.5, 320], conifers: 0.1,
+    tone: [0.19, 0.19, 0.15], ring: [1050, 2700], gully: [3.5, 320], conifers: 0.1, cloud: [260, 380],
     land: /* glsl */`
 float land( vec2 p, float r, vec2 dir ) {
 	float foot = 1180.0 + 460.0 * uneven( dir, 1.6, 3.0 );
@@ -112,15 +112,15 @@ float wooded( float h, float slope, vec2 p ) { return smoothstep( 0.1, 0.16, swe
   // What is left of a plateau: flat tops, one wall, and the slope of what has
   // fallen from it.
   mesa: {
-    tone: [0.30, 0.20, 0.14], ring: [950, 2700], gully: [9, 110], conifers: 0,
+    tone: [0.30, 0.20, 0.14], ring: [950, 2700], gully: [9, 110], conifers: 0, cloud: [330, 460],
     land: /* glsl */`
 float land( vec2 p, float r, vec2 dir ) {
 	vec2 q = p / 1000.0 + uSeed;
 	float table = waves( q * 1.5, 0 ).x * 1.25 + 0.45 * waves( q * 3.1 + 4.0, 0 ).x + 0.10 * waves( p / 190.0, 0 ).x + 0.045 * waves( p / 62.0, 0 ).x;
 	table += smoothstep( 1700.0, 2600.0, r ) * 0.20 - 0.22 - 0.5 * ( 1.0 - smoothstep( 1000.0, 1250.0, r ) );
-	float top = 132.0 + 105.0 * smoothstep( 1400.0, 2500.0, r ) + 16.0 * waves( p / 900.0, 0 ).x;
+	float top = 132.0 + 105.0 * smoothstep( 1400.0, 2500.0, r ) + 16.0 * waves( p / 900.0, 0 ).x + 13.0 * waves( p / 210.0, 0 ).x + 7.0 * waves( p / 74.0, 0 ).x;
 	float fallen = smoothstep( - 0.30, 0.0, table );
-	float h = top * ( 0.44 * fallen * ( 0.4 + 0.6 * fallen ) + 0.40 * smoothstep( 0.0, 0.028, table ) + 0.16 * smoothstep( 0.05, 0.075, table ) );
+	float h = top * ( 0.44 * fallen * ( 0.4 + 0.6 * fallen ) + 0.56 * smoothstep( 0.0, 0.032, table ) );
 	return h + 9.0 * swells( p / 420.0, 3 ) - 16.0 * ( 1.0 - smoothstep( 950.0, 1150.0, r ) );
 }
 float wooded( float h, float slope, vec2 p ) { return 0.0; }`,
@@ -278,6 +278,19 @@ vec2 lone( vec2 at, float share, float hides, float aside ) {
 	return vec2( max( smoothstep( 1.06, 0.88, length( round_ ) + ragged ), step( abs( q.x ), 0.09 ) * step( q.y, 0.3 ) ), q.y );
 }`;
 
+/**
+ * Blocks of uneven width along x, about one to a unit: how far across this one
+ * we are (-1 to 1), how far from its nearest side, and a number of its own.
+ */
+const PILLAR_GLSL = /* glsl */`
+float pillarSide( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+vec4 pillar( float x, float row ) {
+	float c = floor( x ), at = x - c, side = 0.66 * pillarSide( vec2( c, row ) );
+	if ( at < side ) { c -= 1.0; at += 1.0; side = 0.66 * pillarSide( vec2( c, row ) ); }
+	float wide = 1.0 + 0.66 * pillarSide( vec2( c + 1.0, row ) ) - side, t = ( at - side ) / wide;
+	return vec4( t * 2.0 - 1.0, min( t, 1.0 - t ) * wide, pillarSide( vec2( c, row + 7.3 ) ), wide );
+}`;
+
 /** What lies on the ground, by kind. Each sets `ground`, `n` and `shut`. */
 const COVER = {
   near: /* glsl */`
@@ -331,12 +344,23 @@ const COVER = {
 	// ground from the rock above it.
 	vec4 close = texture2D( tRock, face / 23.0 + 0.11 ), seams = texture2D( tRock, vec2( face.x / 330.0, face.y / 41.0 ) + 0.43 );
 	float bare = smoothstep( 0.84, 0.64, n.y + ( coarse.a - 0.5 ) * 0.10 + ( fine.a - 0.5 ) * 0.22 + ( close.a - 0.5 ) * 0.24 + ( seams.a - 0.5 ) * 0.26 );
-	lean += ( close.rg - 0.5 ) * 0.8;
-	vec3 stone = strata( y, coarse.a ) * ( 0.75 + 0.5 * close.a );
+	// Upright joints split the wall into pillars, some as wide as a house and
+	// some as a door. Every bed has its own, and juts out past the one over it.
+	float bedAt = y / 31.0 + 0.5 * ( coarse.a - 0.5 ), bed = floor( bedAt ), over = fract( bedAt ), metres = length( vec2( dFdx( face.x ), dFdy( face.x ) ) );
+	vec4 broad = pillar( face.x / 52.0 + 0.10 * coarse.a, bed ), slim = pillar( face.x / 15.0 + 0.16 * fine.a, bed + 31.0 );
+	float wall = bare * smoothstep( 0.62, 0.36, n.y ), showBroad = wall * smoothstep( 16.0, 5.0, metres ), showSlim = wall * smoothstep( 5.0, 1.5, metres );
+	lean = mix( lean, ( coarse.rg - 0.5 ) * 0.5 + ( fine.rg - 0.5 ) * 0.7, wall ) + ( close.rg - 0.5 ) * 0.9;
+	lean.x += showBroad * ( ( broad.z - 0.5 ) * 1.1 + 0.9 * broad.x * broad.x * broad.x ) + showSlim * ( ( slim.z - 0.5 ) * 0.7 + 0.8 * slim.x * slim.x * slim.x );
+	lean.y += wall * ( 0.9 * smoothstep( 0.90, 0.99, over ) - 0.5 * smoothstep( 0.10, 0.02, over ) );
+	float split = max( showBroad * smoothstep( 0.055, 0.0, broad.y ), 0.8 * showSlim * smoothstep( 0.09, 0.0, slim.y ) ) * ( 0.55 + 0.9 * close.a );
+	split = max( split, 0.5 * wall * smoothstep( 0.07, 0.0, over ) );
+	// Water off the rim has left dark curtains down it.
+	float varnish = wall * smoothstep( 0.50, 0.72, 0.6 * texture2D( tRock, vec2( face.x / 210.0, y / 1900.0 + 0.2 ) ).a + 0.4 * slim.z );
+	vec3 stone = strata( y, mix( coarse.a, 0.5, 0.5 * wall ) ) * ( 0.75 + 0.5 * close.a ) * mix( 1.0, 0.86 + 0.28 * broad.z, showBroad ) * mix( vec3( 1.0 ), vec3( 0.60, 0.56, 0.58 ), varnish );
 	vec3 sand = mix( mix( SAND_LOW, SAND_HIGH, fine.a ), stone * 1.25, 0.25 + 0.5 * smoothstep( 0.93, 0.72, n.y ) ) * ( 0.8 + 0.4 * close.a );
 	ground = mix( sand, stone, bare );
 	n = normalize( n + ( side * lean.x + up * lean.y ) * mix( 0.2, 1.0, bare ) );
-	shut = mix( 1.0, coarse.b * mix( fine.b, 1.0, 0.4 ) * mix( close.b, 1.0, 0.5 ), bare );
+	shut = mix( 1.0, mix( coarse.b, 1.0, 0.7 * wall ) * mix( fine.b, 1.0, 0.4 + 0.3 * wall ) * mix( close.b, 1.0, 0.5 ), bare ) * ( 1.0 - 0.72 * split );
 	float trees = 0.0;`,
 };
 
@@ -383,17 +407,18 @@ export function addDistantMountains(scene, kind = 'far', terrain = null) {
       // Haze thins with height: a summit is clearer than its foot.
       .replace('#include <fog_vertex>', '#include <fog_vertex>\n\tvFogDepth *= 1.0 - 0.2 * smoothstep( 60.0, 620.0, transformed.y );');
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', /* glsl */`uniform sampler2D tLie, tRock, tWood; uniform vec3 uSunWorld, uSkyUp, uSkyDown; uniform float uWet;\n${vary}${STORM_SKY_GLSL}${STRATA_GLSL}${LONE_GLSL}\nvoid main() {`)
-      // In the rain the tops are in the cloud, and what shows of the feet is
-      // seen through the same air as the sky behind them.
+      .replace('void main() {', /* glsl */`uniform sampler2D tLie, tRock, tWood; uniform vec3 uSunWorld, uSkyUp, uSkyDown; uniform float uWet;\n${vary}${STORM_SKY_GLSL}${STRATA_GLSL}${LONE_GLSL}${kind === 'mesa' ? PILLAR_GLSL : ''}\nvoid main() {`)
+      // In the rain the high ground is in the cloud, whose ragged underside comes
+      // down over it, and the rest is seen through miles of falling water.
       .replace('#include <fog_fragment>', /* glsl */`if ( uWet > 0.5 ) {
 		float far_ = length( vFogRay );
-		vec4 cloud = vec4( stormSky( vFogRay / far_, 1.0 ), 1.0 );
+		float hung = smoothstep( ${K.cloud[0].toFixed(1)}, ${K.cloud[1].toFixed(1)}, vPlace.y + 190.0 * ( coarse.a - 0.5 ) + 70.0 * ( fine.a - 0.5 ) );
+		vec4 air = vec4( mix( stormLight( vFogRay / far_ ) * rainOnLand( far_ ), stormSky( vFogRay / far_, 1.0 ), hung ), 1.0 );
 		#ifdef TONE_MAPPING
-			cloud.rgb = toneMapping( cloud.rgb );
+			air.rgb = toneMapping( air.rgb );
 		#endif
 		// It always rains harder over the hills.
-		gl_FragColor.rgb = mix( gl_FragColor.rgb, linearToOutputTexel( cloud ).rgb, max( 1.0 - exp( ( far_ + max( far_ - 1000.0, 0.0 ) ) / fogNear ), smoothstep( 40.0, 190.0, vPlace.y ) ) );
+		gl_FragColor.rgb = mix( gl_FragColor.rgb, linearToOutputTexel( air ).rgb, max( 1.0 - exp( ( far_ + 0.6 * max( far_ - 1000.0, 0.0 ) ) / fogNear ), hung ) );
 	} else {
 	#include <fog_fragment>
 	}`)

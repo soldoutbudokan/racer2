@@ -30,6 +30,7 @@ attribute vec4 aFrom;     // where it was born, and when
 attribute vec4 aSpeed;    // how fast it left, and how long it lasts
 attribute vec4 aForm;     // size at birth, size at the end, thickness, a random number
 uniform float uNow;
+uniform float uFocus;     // metres to what a camera beside the track is trained on, or 0
 uniform vec3 uWind;
 uniform vec3 uSky;
 uniform vec4 uLampAt[ ${MAX_LAMPS} ];
@@ -65,6 +66,9 @@ void main() {
 	thick *= smoothstep( 0.0, 0.06, t ) * pow( young, 1.7 );
 	// Never a wall right at the lens, nor between the chase camera and its car.
 	thick *= smoothstep( 1.4, 7.0 + 2.5 * step( 1.6, aForm.y ), away );
+	// What hangs well in front of a long lens has no shape: it is an even veil,
+	// and an operator takes that out with the blacks.
+	thick *= mix( 1.0, 0.10 + 0.90 * smoothstep( 0.15, 1.0, away / max( uFocus, 1.0 ) ), step( 1.0, uFocus ) );
 	if ( thick < 0.004 ) { gl_Position = nowhere; return; }
 
 	// Young puffs are drawn out along the way they are flying, whether that is
@@ -248,7 +252,7 @@ export function createSpray(soft) {
   geometry.instanceCount = 0;
 
   const uniforms = {
-    uNow: { value: 0 }, uWind: { value: new THREE.Vector3(1.6, 0.15, 0.9) },
+    uNow: { value: 0 }, uFocus: { value: 0 }, uWind: { value: new THREE.Vector3(1.6, 0.15, 0.9) },
     uSky: { value: new THREE.Color() },
     ...lampUniforms,
     tStormNoise: storm.tStormNoise, tBillows: { value: rainBillows() },
