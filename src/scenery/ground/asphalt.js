@@ -129,7 +129,11 @@ export function makeAsphaltMaterial() {
 	// Rubber is smoother than dry stone, so the racing line shines toward the sun.
 	roughnessFactor *= 0.99 - 0.26 * stone.a - 0.09 * rubber;
 	${STONE_SPREAD_GLSL}
-`);
+`)
+      // Looking into the sun along a road one sees the lit tops of the stones
+      // with their own shade between them, not one smooth rough sheet: so the
+      // glare is weaker than the formula's, and as grey as the stone.
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n\treflectedLight.directSpecular *= vec3( 0.50, 0.55, 0.63 );');
   };
   material.customProgramCacheKey = () => 'asphalt';
   return material;

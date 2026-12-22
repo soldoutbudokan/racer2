@@ -176,13 +176,15 @@ float landGrown = 1.0, landLit = 1.0, sidelong = 0.0;
 	diffuseColor.rgb *= colour;
 	landGrown = ( 1.0 - earth ) * ( 1.0 - stones );
 }`)
-      // Standing blades catch a low sun that flat ground hardly feels, and
-      // glow a little when it is behind them.
+      // Standing blades catch a low sun that flat ground hardly feels. With it
+      // behind them the light comes through them, green, and little of it off
+      // them: a lawn has no sheen of its own at any distance.
       .replace('#include <lights_fragment_end>', /* glsl */`#include <lights_fragment_end>
 	${kind === 'sand' ? '' : /* glsl */`{
 		vec2 look = normalize( vLand.xz - cameraPosition.xz ), sun = normalize( uSunWorld.xz );
 		float into = dot( look, sun );
-		reflectedLight.directDiffuse *= mix( vec3( 1.0 ), ( vec3( 1.28, 1.26, 1.1 ) + max( into, 0.0 ) * max( into, 0.0 ) * vec3( 0.3, 0.26, 0.0 ) ) * landLit, landGrown );
+		reflectedLight.directDiffuse *= mix( vec3( 1.0 ), ( vec3( 1.28, 1.26, 1.1 ) + max( into, 0.0 ) * max( into, 0.0 ) * vec3( 0.52, 0.56, 0.04 ) ) * landLit, landGrown );
+		reflectedLight.directSpecular *= mix( 1.0, 0.30, landGrown );
 	}`}`);
   };
   material.customProgramCacheKey = () => `land:${kind}`;
