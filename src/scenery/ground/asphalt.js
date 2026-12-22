@@ -48,6 +48,29 @@ function layStones() {
   return { data, mean: sum / (S * S) };
 }
 
+/** The stones as a texture, `perUnit` metres of road to one unit of uv. */
+export function stoneMap(perUnit) {
+  stones ??= layStones();
+  const map = new THREE.DataTexture(stones.data, STONE_TEXELS, STONE_TEXELS, THREE.RGBAFormat, THREE.UnsignedByteType);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.generateMipmaps = true;
+  map.anisotropy = 8;
+  map.repeat.set(perUnit / STONE_M, perUnit / STONE_M);
+  map.needsUpdate = true;
+  return map;
+}
+/** How pale or dark each stone and the bitumen are against the road's colour. */
+export const stoneTone = () => { stones ??= layStones(); return `mix( 0.52, 1.48, stone.a / ${(2 * stones.mean).toFixed(4)} )`; };
+// Where the stones are too small to see, their mip averages to a shorter
+// normal. That missing length is the spread of the facets, and it belongs in
+// the roughness: left out, the distant road goes glossy and sparkles.
+export const STONE_SPREAD_GLSL = /* glsl */`
+	float spread = ( 1.0 - stoneLen * stoneLen ) / ( stoneLen * ( 3.0 - stoneLen * stoneLen ) );
+	roughnessFactor = pow( min( pow( roughnessFactor, 4.0 ) + spread * normalScale.x * normalScale.x, 1.0 ), 0.25 );
+`;
+
 export function makeAsphaltMaterial() {
   // Everything larger than a stone and smaller than the 4 m tile: the mix
   // varies, water and dust stain it, and hairline cracks wander through it.
@@ -71,20 +94,10 @@ export function makeAsphaltMaterial() {
   colorTex.anisotropy = 16;
   colorTex.colorSpace = THREE.SRGBColorSpace;
 
-  stones ??= layStones();
-  const stone = new THREE.DataTexture(stones.data, STONE_TEXELS, STONE_TEXELS, THREE.RGBAFormat, THREE.UnsignedByteType);
-  stone.wrapS = stone.wrapT = THREE.RepeatWrapping;
-  stone.magFilter = THREE.LinearFilter;
-  stone.minFilter = THREE.LinearMipmapLinearFilter;
-  stone.generateMipmaps = true;
-  stone.anisotropy = 8;
-  stone.repeat.set(4 / STONE_M, 4 / STONE_M);     // the road's uvs are in units of 4 m
-  stone.needsUpdate = true;
-
   const material = new THREE.MeshStandardMaterial({
     map: colorTex,
     vertexColors: true,
-    normalMap: stone,
+    normalMap: stoneMap(4),     // the road's uvs are in units of 4 m
     normalScale: new THREE.Vector2(0.8, 0.8),
     roughness: 0.92,
     metalness: 0.0,
@@ -100,16 +113,12 @@ export function makeAsphaltMaterial() {
 	float stoneLen = min( length( mapN ), 0.999 );
 	mapN.xy *= normalScale;
 	normal = normalize( tbn * mapN );
-	diffuseColor.rgb *= mix( 0.52, 1.48, stone.a / ${(2 * stones.mean).toFixed(4)} );
+	diffuseColor.rgb *= ${stoneTone()};
 	// Tyres polish the faces of the stones; the bitumen between them is matt.
 	// Rubber and sealant are smoother than dry stone, and they are what
 	// darkens the vertex colour, so the racing line shines toward the sun.
 	roughnessFactor *= 0.99 - 0.26 * stone.a - 0.30 * ( 1.0 - min( vColor.g, 1.0 ) );
-	// Where the stones are too small to see, their mip averages to a shorter
-	// normal. That missing length is the spread of the facets, and it belongs
-	// in the roughness: left out, the distant road goes glossy and sparkles.
-	float spread = ( 1.0 - stoneLen * stoneLen ) / ( stoneLen * ( 3.0 - stoneLen * stoneLen ) );
-	roughnessFactor = pow( min( pow( roughnessFactor, 4.0 ) + spread * normalScale.x * normalScale.x, 1.0 ), 0.25 );
+	${STONE_SPREAD_GLSL}
 `);
   };
   material.customProgramCacheKey = () => 'asphalt';

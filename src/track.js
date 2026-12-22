@@ -56,6 +56,7 @@ const RUNOFF_WIDTH_DEFAULT = 5.5;
 export function createTrack(scene, world, materials, def) {
   const ROAD_WIDTH = def.roadWidth ?? ROAD_WIDTH_DEFAULT;
   const KERB_WIDTH = def.kerbWidth ?? KERB_WIDTH_DEFAULT;
+  const earth = def.theme.ground === 'sand' ? 0x9a7b52 : 0x5d4b34;     // what washes over the edge of the concrete
   const RUNOFF_WIDTH = def.runoffWidth ?? RUNOFF_WIDTH_DEFAULT;
   const ARMCO_OFFSET = ROAD_WIDTH / 2 + RUNOFF_WIDTH + 0.5;
   const theme = def.theme || {};
@@ -165,7 +166,7 @@ export function createTrack(scene, world, materials, def) {
   let kerbActive = null;
   if (theme.kerbs !== false) {
     beginStream('kerb');
-    const kerbMat = makeKerbMaterial();
+    const kerbMat = makeKerbMaterial(KERB_WIDTH, earth);
     kerbActive = computeKerbActive(curvature, 0.00045, 8);
     for (const side of [+1, -1]) {
       const kerb = new THREE.Mesh(
@@ -191,7 +192,7 @@ export function createTrack(scene, world, materials, def) {
   let map = null;
   if (land) {
     const STRIP = 1.1, foot = KERB_WIDTH + 0.08;
-    if (kerbActive) addStrip(group, frames, arcLens, kerbActive, ROAD_WIDTH / 2 + foot, STRIP, makeStripMaterial(theme.ground));
+    if (kerbActive) addStrip(group, frames, arcLens, kerbActive, ROAD_WIDTH / 2 + foot, STRIP, makeStripMaterial(theme.ground, earth));
     map = makeGroundMap(frames, {
       half: ROAD_WIDTH / 2, armco: ARMCO_OFFSET, line: lineOffset,
       beside: (k) => (kerbActive?.[k] ? foot + STRIP : 0),

@@ -861,7 +861,7 @@ export function buildKerbCollision(frames, offsetIn, width, sideSign, active, ar
  * a rib; wear that would show itself coming round every two ribs is added in
  * the shader.
  */
-export function makeKerbMaterial() {
+export function makeKerbMaterial(width = 2, earth = 0x5d4b34) {
   const SZ = 512;
   const HALF = SZ / 2;
 
@@ -981,27 +981,39 @@ export function makeKerbMaterial() {
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
+  const uWide = { value: width }, uEarth = { value: new THREE.Color(earth) };
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.wearMap = { value: rainNoise() };
+    Object.assign(shader.uniforms, { wearMap: { value: rainNoise() }, uWide, uEarth });
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D wearMap;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D wearMap; uniform float uWide; uniform vec3 uEarth;')
       .replace('#include <map_fragment>', /* glsl */`#include <map_fragment>
 {
-	float across = fract( vMapUv.x * 2.0 ), along = vMapUv.y * 2.0;     // the kerb's profile, and metres along it
-	vec4 streak = texture2D( wearMap, vec2( across * 0.41 + along * 0.004, along * 0.013 ) );
-	vec4 fine = texture2D( wearMap, vec2( across * 1.7 + along * 0.021, along * 0.047 ) );
-	vec4 pitted = texture2D( wearMap, vec2( across * 1.9, along ) * 0.61 );
+	// Where this is on the kerb: its place in the profile, and in metres, out
+	// from the road and along it. The atlas gives each band what it needs, not
+	// what it measures, so stains are laid by the metre.
+	float across = fract( vMapUv.x * 2.0 );
+	float beyond = across < 0.34 ? across : across < 0.94 ? 0.34 + ( across - 0.34 ) * ( uWide - 0.34 ) / 0.6 : uWide + ( across - 0.94 ) * 5.0;
+	vec2 at = vec2( beyond, vMapUv.y * 2.0 );
+	vec4 streak = texture2D( wearMap, vec2( at.x * 0.16 + at.y * 0.004, at.y * 0.013 ) );
+	vec4 fine = texture2D( wearMap, vec2( at.x * 0.68 + at.y * 0.021, at.y * 0.047 ) );
+	vec4 pitted = texture2D( wearMap, at * 0.61 ), pores = texture2D( wearMap, at.yx * 2.9 );
 	// Cars ride the near side and leave rubber in long streaks; the paint under
 	// it chalks and flakes back to the concrete.
 	float rubber = smoothstep( 0.36, 0.72, streak.r * 0.5 + fine.g * 0.5 ) * ( 1.0 - smoothstep( 0.42, 0.86, across ) );
-	float flaked = smoothstep( 0.7, 0.82, texture2D( wearMap, vec2( across * 2.1, along ) * 1.9 ).b ) * smoothstep( 0.5, 0.68, pitted.r ) * smoothstep( 0.28, 0.34, across );
+	float flaked = smoothstep( 0.7, 0.82, texture2D( wearMap, at * vec2( 1.6, 1.9 ) ).b ) * smoothstep( 0.5, 0.68, pitted.r ) * smoothstep( 0.28, 0.34, across );
 	diffuseColor.rgb *= 0.86 + 0.28 * pitted.g;
 	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.26, 0.25, 0.225 ), flaked * 0.55 );
 	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.03, 0.028, 0.028 ), rubber * 0.62 );
-	// Bare concrete behind, stained, with earth washed up against it.
-	float foot = smoothstep( 0.85, 0.87, across );
-	vec3 bare = mix( vec3( 0.30, 0.285, 0.25 ), vec3( 0.105, 0.082, 0.052 ), smoothstep( 0.35, 0.65, pitted.r * 0.6 + streak.g * 0.4 + ( across - 0.93 ) * 2.4 ) );
-	diffuseColor.rgb = mix( diffuseColor.rgb, bare * ( 0.6 + 0.8 * pitted.g ), foot );
+	// The concrete it was cast in: trowelled, open-pored, cut every three
+	// metres, rubbered where cars drop off the back, with earth over its edge.
+	float foot = smoothstep( 0.855, 0.865, across ), px = fwidth( at.y );
+	vec3 bare = vec3( 0.27, 0.258, 0.23 ) * ( 0.62 + 0.46 * pitted.g + 0.34 * pores.r ) * ( 1.0 - 0.55 * smoothstep( 0.62, 0.8, pores.g ) );
+	bare *= 1.0 - 0.62 * smoothstep( 0.5, 0.64, texture2D( wearMap, vec2( at.x * 1.1 + at.y * 0.01, at.y * 0.09 ) ).g + ( pores.r - 0.5 ) * 0.22 );
+	float cut = abs( fract( at.y / 3.0 ) - 0.5 ) * 3.0, width = max( 0.009, px );
+	bare *= 1.0 - 0.7 * ( 1.0 - smoothstep( width * 0.5, width * 1.3, cut ) ) * min( 1.0, 0.012 / width );
+	float laid = smoothstep( - 0.03, 0.035, at.x - uWide - 0.03 + ( pitted.r - 0.5 ) * 0.34 + ( pores.r - 0.5 ) * 0.16 );
+	bare = mix( bare, uEarth * ( 0.55 + 0.9 * pores.g ), laid );
+	diffuseColor.rgb = mix( diffuseColor.rgb, bare, foot );
 }`);
   };
   material.customProgramCacheKey = () => 'kerb';
