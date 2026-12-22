@@ -44,7 +44,10 @@ float line( const in float x, const in float a, const in float b, const in float
       .replace('#include <map_fragment>', /* glsl */`{
 	float x = vBlock.x, y = vBlock.y, s = vBlock.z;
 	vec2 w = vec2( length( vec2( dFdx( s ), dFdy( s ) ) ), length( vec2( dFdx( y ), dFdy( y ) ) ) ) + 1e-4;
-	vec4 fine = texture2D( gritMap, vec2( s, y ) / 1.3 ), broad = texture2D( gritMap, vec2( s / 9.0, y / 5.0 + 0.3 ) ), run = texture2D( gritMap, vec2( s / 2.1, y / 23.0 ) );
+	// Cast one by one: no mark runs on from a block into the next, and no two wear alike.
+	float poured = floor( s / ${BLOCK.toFixed(1)} ), t = ( fract( poured * 0.61803 ) < 0.5 ? s : - s ) + 7.31 * fract( poured * 0.75488 + 0.17 );
+	vec2 dx = dFdx( vec2( s, y ) ), dy = dFdy( vec2( s, y ) ); float rise = 3.7 * fract( poured * 0.56984 );
+	vec4 fine = textureGrad( gritMap, vec2( t, y + rise ) / 1.3, dx / 1.3, dy / 1.3 ), broad = texture2D( gritMap, vec2( s / 9.0, y / 5.0 + 0.3 ) ), run = textureGrad( gritMap, vec2( t / 2.1, ( y + rise ) / 23.0 ), dx * vec2( 0.476, 0.043 ), dy * vec2( 0.476, 0.043 ) );
 	float chip = smoothstep( 0.62, 0.8, fine.b * 0.55 + broad.a * 0.5 );
 	vec3 bare = vec3( 0.44, 0.43, 0.405 ), c = mix( vCoat.rgb, bare, chip * 0.75 );
 	c *= 0.9 + 0.2 * fine.r;
@@ -59,7 +62,7 @@ float line( const in float x, const in float a, const in float b, const in float
 		c = mix( c, print.rgb * ( 0.84 + 0.1 * slack + 0.08 * broad.a ), line( up, 0.0, 1.0, w.y / ${BANNER.high.toFixed(2)} ) );
 	}
 	// Tyres and bodywork: long black smears at hub height.
-	float smear = texture2D( gritMap, vec2( s / 6.3, y * 1.7 ) ).a * 0.6 + texture2D( gritMap, vec2( s / 2.2 + 0.4, y * 3.1 ) ).b * 0.4;
+	float smear = textureGrad( gritMap, vec2( t / 6.3, ( y + rise ) * 1.7 ), dx * vec2( 0.159, 1.7 ), dy * vec2( 0.159, 1.7 ) ).a * 0.6 + textureGrad( gritMap, vec2( t / 2.2 + 0.4, ( y + rise ) * 3.1 ), dx * vec2( 0.455, 3.1 ), dy * vec2( 0.455, 3.1 ) ).b * 0.4;
 	c = mix( c, vec3( 0.035 ), smoothstep( 1.02 - vCoat.a * 0.62, 1.16 - vCoat.a * 0.5, smear ) * smoothstep( 0.1, 0.24, y ) * smoothstep( 0.86, 0.6, y ) * 0.85 );
 	// Road film at the foot, and the slots the fork-lift lifts it by.
 	c = mix( c, vec3( 0.075, 0.07, 0.062 ), smoothstep( 0.34, 0.0, y - 0.1 * broad.b ) * 0.72 );
