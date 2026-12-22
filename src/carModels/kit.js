@@ -6,7 +6,7 @@ const finish = (hex, rough, metal = 0) => ({ color: new THREE.Color(hex).toArray
 export const FINISH = {
   carbon: finish(0x17181b, 0.48, 0.05), satin: finish(0x141518, 0.70), black: finish(0x101113, 0.62), hole: finish(0x050506, 1), rubber: finish(0x141415, 0.9),
   steel: finish(0xa9adb2, 0.32, 1), dark: finish(0x3b3e43, 0.45, 0.9), alloy: finish(0xc3c7cc, 0.28, 1), gold: finish(0xb88a3c, 0.32, 1),
-  red: finish(0xb5161b, 0.42, 0.3), white: finish(0xe8e8e4, 0.5), cloth: finish(0x24262b, 0.95), cage: finish(0x6d7177, 0.55, 0.2), skin: finish(0x2b2420, 0.8),
+  red: finish(0xb5161b, 0.42, 0.3), white: finish(0xe8e8e4, 0.5), cloth: finish(0x24262b, 0.95), seat: finish(0x54585f, 0.9), cage: finish(0x6d7177, 0.55, 0.2), skin: finish(0x2b2420, 0.8),
   tan: finish(0x6b4a30, 0.8), chrome: finish(0xe6e9ec, 0.08, 1), yellow: finish(0xe3b71d, 0.45), mirror: finish(0x4e5963, 0.05, 1), visor: finish(0x0a0c10, 0.12, 0.3),
 };
 

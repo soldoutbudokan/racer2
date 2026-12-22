@@ -75,7 +75,7 @@ export function build() {
   body.carve('vent', (x, y, z) => (y > 0.2 ? VENT.distance(x, z) : 1)).carve('tailLamp', rear(REAR.lamp)).carve('tailLed', rear(REAR.led), { from: 'tailLamp', fine: 0.015 }).carve('mesh', rear(REAR.mesh));
 
   const car = new Shell(), { kit } = car;
-  car.painted(body).painted(top).glazed(top, 'screen', 0.34).glazed(top, 'side', 0.55).glazed(top, 'back', 0.65);
+  car.painted(body).painted(top).glazed(top, 'screen', 0.34).glazed(top, 'side', 0.55).glazed(top, 'back', 0.42);
   car.pocket(body, 'grille', 0.05).pocket(body, 'mouth', 0.09).pocket(body, 'duct', 0.07).pocket(body, 'vent', 0.045).pocket(body, 'mesh', 0.05);
   car.lamp(body, 'lamp', [], { depth: 0.075 }).lamp(body, 'tailLamp', ['tailLed'], { kind: 'tail', depth: 0.04, sink: 0.014, tint: 0.35 });
   for (const rim of body.rims('skin')) for (const hub of [AXLE, -AXLE]) { const on = rim.filter((v) => Math.abs(arch(hub)(...body.at[v])) < 0.002); if (on.length > 6) car.lip(on, body, 0.05); }

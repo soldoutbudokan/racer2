@@ -134,10 +134,18 @@ export class Shell {
 export const pipe = (r, l) => new CylinderGeometry(r, r, l, 14, 1, true);
 export const ring = (r, t) => new TorusGeometry(r, t, 6, 16);
 
-/** A driver in helmet and harness, seated with the hips at `at`. */
-export function driver(kit, [x, y, z], { helmet = FINISH.white, suit = FINISH.dark, lean = 0.42 } = {}) {
+/** The same stuff with less light on it: `light`, a share, by height. */
+const inShade = (look, light) => (light ? (_, p) => { const k = light(p.y); return { ...look, color: look.color.map((c) => c * k) }; } : look);
+
+/** A driver in helmet and harness, seated with the hips at `at`. `light` as for inShade. */
+export function driver(kit, [x, y, z], { helmet = FINISH.white, band = FINISH.dark, suit = FINISH.dark, lean = 0.42, light = null } = {}) {
   const head = { at: [x, y + 0.66, z - 0.20], scale: [0.92, 1.02, 1.12] };
-  kit.ball(0.135, helmet, head, 20);
+  // Painted: a band round it above the visor, and one over the crown.
+  kit.ball(0.135, ([, v], p, side) => {
+    const look = (v > 0.63 && v < 0.72) || (v > 0.72 && Math.abs(p.x * side - x) < 0.026) ? band : helmet;
+    return light ? inShade(look, light)(null, p) : look;
+  }, head, 28);
+  suit = inShade(suit, light);
   // The visor, wrapped round the front and narrowing to the hinges.
   const visor = new SphereGeometry(0.1385, 24, 6, Math.PI * 0.10, Math.PI * 0.80, Math.PI * 0.36, Math.PI * 0.20), v = visor.getAttribute('position');
   for (let i = 0; i < v.count; i++) {
@@ -154,20 +162,21 @@ export function driver(kit, [x, y, z], { helmet = FINISH.white, suit = FINISH.da
   }
 }
 
-/** Seat, wheel, dash and roll cage, all in the dark: what shows through the glass. */
-export function cockpit(kit, { x = 0.33, floor = -0.18, seat = -0.42, dash = 0.42, sill = 0.40, roof = 0.80, width = 0.60, back = -0.85, helmet, cage = true, hoop = back + 0.12 } = {}) {
+/** Seat, wheel, dash and roll cage: what shows through the glass. Light comes in at the windows only, so the lower the darker. */
+export function cockpit(kit, { x = 0.33, floor = -0.18, seat = -0.42, dash = 0.42, sill = 0.40, roof = 0.80, width = 0.60, back = -0.85, helmet, band, cage = true, hoop = back + 0.12 } = {}) {
+  const light = (y) => 0.16 + 0.44 * Math.min(1, Math.max(0, (y - floor) / (roof - floor))) ** 1.5, cloth = inShade(FINISH.seat, light), pipes = inShade(FINISH.cage, light);
   kit.box([width * 2, 0.04, dash - back], FINISH.hole, { at: [0, floor, (dash + back) / 2] });
-  kit.box([width * 2.05, 0.20, 0.30], FINISH.cloth, { at: [0, sill - 0.10, dash + 0.16], turn: [0.15, 0, 0] });
+  kit.box([width * 2.05, 0.20, 0.30], cloth, { at: [0, sill - 0.10, dash + 0.16], turn: [0.15, 0, 0] });
   kit.box([width * 2, sill - floor, 0.04], FINISH.hole, { at: [0, (sill + floor) / 2, back] });
-  kit.box([0.46, 0.14, 0.50], FINISH.cloth, { at: [x, floor + 0.12, seat + 0.18] });
-  kit.box([0.46, 0.72, 0.10], FINISH.cloth, { at: [x, floor + 0.46, seat - 0.24], turn: [-0.18, 0, 0] });
-  for (const s of [1, -1]) kit.box([0.06, 0.24, 0.18], FINISH.cloth, { at: [x + s * 0.21, floor + 0.74, seat - 0.20] });
-  driver(kit, [x, floor + 0.13, seat], { helmet });
+  kit.box([0.46, 0.14, 0.50], cloth, { at: [x, floor + 0.12, seat + 0.18] });
+  kit.box([0.46, 0.72, 0.10], cloth, { at: [x, floor + 0.46, seat - 0.24], turn: [-0.18, 0, 0] });
+  for (const s of [1, -1]) kit.box([0.06, 0.24, 0.18], cloth, { at: [x + s * 0.21, floor + 0.74, seat - 0.20] });
+  driver(kit, [x, floor + 0.13, seat], { helmet, band, light });
   kit.add(new TorusGeometry(0.155, 0.016, 6, 20), FINISH.rubber, { at: [x, sill - 0.02, dash - 0.24], turn: [-0.32, 0, 0] });
   if (!cage) return;
   const w = width * 0.96, top = width * 0.76;
-  kit.tube([[-w, floor, hoop], [-w, sill, hoop], [-top, roof - 0.03, hoop], [top, roof - 0.03, hoop], [w, sill, hoop], [w, floor, hoop]], 0.02, FINISH.cage, { sides: 6, straight: true });
-  kit.tube([[w, floor, dash + 0.1], [w, sill, dash + 0.02], [top, roof - 0.04, hoop + 0.60], [top, roof - 0.03, hoop]], 0.02, FINISH.cage, { sides: 6, both: true, straight: true });
-  kit.tube([[-top, roof - 0.05, hoop], [w * 0.9, floor + 0.05, hoop]], 0.018, FINISH.cage, { sides: 6, straight: true });
-  kit.tube([[w * 0.98, floor + 0.05, dash - 0.05], [w * 0.98, sill - 0.05, hoop]], 0.018, FINISH.cage, { sides: 6, both: true, straight: true });
+  kit.tube([[-w, floor, hoop], [-w, sill, hoop], [-top, roof - 0.03, hoop], [top, roof - 0.03, hoop], [w, sill, hoop], [w, floor, hoop]], 0.02, pipes, { sides: 6, straight: true });
+  kit.tube([[w, floor, dash + 0.1], [w, sill, dash + 0.02], [top, roof - 0.04, hoop + 0.60], [top, roof - 0.03, hoop]], 0.02, pipes, { sides: 6, both: true, straight: true });
+  kit.tube([[-top, roof - 0.05, hoop], [w * 0.9, floor + 0.05, hoop]], 0.018, pipes, { sides: 6, straight: true });
+  kit.tube([[w * 0.98, floor + 0.05, dash - 0.05], [w * 0.98, sill - 0.05, hoop]], 0.018, pipes, { sides: 6, both: true, straight: true });
 }

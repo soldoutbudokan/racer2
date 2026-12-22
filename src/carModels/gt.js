@@ -95,7 +95,7 @@ export function build() {
 
   const car = new Shell(), { kit } = car;
   car.painted(body).painted(top).painted(top, 'banner');
-  car.glazed(top, 'screen', 0.42).glazed(top, 'side', 0.62).glazed(top, 'back', 0.72);
+  car.glazed(top, 'screen', 0.42).glazed(top, 'side', 0.52).glazed(top, 'back', 0.40);
   car.pocket(body, 'mouth', 0.10).pocket(body, 'duct', 0.09).pocket(body, 'gill', 0.10).pocket(body, 'vent', 0.045).pocket(body, 'mesh', 0.05);
   car.lamp(body, 'lamp', ['led'], { depth: 0.07, sink: 0.03 }).lamp(body, 'tailLamp', ['tailLed'], { kind: 'tail', depth: 0.04, sink: 0.016, tint: 0.5 });
   for (const rim of body.rims('skin')) for (const hub of [AXLE, -AXLE]) {
@@ -143,7 +143,7 @@ export function build() {
   kit.rod(0.004, 0.20, FINISH.black, { at: [0.0, 0.93, -0.62], turn: [-0.35, 0, 0] }, 5);
   kit.box([0.20, 0.035, 0.16], FINISH.carbon, { at: [0, 0.852, -0.12], turn: [0.06, 0, 0] });
   car.inside();
-  cockpit(kit, { x: 0.33 });
+  cockpit(kit, { x: 0.33, band: FINISH.red });
   return car;
 }
 

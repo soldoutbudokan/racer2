@@ -61,17 +61,20 @@ uniform sampler2D tStormNoise;
 uniform float uStormTime, uPixel;
 vec4 dice( const in vec2 p ) { vec4 q = fract( p.xyxy * vec4( 0.1031, 0.1030, 0.0973, 0.1099 ) ); q += dot( q, q.wzxy + 33.33 ); return fract( ( q.xxyz + q.yzzw ) * q.zywx ); }
 // One bead to a cell, each with its own size, gone and back again elsewhere
-// every few seconds. xy: which way it tilts the skin; z: whether one is there.
+// every few seconds. The rows run askew to the car and are shifted against one
+// another, or from farther off they would show. xy: which way it tilts the
+// skin; z: whether one is there.
 vec3 bead( const in vec2 q, const in float cell, const in float wide, const in float much ) {
-	float near = 1.0 - smoothstep( 0.22, 0.55, wide / cell );
+	float near = 1.0 - smoothstep( 0.16, 0.40, wide / cell );
 	if ( near <= 0.0 ) return vec3( 0.0 );
-	vec2 g = q / cell, id = floor( g ); vec4 h = dice( id + 11.0 );
+	vec2 g = mat2( 0.829, 0.559, - 0.559, 0.829 ) * q / cell; g.x += 7.31 * fract( floor( g.y ) * 0.61803 );
+	vec2 id = floor( g ); vec4 h = dice( id + 11.0 );
 	float life = uStormTime * ( 0.16 + 0.22 * h.x ) + h.y, age = fract( life ); h = dice( id + 7.0 * mod( floor( life ), 61.0 ) );
 	if ( h.w > much ) return vec3( 0.0 );
 	float r = mix( 0.13, 0.42, h.z * h.z ) * min( 1.0, age * 5.0 ), soft = wide / ( cell * r );
 	vec2 d = ( g - id - 0.5 - ( h.xy - 0.5 ) * ( 1.0 - 2.0 * r ) ) / r;
 	float on = 1.0 - smoothstep( 0.9 - soft, 1.0 + soft, length( d ) );
-	return vec3( d * on, on ) * near;
+	return vec3( mat2( 0.829, - 0.559, 0.559, 0.829 ) * d * on, on ) * near;
 }
 // Water on the skin where it faces n. much: 1 where nothing wipes it. xyz: how
 // it tilts the skin, in the car's frame (at a bead's rim by 1); w: how pale it
@@ -83,7 +86,7 @@ vec4 rainedOn( const in vec3 n, const in float much, const in float gone ) {
 	vec3 lie = bead( q, 0.027, wide, 0.85 * much ); if ( lie.z < 0.5 ) lie += bead( q + 3.3, 0.013, wide, 0.9 * much );
 	// Threads of it run back along the sides, and down.
 	vec2 run = vec2( ( side ? vCarAt.z : vCarAt.y ) * 0.55 + uStormTime * 0.45, ( side ? vCarAt.y : vCarAt.x ) * 5.5 - ( side ? vCarAt.z * 1.1 : 0.0 ) );
-	float thread = ( 1.0 - up ) * smoothstep( 0.52, 0.86, texture2D( tStormNoise, run ).b );
+	float thread = ( 1.0 - up ) * smoothstep( 0.52, 0.86, texture2D( tStormNoise, run ).b ) * ( 1.0 - 0.75 * smoothstep( 0.0025, 0.007, wide ) );
 	lie.y += thread * 0.30 * sin( run.y * 90.0 );
 	float grit = texture2D( tStormNoise, q * 3.1 ).a, pale = much * ( 0.30 + 0.70 * up ) * mix( 0.80, 0.58 + 0.80 * grit * grit, 1.0 - smoothstep( 0.006, 0.020, wide ) ) + 0.30 * thread * much;
 	vec3 tilt = above ? vec3( lie.x, 0.0, lie.y ) : side ? vec3( 0.0, lie.y, lie.x ) : vec3( lie.xy, 0.0 );
