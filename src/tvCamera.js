@@ -45,10 +45,21 @@ export function planPosts(track) {
     let k = i; while (Math.abs(metres(k + 2 * way) - metres(i)) < FAR && sees(p, i, k + 2 * way, most)) k += 2 * way;
     return Math.abs(metres(k) - metres(i));
   }
-  // The backs of the brake boards along the barrier, big in front of a post.
-  const crowded = (p, i, way) => { const { tan, left } = at(i); return (track.boards ?? []).some(([x, z]) => { const dx = x - p.x, dz = z - p.z, d = (dx * tan.x + dz * tan.z) * way; return d > 2 && d < 75 && Math.abs(dx * left.x + dz * left.z) < 7; }); };
+  /** How much a brake board stands in the picture while the car goes from `from` to `to`: 0 to 1, by its size and how long. */
+  function crowded(p, from, to) {
+    if (!p.boards.length) return 0;
+    let shut = 0, all = 0;
+    for (let s = from; s <= to; s += 8) {
+      const car = at(Math.floor(s / total * n)).pos, dx = car.x - p.x, dz = car.z - p.z, d = Math.hypot(dx, dz); if (d < 12) continue;
+      all++;
+      let big = 0;
+      for (const [x, z] of p.boards) { const bx = x - p.x, bz = z - p.z, along = (bx * dx + bz * dz) / d; if (along > 0.5 && along < 0.75 * d && Math.abs(bx * dz - bz * dx) / d < 0.8 + along * WIDTH * 0.55 / d) big = Math.max(big, Math.min(1, 1.6 * d / (along * WIDTH))); }
+      shut += big;
+    }
+    return shut / Math.max(1, all);
+  }
   const step = Math.max(1, Math.round(9 / (total / n))), places = [];
-  for (let i = 0; i < n; i += step) for (const side of [1, -1]) { const p = stand(i, side); places.push({ ...p, i, side, s: metres(i), before: watch(p, i, -1), after: watch(p, i, 1), over: watch(p, i, -1, out + 4), full: [crowded(p, i, -1), crowded(p, i, 1)] }); }
+  for (let i = 0; i < n; i += step) for (const side of [1, -1]) { const p = stand(i, side); places.push({ ...p, i, side, s: metres(i), before: watch(p, i, -1), after: watch(p, i, 1), over: watch(p, i, -1, out + 4), boards: (track.boards ?? []).filter(([x, z]) => Math.hypot(x - p.x, z - p.z) < 60) }); }
 
   const posts = []; let from = 0, last = 0;
   /** The best place for a camera that has the car from `from` on. */
@@ -58,7 +69,7 @@ export function planPosts(track) {
       const s = p.s + lap; let seen;
       if (away) { if (s > from - 12 || s < from - 24) continue; seen = Math.min(p.after - (from - s), 130); if (seen < 70) continue; }
       else { seen = s - from; if (seen < 28 || (high ? p.over : p.before) < seen - 1) continue; }
-      const sunny = (p.x - f.pos.x) * SUN_DIR.x + (p.z - f.pos.z) * SUN_DIR.z > 0, score = seen + (sunny ? 18 : 0) + (p.side !== last ? 14 : 0) - (p.full[away ? 1 : 0] ? 45 : 0) + r() * 26;
+      const sunny = (p.x - f.pos.x) * SUN_DIR.x + (p.z - f.pos.z) * SUN_DIR.z > 0, score = seen + (sunny ? 18 : 0) + (p.side !== last ? 14 : 0) - 240 * crowded(p, from, away ? from + seen : s) + r() * 26;
       if (score > most) { most = score; best = { ...p, s, seen, y: high ? 4.4 : 1.15 + r() ** 2 * 2.1 }; }
     }
     return best;

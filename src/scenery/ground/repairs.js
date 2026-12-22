@@ -45,7 +45,7 @@ void main() {
 	if ( vHow.x < 0.5 ) {
 		// Tar poured by hand: it wanders, swells and thins, and stops where the
 		// joint is still tight and shows only as a crack.
-		float y = vLay.y, d = vLay.x - ( grain( vec2( y * 0.6, seed ) ) - 0.5 ) * 0.06 - ( grain( vec2( y * 4.3, seed + 3.0 ) ) - 0.5 ) * 0.025;
+		float y = vLay.y, d = vLay.x - ( grain( vec2( y * 0.6, seed ) ) - 0.5 ) * 0.06 - ( grain( vec2( y * 2.7, seed + 3.0 ) ) - 0.5 ) * 0.012;
 		float open = smoothstep( 0.42, 0.52, grain( vec2( y * 0.05, seed + 7.0 ) ) ), half_ = mix( 0.004, 0.020 + 0.024 * grain( vec2( y * 1.9, seed + 5.0 ) ), open );
 		a = vHow.z * band( d, half_, length( vec2( dFdx( vLay.x ), dFdy( vLay.x ) ) ) + 1e-4 ) * ( 0.8 + 0.4 * grain( vLay.xy * 9.0 + seed ) );
 	} else {
@@ -105,7 +105,7 @@ export function addRepairs(group, frames, line, arcLens, half) {
   // Cracks, tarred one by one: across, along, and wandering between.
   for (let k = 0; k < 9; k++) {
     const s = r() * length; for (let i = 0, m = 2 + r() * 5; i < m; i++) {
-      const s0 = s + rnd(-14, 14), long = rnd(2.5, 11), l0 = rnd(-0.9, 0.9) * half, lean = rnd(-0.45, 0.45), phase = r() * 9, wave = rnd(0.04, 0.16);
+      const s0 = s + rnd(-14, 14), long = rnd(5, 13), l0 = rnd(-0.9, 0.9) * half, lean = rnd(-0.45, 0.45), phase = r() * 9, wave = rnd(0.04, 0.16);
       bead(s0, s0 + long, (t) => l0 + lean * (t - s0) + wave * Math.sin((t - s0) * 1.3 + phase) + 0.4 * wave * Math.sin((t - s0) * 3.1), 0.6);
     }
   }
