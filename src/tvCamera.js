@@ -16,6 +16,7 @@ const FAR = 235, OVERLAP = 30;        // m: the longest a post watches, and what
 const WIDTH = 12.5;                   // m of the scene across the picture, where the car is
 const LONGEST = 7.5, WIDEST = 46;     // degrees, bottom to top
 const FASTEST_PAN = 1.25;             // rad/s
+const SHUTTER = 1 / 140;              // s it stays open
 
 /**
  * Where the posts stand: { x, y, z, from, to, away, lane }, metres round the lap.
@@ -102,10 +103,16 @@ export function planPosts(track) {
   return { posts, total };
 }
 
-/** Moves `camera` for a car, frame by frame. */
-export function createTvCamera(camera) {
+/**
+ * Moves `camera` for a car, frame by frame. What the lens and the shutter need
+ * to know (longLens.js) it leaves in the camera's userData: `focus`, metres to
+ * the car; `pan`, how far what stands still slides across the picture while
+ * the shutter is open; and `held`, the poses of the cars in it.
+ */
+export function createTvCamera(camera, poses = null) {
   let plan = null, planned = null, post = null, clock = 0;
   const look = new THREE.Vector3(), aim = new THREE.Vector3(), before = new THREE.Vector3(), moved = new THREE.Vector3();
+  const pan = new THREE.Vector3(), turned = new THREE.Quaternion(), lens = new THREE.Vector2();
   /** Start again: the next frame picks a post and points straight at the car. */
   function cut() { post = null; }
 
@@ -140,6 +147,16 @@ export function createTvCamera(camera) {
     camera.rotateY(sway * (Math.sin(clock * 1.7) + 0.6 * Math.sin(clock * 4.1 + 1) + 0.22 * Math.sin(clock * 11.3 + 2)));
     camera.rotateX(sway * (0.8 * Math.sin(clock * 1.3 + 4) + 0.5 * Math.sin(clock * 3.7) + 0.2 * Math.sin(clock * 9.1 + 1)));
     camera.updateMatrixWorld();
+
+    // Where the middle of this picture was in the last one.
+    const { elements: P } = camera.projectionMatrix;
+    if (fresh) pan.set(0, 0, 0);
+    else if (dt > 0) {
+      const was = moved.set(0, 0, -1).applyQuaternion(camera.quaternion).applyQuaternion(turned.invert());
+      pan.set(0.5 * lens.x * was.x / was.z, 0.5 * lens.y * was.y / was.z, P[0] / lens.x - 1).multiplyScalar(SHUTTER / dt);
+    }
+    turned.copy(camera.quaternion); lens.set(P[0], P[5]);
+    camera.userData.pan = pan; camera.userData.held = poses?.() ?? null;
   }
   return { update, cut, lane: () => post?.lane ?? null };
 }

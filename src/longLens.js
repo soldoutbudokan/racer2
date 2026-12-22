@@ -1,5 +1,5 @@
 /**
- * The focus of a long lens, for the camera beside the track.
+ * The long lens of the camera beside the track, and its shutter.
  *
  * From sixty metres off, with a lens that fills the picture with a car, only
  * the car and the road by it are sharp: the wood behind goes soft, and so does
@@ -7,10 +7,16 @@
  * angle, its aperture and how far off it is focused, so it changes as the
  * operator zooms.
  *
+ * And the operator swings with the car, so while the shutter is open the car
+ * stays where it is in the picture and everything that stands still is drawn
+ * out sideways. The camera only turns on its stand, so the streak is the same
+ * however far off a thing is, and one direction does for the whole picture.
+ *
  * Worked out at half size from the finished frame and its depth: first what is
  * out of focus is taken by itself, so that nothing sharp bleeds into it, then
- * each spot is spread over a disc. The final colour pass (postfx.js) puts that
- * back wherever the full-size depth says the picture is soft.
+ * each spot is spread over a disc, then all but the cars is swept along. The
+ * final colour pass (postfx.js) puts that back wherever the full-size depth
+ * says the picture is soft, or not on a car.
  */
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
@@ -18,15 +24,34 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 // Width of the opening for a picture as wide as a frame of film, in metres.
 const APERTURE = 0.0165;
 const WIDEST = 0.0050;       // the most a point spreads, as a share of the picture's width
+const FURTHEST = 0.045;      // the most a point is swept, likewise
+const MOST_CARS = 4, SWEPT = 16;
 
-/** uLens: near and far planes, the distance in focus, and how many pixels a far point spreads. */
-export const LENS_GLSL = /* glsl */`
+/**
+ * uLens: near and far planes, the distance in focus, and how many pixels a far
+ * point spreads. uPan: how far what stands still slides across the picture
+ * while the shutter is open and how much it grows, as shares of the picture,
+ * and whether that shows, 0 to 1. uCars: from the camera's space to each car's.
+ */
+const LENS_GLSL = /* glsl */`
 uniform vec4 uLens;
+float metresOff( const in float depth ) { return uLens.x * uLens.y / ( uLens.y - depth * ( uLens.y - uLens.x ) ); }
 // How far a point spreads, in pixels each way: behind what is in focus above
 // zero, in front of it below.
-float softness( const in float depth ) {
-	float z = uLens.x * uLens.y / ( uLens.y - depth * ( uLens.y - uLens.x ) );
-	return clamp( uLens.w * ( 1.0 - uLens.z / z ), - 1.4 * uLens.w, uLens.w );
+float softness( const in float z ) { return clamp( uLens.w * ( 1.0 - uLens.z / z ), - 1.4 * uLens.w, uLens.w ); }
+`;
+const HELD_GLSL = /* glsl */`
+uniform mat4 uCars[ ${MOST_CARS} ];
+uniform vec2 uView;
+// 1 on a car and on the road right under it, which the operator holds still.
+float held( const in vec2 uv, const in float z ) {
+	vec4 at = vec4( ( uv * 2.0 - 1.0 ) * uView * z, - z, 1.0 );
+	float most = 0.0;
+	for ( int i = 0; i < ${MOST_CARS}; i ++ ) {
+		vec3 past = abs( ( uCars[ i ] * at ).xyz - vec3( 0.0, 0.30, 0.0 ) ) - vec3( 1.02, 1.05, 2.65 );
+		most = max( most, 1.0 - smoothstep( 0.0, 0.35, max( past.x, max( past.y, past.z ) ) ) );
+	}
+	return most;
 }
 `;
 
@@ -34,7 +59,7 @@ const VERTEX = 'varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = vec4( p
 
 const TAKE = /* glsl */`
 uniform sampler2D tScene;
-uniform highp sampler2D tDepth;
+uniform highp sampler2D tFocusDepth;
 varying vec2 vUv;
 ${LENS_GLSL}
 void main() {
@@ -42,7 +67,7 @@ void main() {
 	vec3 sum = vec3( 0.0 ); float total = 0.0, most = 0.0, least = 0.0;
 	for ( int j = 0; j < 2; j ++ ) for ( int i = 0; i < 2; i ++ ) {
 		ivec2 p = min( at + ivec2( i, j ), last );
-		vec3 c = min( texelFetch( tScene, p, 0 ).rgb, vec3( 40.0 ) ); float s = softness( texelFetch( tDepth, p, 0 ).x );
+		vec3 c = min( texelFetch( tScene, p, 0 ).rgb, vec3( 40.0 ) ); float s = softness( metresOff( texelFetch( tFocusDepth, p, 0 ).x ) );
 		// A single bright pixel must not flash as it moves from one block to the next.
 		float w = ( abs( s ) + 0.02 ) / ( 1.0 + max( c.r, max( c.g, c.b ) ) );
 		sum += c * w; total += w; most = max( most, s ); least = min( least, s );
@@ -76,51 +101,108 @@ void main() {
 	gl_FragColor = vec4( mix( behind.a > 0.0 ? behind.rgb : before.rgb, before.rgb, cover ), cover );
 }`;
 
-/** Lays the soft picture over the sharp one. For the final pass. */
-export const FOCUS_GLSL = /* glsl */`
-${LENS_GLSL}
-uniform sampler2D tSoft;
+// Where the cars are. A pixel of this picture that is part car, or right next
+// to one, counts as car: the soft picture has some of its colour there.
+const MARK = /* glsl */`
 uniform highp sampler2D tFocusDepth;
+varying vec2 vUv;
+${LENS_GLSL}${HELD_GLSL}
+void main() {
+	ivec2 at = ivec2( gl_FragCoord.xy ) * 2, last = textureSize( tFocusDepth, 0 ) - 1; float nearest = 1.0;
+	for ( int j = - 1; j < 3; j ++ ) for ( int i = - 1; i < 3; i ++ ) nearest = min( nearest, texelFetch( tFocusDepth, clamp( at + ivec2( i, j ), ivec2( 0 ), last ), 0 ).x );
+	gl_FragColor = vec4( held( vUv, metresOff( nearest ) ) );
+}`;
+
+// What stands still, swept along. On a car it goes on with what is beside it.
+const SWEEP = /* glsl */`
+uniform sampler2D tSoft, tMarks;
+uniform vec4 uPan;
+varying vec2 vUv;
+void main() {
+	vec2 way = uPan.xy + ( vUv - 0.5 ) * uPan.z; vec4 sum = vec4( 0.0 );
+	for ( int i = 0; i < ${SWEPT}; i ++ ) {
+		vec2 at = vUv + way * ( ( float( i ) + 0.5 ) / ${SWEPT.toFixed(1)} - 0.5 );
+		sum += vec4( texture2D( tSoft, at ).rgb, 1.0 ) * ( 1.0 - texture2D( tMarks, at ).r );
+	}
+	gl_FragColor = vec4( sum.a > 0.02 ? sum.rgb / sum.a : texture2D( tSoft, vUv ).rgb, 1.0 );
+}`;
+
+/** Lays the soft picture, and the swept one, over the sharp one. For the final pass, which is GLSL ES 1.0. */
+export const FOCUS_GLSL = /* glsl */`
+${LENS_GLSL}${HELD_GLSL}
+uniform sampler2D tSoft, tSwept;
+uniform highp sampler2D tFocusDepth;
+uniform vec4 uPan;
 vec3 inFocus( const in vec3 sharp, const in vec2 uv ) {
 	vec4 soft = texture2D( tSoft, uv );
-	float far = smoothstep( 0.35, 1.3, softness( texture2D( tFocusDepth, uv ).x ) );
-	return mix( sharp, soft.rgb, max( far, soft.a ) );
+	float z = metresOff( texture2D( tFocusDepth, uv ).x );
+	vec3 c = mix( sharp, soft.rgb, max( smoothstep( 0.35, 1.3, softness( z ) ), soft.a ) );
+	return uPan.w > 0.0 ? mix( c, texture2D( tSwept, uv ).rgb, uPan.w * ( 1.0 - held( uv, z ) ) ) : c;
 }
 `;
+/** What it reads, all off. */
+export const focusUniforms = () => ({
+  uLens: { value: new THREE.Vector4(1, 2, 1, 0) }, uPan: { value: new THREE.Vector4() }, uView: { value: new THREE.Vector2(1, 1) },
+  uCars: { value: Array.from({ length: MOST_CARS }, () => new THREE.Matrix4()) },
+  tSoft: { value: null }, tSwept: { value: null }, tFocusDepth: { value: null },
+});
 
 export class LongLens {
-  constructor() {
-    const target = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
-    const make = (fragmentShader, uniforms) => new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader, uniforms, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
-    this.uniforms = { uLens: { value: new THREE.Vector4(1, 2, 1, 0) }, tSoft: { value: null }, tFocusDepth: { value: null } };
-    this.taken = target(); this.soft = target();
-    this.take = make(TAKE, { tScene: { value: null }, tDepth: { value: null }, uLens: this.uniforms.uLens });
+  /** @param uniforms  the final pass's own (focusUniforms), which this keeps up to date */
+  constructor(uniforms) {
+    const target = (options) => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, ...options });
+    const make = (fragmentShader, own = {}) => new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader, uniforms: { ...uniforms, ...own }, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
+    this.uniforms = uniforms;
+    this.taken = target(); this.soft = target(); this.swept = target(); this.marks = target({ type: THREE.UnsignedByteType, format: THREE.RedFormat });
+    this.take = make(TAKE, { tScene: { value: null } });
     this.spread = make(SPREAD, { tTaken: { value: this.taken.texture }, uReach: { value: 1 } });
+    this.mark = make(MARK);
+    this.sweep = make(SWEEP, { tSoft: { value: this.soft.texture }, tMarks: { value: this.marks.texture } });
     this.quad = new FullScreenQuad();
-    this.width = 1;
+    this.width = this.height = 1;
+    this.car = new THREE.Matrix4(); this.one = new THREE.Vector3(1, 1, 1);
   }
 
   setSize(width, height) {
-    this.width = width;
+    this.width = width; this.height = height;
     const w = Math.max(1, Math.ceil(width / 2)), h = Math.max(1, Math.ceil(height / 2));
-    this.taken.setSize(w, h); this.soft.setSize(w, h);
+    for (const t of [this.taken, this.soft, this.swept, this.marks]) t.setSize(w, h);
   }
 
-  /** Works out the soft picture. `focus` is metres from the camera. Returns whether there is one. */
-  render(renderer, camera, focus, from) {
-    const { uLens, tSoft, tFocusDepth } = this.uniforms;
-    if (!(focus > 0) || !from.depthTexture) { uLens.value.w = 0; return false; }
+  /**
+   * Works out the soft picture and the swept one.
+   * @param focus  metres from the camera
+   * @param pan    what uPan holds, for this frame: { x, y, z }
+   * @param cars   where the cars are: { position, quaternion } each
+   */
+  render(renderer, camera, focus, from, pan, cars) {
+    const { uLens, uPan, uView, uCars, tSoft, tSwept, tFocusDepth } = this.uniforms;
+    uLens.value.w = 0;
+    if (!(focus > 0) || !from.depthTexture) return;
     // Focal length in widths of the picture, and from it the spread of a far point.
-    const long = camera.projectionMatrix.elements[0] / 2, wide = Math.min(WIDEST, 0.5 * APERTURE * long * long / focus) * this.width;
-    uLens.value.set(camera.near, camera.far, focus, wide);
-    if (wide < 0.4) { uLens.value.w = 0; return false; }
-    this.take.uniforms.tScene.value = from.texture; this.take.uniforms.tDepth.value = tFocusDepth.value = from.depthTexture;
+    const P = camera.projectionMatrix.elements, long = P[0] / 2, wide = Math.min(WIDEST, 0.5 * APERTURE * long * long / focus) * this.width;
+    let swept = 0;
+    if (pan && cars?.length) {
+      const far = Math.hypot(pan.x, pan.y), k = far > FURTHEST ? FURTHEST / far : 1;
+      swept = THREE.MathUtils.smoothstep(Math.hypot(pan.x * k * this.width, pan.y * k * this.height) + 0.3 * Math.abs(pan.z) * this.width, 0.8, 2.4);
+      uPan.value.set(pan.x * k, pan.y * k, pan.z * k, swept);
+    } else uPan.value.set(0, 0, 0, 0);
+    if (wide < 0.4 && !swept) return;
+    uLens.value.set(camera.near, camera.far, focus, Math.max(wide, 0.01));
+    this.take.uniforms.tScene.value = from.texture; tFocusDepth.value = from.depthTexture;
     this.spread.uniforms.uReach.value = Math.max(1, 0.7 * wide);
-    renderer.setRenderTarget(this.taken); this.quad.material = this.take; this.quad.render(renderer);
-    renderer.setRenderTarget(this.soft); this.quad.material = this.spread; this.quad.render(renderer);
-    tSoft.value = this.soft.texture;
-    return true;
+    const draw = (material, into) => { renderer.setRenderTarget(into); this.quad.material = material; this.quad.render(renderer); };
+    draw(this.take, this.taken); draw(this.spread, this.soft);
+    tSoft.value = tSwept.value = this.soft.texture;
+    if (!swept) return;
+    uView.value.set(1 / P[0], 1 / P[5]);
+    uCars.value.forEach((m, i) => {
+      if (cars[i]) m.copy(this.car.compose(cars[i].position, cars[i].quaternion, this.one).invert()).multiply(camera.matrixWorld);
+      else m.makeTranslation(1e6, 0, 0);
+    });
+    draw(this.mark, this.marks); draw(this.sweep, this.swept);
+    tSwept.value = this.swept.texture;
   }
 
-  dispose() { this.taken.dispose(); this.soft.dispose(); this.take.dispose(); this.spread.dispose(); this.quad.dispose(); }
+  dispose() { for (const t of [this.taken, this.soft, this.swept, this.marks, this.take, this.spread, this.mark, this.sweep, this.quad]) t.dispose(); }
 }

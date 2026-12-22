@@ -727,6 +727,7 @@ function addPlayerCar(ctx, bindings, color, gridIdx, archetype = 'gt') {
     hoodForward: car.spec.hoodForward ?? 0.25,
     chassisHeight: car.stance.chassisHeight,
     track: () => ctx.track,
+    poses: () => ctx.cars.map((c) => c.car.pose),
   });
   ctx.cars.push({
     car, color, gridIdx,

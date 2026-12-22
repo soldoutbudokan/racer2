@@ -15,7 +15,7 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
 import { makeRandom } from './scenery/rng.js';
 import { MIST_GLSL } from './rain/spray.js';
-import { FOCUS_GLSL, LongLens } from './longLens.js';
+import { FOCUS_GLSL, focusUniforms, LongLens } from './longLens.js';
 
 /** Replace text in a three shader, loudly if an upgrade has moved it. */
 function patch(source, from, to) {
@@ -63,7 +63,7 @@ export class FinishPass extends Pass {
     // Made the first time the camera beside the track is used.
     this.lens = null;
     this.size = new THREE.Vector2(1, 1);
-    this.focus = { uLens: { value: new THREE.Vector4(1, 2, 1, 0) }, tSoft: { value: null }, tFocusDepth: { value: null } };
+    this.focus = focusUniforms();
     this.output = new OutputPass();
     // In the rain the frame is seen through the spray gathered in a small
     // buffer (rain/spray.js): done here, it costs no pass of its own.
@@ -96,13 +96,9 @@ export class FinishPass extends Pass {
 
   render(renderer, writeBuffer, readBuffer) {
     this.weather?.gather(renderer, readBuffer);
-    const focus = this.camera?.userData.focus ?? 0;
-    if (focus > 0 && !this.lens) {
-      this.lens = new LongLens(); this.lens.setSize(this.size.x, this.size.y);
-      for (const k in this.focus) this.lens.uniforms[k] = this.focus[k];
-      this.lens.take.uniforms.uLens = this.focus.uLens;
-    }
-    if (this.lens) this.lens.render(renderer, this.camera, focus, readBuffer);
+    const { focus = 0, pan, held } = this.camera?.userData ?? {};
+    if (focus > 0 && !this.lens) { this.lens = new LongLens(this.focus); this.lens.setSize(this.size.x, this.size.y); }
+    this.lens?.render(renderer, this.camera, focus, readBuffer, pan, held);
     this.output.render(renderer, this.graded, readBuffer);
     this.weather?.overlay(renderer, this.graded);
     this.fxaa.renderToScreen = this.renderToScreen;

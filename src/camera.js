@@ -19,10 +19,13 @@ import { createTvCamera } from './tvCamera.js';
 export const CAMERA_DATUM = 0.677;
 export const TV = 3;
 
-/** @param {() => object} track  the circuit being driven, for the cameras beside it */
-export function createChaseCamera(camera, { hoodForward = 0.25, chassisHeight = CAMERA_DATUM, track = null } = {}) {
+/**
+ * @param {() => object} track    the circuit being driven, for the cameras beside it
+ * @param {() => object[]} poses  where every car is drawn, likewise
+ */
+export function createChaseCamera(camera, { hoodForward = 0.25, chassisHeight = CAMERA_DATUM, track = null, poses = null } = {}) {
   let mode = 0;
-  const tv = createTvCamera(camera);
+  const tv = createTvCamera(camera, poses);
   const targetPos = new THREE.Vector3();
   const targetLook = new THREE.Vector3();
   const currentPos = new THREE.Vector3();
@@ -89,7 +92,7 @@ export function createChaseCamera(camera, { hoodForward = 0.25, chassisHeight = 
   function setMode(to) {
     mode = to;
     initialised = false;
-    tv.cut(); camera.userData.focus = 0;
+    tv.cut(); camera.userData.focus = 0; camera.userData.held = null;
     // Out of a long lens there is nothing to ease from.
     if (presets[mode]) camera.fov = presets[mode].fov;
   }
