@@ -56,13 +56,13 @@ vec2 wetRings( const in vec2 p, const in float t ) {
 `;
 
 // Earth and grass soak the water up, with no mirror. What was pale and dry
-// darkens most, so the ground gets more even as well as deeper.
+// darkens a little more than the rest, and wet blades shine under the cloud,
+// which takes some of their colour away.
 const SOAK = /* glsl */`
 if ( uWet > 0.0 ) {
-	// Water between the blades takes the pale bloom off and leaves the colour.
 	float grey = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
-	diffuseColor.rgb = max( mix( vec3( grey ), diffuseColor.rgb, 1.04 ), 0.0 ) * 1.02 * pow( max( grey, 0.02 ) / 0.11, - 0.30 );
-	roughnessFactor = min( roughnessFactor, 0.72 );
+	diffuseColor.rgb = max( mix( vec3( grey ), diffuseColor.rgb, 0.84 ), 0.0 ) * 1.08 * pow( max( grey, 0.02 ) / 0.11, - 0.06 );
+	roughnessFactor = min( roughnessFactor, 0.60 );
 }
 `;
 
