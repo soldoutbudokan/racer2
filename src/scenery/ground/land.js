@@ -26,7 +26,7 @@ import { MAP_GLSL } from './map.js';
 const KINDS = {
   grass: { moist: [1.2, 1.32, 1.12], dry: [1.86, 1.6, 1.24], earth: [0.25, 0.175, 0.105], stone: [0.62, 0.54, 0.45], wander: 1 },
   alpine: { moist: [1.08, 1.28, 1.14], dry: [1.62, 1.5, 1.24], earth: [0.235, 0.2, 0.155], stone: [0.5, 0.5, 0.48], wander: 0.8 },
-  sand: { moist: [1.0, 0.86, 0.7], dry: [1.16, 1.0, 0.82], earth: [0.42, 0.3, 0.18], stone: [0.6, 0.5, 0.38], wander: 0.7 },
+  sand: { moist: [1.0, 0.86, 0.7], dry: [1.16, 1.0, 0.82], earth: [0.40, 0.295, 0.185], stone: [0.6, 0.5, 0.38], wander: 0.7 },
 };
 
 // How the turf is looked into: steps on the way down (0 for a flat picture)
@@ -90,7 +90,14 @@ float landGrown = 1.0, landLit = 1.0;
 	vec4 at = groundAt( p );
 	// Each layer lies at its own angle, so no two repeats line up.
 	vec4 grit = texture2D( gritMap, vec2( p.x * 0.87 + p.y * 0.5, p.y * 0.87 - p.x * 0.5 ) / 2.3 ), drift = texture2D( gritMap, vec2( p.x * 0.95 - p.y * 0.31, p.y * 0.95 + p.x * 0.31 ) / 7.9 );
-	${kind === 'sand' ? `vec3 near = texture2D( coverMap, p / ${cover.metres.toFixed(2)} ).rgb;` : /* glsl */`
+	${kind === 'sand' ? /* glsl */`
+	vec3 near = texture2D( coverMap, p / ${cover.metres.toFixed(2)} ).rgb;
+	// Coarse grains, and the small stones the wind leaves behind.
+	vec2 bit = vec2( p.x * 0.6 + p.y * 0.8, p.y * 0.6 - p.x * 0.8 ) / 0.86;
+	vec4 fleck = texture2D( gritMap, bit );
+	float blur = smoothstep( 0.003, 0.014, max( length( dFdx( p ) ), length( dFdy( p ) ) ) );
+	near *= 0.86 + 0.28 * fleck.r;
+	near = mix( near, uStone * ( 0.42 + 0.5 * fleck.g ), smoothstep( 0.70, 0.80, fleck.g ) * smoothstep( 0.44, 0.70, drift.b * 0.6 + grit.a * 0.4 ) * 0.85 );` : /* glsl */`
 	vec2 q = p / ${cover.metres.toFixed(2)}, qx = dFdx( q ), qy = dFdy( q );
 	vec3 gaze = vLand - cameraPosition;
 	float range = length( gaze ), deep = step( 0.5, uDeep.x ) * ( 1.0 - smoothstep( uDeep.y * 0.5, uDeep.y, range ) ), shade = 1.0;
@@ -131,7 +138,15 @@ float landGrown = 1.0, landLit = 1.0;
 	float lip = 1.0 - smoothstep( 0.02, 0.34, at.r - 0.2 - ragged * 0.7 );
 	float worn = smoothstep( 0.42, 0.72, at.b + ragged * 0.6 );
 	float earth = clamp( max( lip, worn ) - smoothstep( 0.9, 1.7, tall ) * 0.75, 0.0, 1.0 );
-	vec3 soil = uEarth * ( 0.55 + 0.75 * grit.r ) * ( 0.8 + 0.4 * drift.a );
+	${kind === 'sand' ? /* glsl */`
+	// The sand gives way to the hard pan under it a grain at a time.
+	earth = clamp( ( earth * 1.3 - 0.15 - mix( fleck.r, 0.5, blur ) ) / mix( 0.3, 1.0, blur ) + 0.5, 0.0, 1.0 ) * 0.8;
+	vec3 soil = uEarth * ( 0.5 + 0.62 * fleck.r ) * ( 0.8 + 0.4 * drift.a );
+	soil = mix( soil, uStone * ( 0.36 + 0.6 * fleck.g ), smoothstep( 0.52, 0.66, fleck.g ) * 0.8 );
+	// Wet sand is half as bright as dry, and darkest where the water lies longest.
+	colour *= mix( 1.0, mix( 0.74, 0.55, smoothstep( 0.3, 0.7, field.b * 0.6 + drift.a * 0.4 ) ), uWet );
+	soil *= mix( 1.0, 0.6, uWet );` : /* glsl */`
+	vec3 soil = uEarth * ( 0.55 + 0.75 * grit.r ) * ( 0.8 + 0.4 * drift.a );`}
 	colour = mix( colour, soil, earth );
 
 	float bed = at.g + ragged * 1.1, stones = smoothstep( -0.05, 0.12, bed - smoothstep( 1.0, 2.0, tall ) * 0.25 );
