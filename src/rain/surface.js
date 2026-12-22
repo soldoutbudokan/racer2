@@ -1,3 +1,5 @@
+import { thin } from '../scenery/thin.js';
+import { GRAIN_GLSL } from './noise.js';
 import { storm, wet, lampUniforms, MAX_LAMPS, STORM_SKY_GLSL } from './shared.js';
 export { GROUND_ORDER } from './shared.js';
 
@@ -24,26 +26,19 @@ uniform vec4 uLampAt[ ${MAX_LAMPS} ];
 uniform vec4 uLampGlow[ ${MAX_LAMPS} ];
 uniform int uLampCount;
 ${STORM_SKY_GLSL}
+${GRAIN_GLSL}
 
 float wetGloss = 0.0;             // 0: thin film over the stones, 1: standing water
 vec2 wetTilt = vec2( 0.0 );       // which way the water leans, world x and z
 vec3 wetAt = vec3( 0.0 );         // where this is in the world
 float wetStill = 0.0;             // 1 where single raindrop rings are drawn, 0 where they are too small
 float wetFilm = 1.0;              // how much of the water's mirror the stones leave whole
+float wetGrain = 0.0;             // the stone at this pixel: -1 to 1
 
 float wetHash( const in vec2 p ) {
 	vec3 q = fract( vec3( p.xyx ) * 0.1031 );
 	q += dot( q, q.yzx + 33.33 );
 	return fract( ( q.x + q.y ) * q.z );
-}
-// Wet stones, about a pixel across at any distance: -1 to 1. Seen low they
-// look far wider than they are deep, so the grains are drawn out along the
-// road as the view flattens, in steps of four with a fade between two.
-float wetGrit( const in vec2 lane, const in float graze ) {
-	float low = clamp( - 0.5 * log2( max( graze, 0.004 ) ), 0.0, 4.0 ), stage = floor( low ), next = smoothstep( 0.2, 0.8, low - stage );
-	float draw = 0.195 * exp2( - 2.0 * stage );
-	float a = texture2D( tStormNoise, lane * vec2( 0.195, draw ) ).a, b = texture2D( tStormNoise, lane * vec2( 0.195, draw * 0.25 ) + 0.37 ).a;
-	return ( mix( a, b, next ) - 0.5 ) * 2.0 / sqrt( next * next + ( 1.0 - next ) * ( 1.0 - next ) );
 }
 // Rings from raindrops: one drop per cell, kept inside it so no neighbour has
 // to be looked at. Returns the lean of the water.
@@ -100,8 +95,12 @@ if ( uWet > 0.0 ) {
 	// Where the tyres have swept it thin the stones stand clear of the water
 	// and scatter what a whole film would mirror.
 	wetFilm = mix( mix( mix( 0.42, 1.12, film ), 1.0, pool ), 0.80 + 0.24 * film, 0.78 * low );
-	float grit = wetGrit( lane, graze ) * mix( 1.0, 0.45, film ) * ( 1.0 - pool ) * ( 1.0 - 0.6 * low );
-	lean += normalize( cameraPosition.xz - wetAt.xz ) * grit * 0.17;
+	vec2 toward = normalize( cameraPosition.xz - wetAt.xz );
+	// Stones about a pixel across at any distance. Seen low they look far wider
+	// than they are deep.
+	wetGrain = grain( tStormNoise, wetAt.xz, toward, 0.6 / max( graze, 0.004 ), 32.0 ) * ( 1.0 - pool );
+	// No road is quite flat: every couple of metres it leans a little more or less.
+	lean += toward * ( wetGrain * mix( 0.17, 0.076, film ) * ( 1.0 - 0.6 * low ) + ( texture2D( tStormNoise, wetAt.xz * 0.11 ).g - 0.5 ) * 0.045 );
 	` : kind === 'paving' ? /* glsl */`
 	film = 0.5;
 	wetGloss = smoothstep( 0.50, 0.66, texture2D( tStormNoise, wetAt.xz * 0.043 ).r );
@@ -148,7 +147,11 @@ if ( uWet > 0.0 ) {
 		vec2 uv = gl_FragCoord.xy * uWetScreen.xy;
 		float reach = texture2D( tMirrorSoft, uv ).a;
 		vec2 shift = 2.0 * reach * uWetFocal * vec2( across * graze, - along );
-		vec4 rough = texture2D( tMirrorSoft, uv + shift ), still = textureLod( tMirror, uv + shift, 1.0 );
+		vec4 rough = texture2D( tMirrorSoft, uv + shift );
+		// What was found there may stand much nearer its own place on the road
+		// than what is mirrored here (turf, say). Then it swings by less.
+		if ( rough.a < 0.8 * reach ) { shift *= rough.a / reach; rough = texture2D( tMirrorSoft, uv + shift ); }
+		vec4 still = textureLod( tMirror, uv + shift, 1.0 );
 		// Past the edge of the ground there is nothing to read.
 		if ( min( rough.a, still.a ) < 0.002 ) { rough = texture2D( tMirrorSoft, uv ); still = rough; }
 		seen = mix( rough.rgb, still.rgb, wetGloss * wetGloss * mix( 0.62, 1.0, wetStill ) );
@@ -174,7 +177,7 @@ if ( uWet > 0.0 ) {
 		float off = max( abs( dot( need, vec2( fwd.y, - fwd.x ) ) - across ) - wide, 0.0 );
 		float lean = dot( need, fwd ) - along;
 		float spread = mix( 0.0026, 0.0004, wetGloss );
-		seen += uLampGlow[ i ].rgb * exp( - ( lean * lean + off * off ) / ( 2.0 * spread ) ) / ( 1.0 + 0.004 * d * d );
+		seen += uLampGlow[ i ].rgb * exp( - ( lean * lean + off * off ) / ( 2.0 * spread ) + 1.1 * wetGrain ) / ( 1.0 + 0.02 * d * d );
 	}
 	reflectedLight.indirectSpecular = seen * fresnel * wetFilm;
 	reflectedLight.directSpecular *= 0.25;
@@ -200,7 +203,7 @@ export function wetSurface(material, kind = 'asphalt') {
   const base = material.customProgramCacheKey(), compile = material.onBeforeCompile;
   material.onBeforeCompile = function (shader, renderer) {
     compile.call(this, shader, renderer);
-    Object.assign(shader.uniforms, wet, storm, lampUniforms);
+    Object.assign(shader.uniforms, wet, storm, lampUniforms, { uPixel: thin.uPixel });
     let f = shader.fragmentShader;
     if (kind === 'soil') {
       f = patch(f, '#include <common>', '#include <common>\nuniform float uWet;');

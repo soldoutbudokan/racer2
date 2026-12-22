@@ -94,3 +94,78 @@ export function rainNoise() {
   texture.needsUpdate = true;
   return texture;
 }
+
+/**
+ * The grit laid on the ground so that a grain is `tall` times as long toward
+ * the eye as it is wide, and still about a pixel across at any distance: -1 to 1.
+ *
+ * Grains may not turn with the camera. So they lie along the nearest of `ways`
+ * fixed directions, and their length goes in steps of four, fading from one to
+ * the next. The longer the lens, the finer the grains one can make out.
+ */
+export const GRAIN_GLSL = /* glsl */`
+uniform float uPixel;      // how wide a pixel is, a metre from the camera
+float grainLaid( sampler2D grit, const in vec2 p, const in vec2 px, const in vec2 py, const in vec2 along, const in float own, const in float low, const in float fine ) {
+	float stage = floor( low ), next = smoothstep( 0.25, 0.75, low - stage );
+	mat2 turn = 0.195 * exp2( fine ) * mat2( - along.y, along.x, along.x, along.y );
+	vec2 q = turn * p, qx = turn * px, qy = turn * py, off = vec2( 0.37, 0.71 ) * ( own + 7.0 * fine );
+	vec2 draw = vec2( 1.0, exp2( - 2.0 * stage ) ), more = vec2( 1.0, 0.25 ) * draw;
+	float g = 0.0;
+	if ( next < 1.0 ) g += ( 1.0 - next ) * ( textureGrad( grit, q * draw + off, qx * draw, qy * draw ).a - 0.5 );
+	if ( next > 0.0 ) g += next * ( textureGrad( grit, q * more + off + 0.43, qx * more, qy * more ).a - 0.5 );
+	return g * 2.0 / sqrt( next * next + ( 1.0 - next ) * ( 1.0 - next ) );
+}
+float grainTurned( sampler2D grit, const in vec2 p, const in vec2 px, const in vec2 py, const in float way, const in float ways, const in float low, const in float fine ) {
+	float first = floor( way ), next = smoothstep( 0.3, 0.7, way - first ), g = 0.0, a = first * 3.14159265 / ways, b = ( first + 1.0 ) * 3.14159265 / ways;
+	if ( next < 1.0 ) g += ( 1.0 - next ) * grainLaid( grit, p, px, py, vec2( cos( a ), sin( a ) ), mod( first, ways ), low, fine );
+	if ( next > 0.0 ) g += next * grainLaid( grit, p, px, py, vec2( cos( b ), sin( b ) ), mod( first + 1.0, ways ), low, fine );
+	return g / sqrt( next * next + ( 1.0 - next ) * ( 1.0 - next ) );
+}
+float grain( sampler2D grit, const in vec2 p, const in vec2 toEye, const in float tall, const in float ways ) {
+	vec2 px = dFdx( p ), py = dFdy( p );
+	float low = clamp( 0.5 * log2( tall ), 0.0, 3.0 ), way = ( atan( toEye.y, toEye.x ) / 3.14159265 + 1.0 ) * ways;
+	float lens = clamp( log2( 0.0014 / uPixel ), 0.0, 2.0 ), stage = floor( lens ), next = smoothstep( 0.4, 0.6, lens - stage ), g = 0.0;
+	if ( next < 1.0 ) g += ( 1.0 - next ) * grainTurned( grit, p, px, py, way, ways, low, stage );
+	if ( next > 0.0 ) g += next * grainTurned( grit, p, px, py, way, ways, low, stage + 1.0 );
+	return g / sqrt( next * next + ( 1.0 - next ) * ( 1.0 - next ) );
+}
+`;
+
+/**
+ * Billows with depth to them, for spray: a cube of soft noise that repeats, one
+ * number per voxel. Every puff near a spot reads the same billow there, so the
+ * lumps of a plume survive a hundred puffs being laid over each other, where
+ * each puff's own picture would average out to an even grey.
+ */
+let cube = null;
+export function rainBillows() {
+  if (cube) return cube;
+  const SIZE = 64, random = makeRandom('rain billows'), wrap = (i, n) => (i + n) % n;
+  // Start from a few random blocks; again and again halve them, soften the
+  // steps, and add finer ones half as strong.
+  let n = 4, v = Float32Array.from({ length: n ** 3 }, () => random() - 0.5);
+  for (let amp = 0.62; n < SIZE; amp *= 0.62) {
+    const m = n * 2, w = new Float32Array(m ** 3), old = (x, y, z) => v[(wrap(z, n) * n + wrap(y, n)) * n + wrap(x, n)];
+    for (let z = 0; z < m; z++) for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) {
+      const X = x >> 1, Y = y >> 1, Z = z >> 1, dx = x & 1 ? 1 : -1, dy = y & 1 ? 1 : -1, dz = z & 1 ? 1 : -1;
+      w[(z * m + y) * m + x] = (27 * old(X, Y, Z) + 9 * (old(X + dx, Y, Z) + old(X, Y + dy, Z) + old(X, Y, Z + dz)) + 3 * (old(X + dx, Y + dy, Z) + old(X + dx, Y, Z + dz) + old(X, Y + dy, Z + dz)) + old(X + dx, Y + dy, Z + dz)) / 64
+        + (m < SIZE ? (random() - 0.5) * amp : 0);
+    }
+    v = w; n = m;
+  }
+  // Spread evenly from 0 to 1, so a threshold of a third cuts a third away.
+  const BINS = 2048, share = new Uint32Array(BINS + 1), binOf = (value) => Math.max(0, Math.min(BINS - 1, Math.floor((value + 1) / 2 * BINS))), data = new Uint8Array(v.length);
+  for (const value of v) share[binOf(value) + 1]++;
+  for (let i = 0; i < BINS; i++) share[i + 1] += share[i];
+  for (let i = 0; i < v.length; i++) data[i] = 255 * share[binOf(v[i])] / v.length;
+  cube = new THREE.Data3DTexture(data, SIZE, SIZE, SIZE);
+  cube.name = 'rain-billows';
+  cube.format = THREE.RedFormat;
+  cube.wrapS = cube.wrapT = cube.wrapR = THREE.RepeatWrapping;
+  cube.magFilter = THREE.LinearFilter;
+  cube.minFilter = THREE.LinearMipmapLinearFilter;
+  cube.generateMipmaps = true;
+  cube.unpackAlignment = 1;
+  cube.needsUpdate = true;
+  return cube;
+}
