@@ -110,17 +110,12 @@ void main() {
 export const SHUTTER_GLSL = /* glsl */`
 uniform sampler2D tStreaks;
 uniform float uStreaks;
-uniform vec4 uUp;
-float carried( const in vec2 uv, const in float z ) {
-	vec4 at = vec4( ( uv * 2.0 - 1.0 ) * uView * z, - z, 1.0 );
-	return dot( uUp, at ) < 0.045 ? 0.0 : held( uv, z );
-}
 vec3 throughShutter( const in vec3 sharp, const in vec2 uv ) {
 	vec4 s = texture2D( tStreaks, uv );
-	return s.a > 0.0 ? mix( sharp, s.rgb, s.a * ( 1.0 - carried( uv, metresOff( texture2D( tFocusDepth, uv ).x ) ) ) ) : sharp;
+	return s.a > 0.0 ? mix( sharp, s.rgb, s.a * ( 1.0 - held( uv, metresOff( texture2D( tFocusDepth, uv ).x ) ) ) ) : sharp;
 }
 `;
-export const shutterUniforms = () => ({ tStreaks: { value: null }, uStreaks: { value: 0 }, uUp: { value: new THREE.Vector4() } });
+export const shutterUniforms = () => ({ tStreaks: { value: null }, uStreaks: { value: 0 } });
 
 export class Shutter {
   /** @param uniforms  the final pass's own (focusUniforms and shutterUniforms), which this keeps up to date */

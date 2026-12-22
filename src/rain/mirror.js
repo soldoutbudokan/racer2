@@ -43,6 +43,7 @@ uniform highp sampler2D tCarsDepth;
 uniform mat4 uViewProjection;
 uniform vec2 uNearFar;
 uniform float uSprayOn;
+uniform float uWetHigh;
 varying vec3 vWorld;
 ${STORM_SKY_GLSL}
 
@@ -66,7 +67,8 @@ void main() {
 	vec4 a = uViewProjection * vec4( vWorld, 1.0 );
 	vec4 b = uViewProjection * vec4( vWorld + ray * 900.0, 1.0 );
 	// Looking down steeply, the ray comes back past the camera: stop short.
-	if ( b.w < 1.0 ) b = mix( a, b, clamp( ( a.w - 1.0 ) / max( a.w - b.w, 1e-3 ), 0.0, 1.0 ) );
+	float whole = 900.0;
+	if ( b.w < 1.0 ) { float k = clamp( ( a.w - 1.0 ) / max( a.w - b.w, 1e-3 ), 0.0, 1.0 ); b = mix( a, b, k ); whole *= k; }
 	vec2 from = a.xy / a.w, path = b.xy / b.w - from;
 	float near = 1.0 / a.w, far = 1.0 / b.w;
 	// Stop at the edge of the picture.
@@ -108,8 +110,11 @@ void main() {
 		was = behind;
 		last = along;
 	}
+	// Where the frame has nothing to say: the cloud, and near the ground the
+	// dark band of what stands round any circuit.
 	vec3 sky = stormSky( ray, 0.6 );
-	vec3 seen = sky;
+	vec3 round_ = sky * mix( 0.42, 1.0, smoothstep( 0.15 * uWetHigh, uWetHigh, ray.y ) );
+	vec3 seen = round_;
 	float reach = 1.0;
 	vec2 uvEnd = ( from + path * limit ) * 0.5 + 0.5;
 	if ( hit >= 0.0 ) {
@@ -118,20 +123,32 @@ void main() {
 		// bright pixels here they would only flicker.
 		seen = min( texture2D( tScene, uvEnd ).rgb, vec3( 1.6 ) );
 		reach = clamp( 1.0 - a.w * mix( near, far, hit ), 0.0, 1.0 );
+		// It leaves the picture by degrees, not all at once.
+		vec2 rim = min( uvEnd, 1.0 - uvEnd );
+		seen = mix( seen, round_, 0.75 * smoothstep( 0.09, 0.0, rim.x ) );
 	} else {
 		// Lost sight of, or gone off the picture, before it met anything. What
 		// hid it or stands at the edge there is likely to go on: a wood, a street
 		// of houses, a stand with its roof cut off. The further on it would have
 		// had to go to meet that, the likelier the sky; and behind a mere beam
-		// or a post there is nothing but sky.
-		float stands = sceneAt( uvEnd );
-		if ( stands < 0.9 * uNearFar.y ) {
-			float s = ( 1.0 / stands - near ) / ( far - near );
+		// or a post there is nothing but sky. Asked of a stretch of the edge, so
+		// that a flag or a post that touches it does not fill the road.
+		vec4 found = vec4( 0.0 );
+		vec2 edge = uvEnd.y > 0.99 ? vec2( 0.022, 0.0 ) : vec2( 0.0, 0.03 );
+		for ( int k = - 2; k <= 2; k ++ ) {
+			vec2 uv = clamp( uvEnd + edge * ( float( k ) + 0.6 * jitter - 0.3 ), vec2( 0.002 ), vec2( 0.998 ) );
+			float stands = sceneAt( uv );
+			if ( stands > 0.9 * uNearFar.y ) continue;
+			float s = ( 1.0 / stands - near ) / ( far - near ), here = 1.0 / mix( near, far, limit );
 			vec2 past = abs( from + path * max( s, limit ) ) - 1.0;
-			float guess = 1.0 - smoothstep( 0.0, 0.7, max( past.x, past.y ) );
+			float guess = 1.0 - smoothstep( 0.0, 1.0, max( past.x / 0.3, past.y / 0.7 ) );
 			if ( s < limit ) guess *= smoothstep( 8.0, 36.0, ( limit - went ) * length( path * 0.5 / uTexel ) );
-			seen = mix( sky, min( texture2D( tScene, uvEnd ).rgb, vec3( 1.6 ) ), guess );
+			// The ground itself is never what a road mirrors.
+			float high = cameraPosition.y + ( vWorld.y + ray.y * whole * ( here - a.w ) / ( b.w - a.w ) - cameraPosition.y ) * stands / here;
+			guess *= smoothstep( 0.4, 1.6, high );
+			found += vec4( min( texture2D( tScene, uv ).rgb, vec3( 1.6 ) ), 1.0 ) * guess;
 		}
+		seen = found.rgb * 0.2 + round_ * ( 1.0 - 0.2 * found.a );
 	}
 	// The cars' own picture is this one upside down.
 	vec2 low = gl_FragCoord.xy * uTexel; low.y = 1.0 - low.y;
@@ -208,7 +225,7 @@ export function createMirror() {
       tCars: { value: below.texture }, tCarsDepth: { value: below.depthTexture },
       uSprayOn: { value: 0 }, uTexel: { value: new THREE.Vector2() },
       uViewProjection: { value: new THREE.Matrix4() },
-      uNearFar: { value: new THREE.Vector2() },
+      uNearFar: { value: new THREE.Vector2() }, uWetHigh: wet.uWetHigh,
       ...storm,
     },
   });

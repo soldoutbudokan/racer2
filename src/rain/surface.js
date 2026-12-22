@@ -38,23 +38,27 @@ float wetStill = 0.0;             // 1 where single raindrop rings are drawn, 0 
 float wetFilm = 1.0;              // how much of the water's mirror the stones leave whole
 float wetLane = 0.6;              // how much water stands in this lane: 0 to 1
 float wetGrain = 0.0;             // the stone at this pixel: -1 to 1
+float wetCrown = 0.0;             // white water thrown up here
 
 float wetHash( const in vec2 p ) {
 	vec3 q = fract( vec3( p.xyx ) * 0.1031 );
 	q += dot( q, q.yzx + 33.33 );
 	return fract( ( q.x + q.y ) * q.z );
 }
-// Rings from raindrops: one drop per cell, kept inside it so no neighbour has
-// to be looked at. Returns the lean of the water.
-vec2 wetRings( const in vec2 p, const in float t ) {
+// Raindrops landing: one per cell, kept inside it so no neighbour has to be
+// looked at. xy is the lean of the water in the ring each leaves, z the white
+// crown it throws up as it lands: a centimetre or two tall, so seen low it
+// covers more of the road behind it than beside it. Most are hardly there.
+vec3 wetDrops( const in vec2 p, const in float t, const in vec2 toEye, const in vec2 size ) {
 	vec2 cell = floor( p );
 	float seed = wetHash( cell ), age = fract( t + seed );
-	float turn = floor( t + seed );
+	float turn = floor( t + seed ), big = wetHash( cell + turn * 2.3 + 41.0 );
 	vec2 at = vec2( 0.36 ) + 0.28 * vec2( wetHash( cell + turn * 7.1 ), wetHash( cell + turn * 3.7 + 19.0 ) );
 	vec2 d = fract( p ) - at;
 	float r = length( d ), front = r - age * 0.36;
 	float wave = sin( front * 62.0 ) * exp( - front * front * 520.0 );
-	return d / max( r, 1e-3 ) * wave * ( 1.0 - age ) * ( 1.0 - age );
+	vec2 up = vec2( dot( d, vec2( toEye.y, - toEye.x ) ), dot( d, toEye ) ) / size;
+	return vec3( d / max( r, 1e-3 ) * wave * ( 1.0 - age ) * ( 1.0 - age ), exp( - dot( up, up ) ) * max( 1.0 - age * 7.0, 0.0 ) * ( 0.10 + 0.90 * big * big * big * big ) );
 }
 `;
 
@@ -75,45 +79,44 @@ const PREPARE = (kind) => /* glsl */`
 if ( uWet > 0.0 ) {
 	wetAt = cameraPosition - ( vec4( vViewPosition, 0.0 ) * viewMatrix ).xyz;
 	vec3 wetN = ( vec4( normal, 0.0 ) * viewMatrix ).xyz;
-	vec2 lean = wetN.xz / max( wetN.y, 0.25 );
-	float film;
+	vec2 lean = wetN.xz / max( wetN.y, 0.25 ), toward = normalize( cameraPosition.xz - wetAt.xz );
+	float film, range = length( vViewPosition ), graze = ( vec4( vViewPosition / range, 0.0 ) * viewMatrix ).y;
 	${kind === 'asphalt' ? /* glsl */`
-	// Tyres groom the water along the track, everyone on the same line, so what
-	// they leave runs on for hundreds of metres: some of it swept thin and
-	// rough, some left deeper and smooth, and threads of water in the ruts.
-	// Metres across and along.
-	vec2 lane = vMapUv * 4.0;
-	float broad = texture2D( tStormNoise, vec2( lane.x * 0.110, lane.y * 0.0011 ) ).r;
-	float fine = texture2D( tStormNoise, vec2( lane.x * 0.520, lane.y * 0.0021 ) ).g;
-	float rut = texture2D( tStormNoise, vec2( lane.x * 0.270 + 0.31, lane.y * 0.0009 ) ).b;
-	film = smoothstep( 0.30, 0.72, broad * 0.55 + fine * 0.45 );
-	film = max( film, smoothstep( 0.66, 0.86, rut ) );
-	// Standing water gathers in broad shallow dips.
-	float dip = texture2D( tStormNoise, wetAt.xz * 0.021 ).r + ( broad - 0.5 ) * 0.26 + ( fine - 0.5 ) * 0.20;
+	// How thick the water lies. The lie of the road decides most of it, a few
+	// metres at a time. Tyres sweep two tracks through that, every car a little
+	// to one side of the last, and drag it out into threads that follow the
+	// line the cars take, not the kerbs. Metres across and along.
+	float down = vMapUv.y * 4.0, off = vLane + 1.9 * ( texture2D( tStormNoise, vec2( 0.17, down * 0.0031 ) ).r - 0.5 );
+	float swell = texture2D( tStormNoise, wetAt.xz * 0.031 ).r, fine = texture2D( tStormNoise, vec2( off * 0.41, down * 0.0090 ) ).g;
+	float swept = exp( ( 0.86 - abs( off ) ) * ( abs( off ) - 0.86 ) / 0.34 ) * smoothstep( 0.30, 0.62, texture2D( tStormNoise, vec2( 0.61, down * 0.0043 ) ).g );
+	float thread = texture2D( tStormNoise, vec2( off * 0.23 + 0.31, down * 0.0052 ) ).b;
+	film = smoothstep( 0.26, 0.72, swell * 0.62 + fine * 0.38 - 0.13 * swept );
+	film = max( film, smoothstep( 0.72, 0.92, thread ) );
 	// Seen low enough, stones hide the gaps between them, any wet road is a
 	// mirror, and the edge of a pool cannot be made out.
-	float graze = ( vec4( normalize( vViewPosition ), 0.0 ) * viewMatrix ).y, low = 1.0 - smoothstep( 0.012, 0.085, graze );
-	float pool = smoothstep( 0.61 - 0.05 * low, 0.70 + 0.10 * low, dip ) * ( 1.0 - 0.45 * low );
-	wetGloss = max( pool, film * 0.45 );
-	wetLane = max( pool, film );
-	lean *= mix( 0.42, 0.14, film ) * ( 1.0 - pool );
+	float low = 1.0 - smoothstep( 0.012, 0.085, graze );
+	// Stones about a pixel tall at any distance, and wider than that: seen low,
+	// their lit tops run together sideways.
+	wetGrain = grain( tStormNoise, wetAt.xz, toward, 0.2 / max( graze, 0.004 ), 32.0 );
+	// Standing water gathers in broad shallow dips, and thins out at the rim
+	// until the stones come through.
+	float dip = texture2D( tStormNoise, wetAt.xz * 0.021 + 0.37 ).r + ( swell - 0.5 ) * 0.14 + ( fine - 0.5 ) * 0.12 + wetGrain * 0.035 - 0.05 * swept;
+	float pool = smoothstep( 0.60 - 0.05 * low, 0.74 + 0.10 * low, dip ) * ( 1.0 - 0.45 * low );
+	wetGrain *= 1.0 - pool;
+	wetGloss = max( pool, film * 0.42 );
+	wetLane = max( pool, 0.2 + 0.8 * film );
+	lean *= mix( 0.36, 0.17, film ) * ( 1.0 - pool );
 	// Where the tyres have swept it thin the stones stand clear of the water
 	// and scatter what a whole film would mirror.
-	wetFilm = mix( mix( mix( 0.42, 1.12, film ), 1.0, pool ), 0.80 + 0.24 * film, 0.78 * low );
-	vec2 toward = normalize( cameraPosition.xz - wetAt.xz );
-	// Stones about a pixel across at any distance. Seen low they look far wider
-	// than they are deep.
-	wetGrain = grain( tStormNoise, wetAt.xz, toward, 0.6 / max( graze, 0.004 ), 32.0 ) * ( 1.0 - pool );
+	wetFilm = mix( mix( mix( 0.72, 1.06, film ), 1.0, pool ), 0.86 + 0.16 * film, 0.78 * low );
 	// No road is quite flat: every couple of metres it leans a little more or less.
-	lean += toward * ( wetGrain * mix( 0.17, 0.076, film ) * ( 1.0 - 0.6 * low ) + ( texture2D( tStormNoise, wetAt.xz * 0.11 ).g - 0.5 ) * 0.045 );
+	lean += toward * ( wetGrain * mix( 0.105, 0.055, film ) * ( 1.0 - 0.6 * low ) + ( texture2D( tStormNoise, wetAt.xz * 0.11 ).g - 0.5 ) * 0.045 );
 	` : kind === 'paving' ? /* glsl */`
 	// Stone drains into its joints. What stays is a film that its pores break
 	// up, no two slabs lying quite level, and a puddle where some have sunk.
 	film = 0.5;
 	wetGloss = smoothstep( 0.60, 0.70, texture2D( tStormNoise, wetAt.xz * 0.043 ).r * 0.72 + texture2D( tStormNoise, wetAt.zx * 0.17 ).g * 0.28 );
-	vec2 toward = normalize( cameraPosition.xz - wetAt.xz );
-	float graze = ( vec4( normalize( vViewPosition ), 0.0 ) * viewMatrix ).y;
-	wetGrain = grain( tStormNoise, wetAt.xz, toward, 0.6 / max( graze, 0.004 ), 32.0 ) * ( 1.0 - wetGloss );
+	wetGrain = grain( tStormNoise, wetAt.xz, toward, 0.3 / max( graze, 0.004 ), 32.0 ) * ( 1.0 - wetGloss );
 	wetFilm = mix( 0.58, 1.0, wetGloss );
 	lean = lean * 0.4 * ( 1.0 - wetGloss ) + toward * wetGrain * 0.11;
 	#ifdef WET_LAWN
@@ -126,19 +129,23 @@ if ( uWet > 0.0 ) {
 	lean *= 0.6;
 	`}
 	// Rings from the drops, as far off as the picture can still hold them. Past
-	// that they only blur what the water mirrors.
-	wetStill = 1.0 - smoothstep( 0.018, 0.075, max( length( dFdx( wetAt.xz ) ), length( dFdy( wetAt.xz ) ) ) );
-	if ( wetStill > 0.0 ) {
-		vec2 rings = wetRings( wetAt.xz * 2.9, uStormTime * 1.7 )
-			+ wetRings( wetAt.zx * 4.3 + 5.2, uStormTime * 2.1 + 0.37 );
-		lean += rings * wetStill * mix( 0.05, 0.16, wetGloss );
+	// that they only blur what the water mirrors. The crowns stand up from the
+	// road, and show from much further away.
+	wetStill = 1.0 - smoothstep( 0.014, 0.055, max( length( dFdx( wetAt.xz ) ), length( dFdy( wetAt.xz ) ) ) );
+	float across = uPixel * range, showing = 1.0 - smoothstep( 0.011, 0.026, across );
+	if ( showing > 0.0 ) {
+		float wide = max( 0.0065, 0.75 * across ), tall = min( wide * 1.4 / max( graze, 0.02 ), 0.055 );
+		vec3 drops = wetDrops( wetAt.xz * 5.1, uStormTime * 1.7, toward, vec2( wide, tall ) * 5.1 )
+			+ wetDrops( wetAt.zx * 7.7 + 5.2, uStormTime * 2.1 + 0.37, toward.yx, vec2( wide, 0.7 * tall ) * 7.7 );
+		lean += drops.xy * wetStill * mix( 0.05, 0.16, wetGloss );
+		wetCrown = drops.z * showing * 0.0065 / wide;
 	}
 	#ifdef WET_LAWN
 		wetGloss *= 1.0 - townLawn;
 	#endif
 	wetTilt = lean;
 	// Water fills the pores and stops light getting back out of them.
-	diffuseColor.rgb *= ${kind === 'paint' ? '0.72' : kind === 'asphalt' ? 'mix( 0.27, 0.165, wetGloss )' : 'mix( 0.42, 0.26, wetGloss )'};
+	diffuseColor.rgb *= ${kind === 'paint' ? '0.72' : kind === 'asphalt' ? 'mix( 0.50, 0.30, wetGloss )' : 'mix( 0.42, 0.26, wetGloss )'};
 	roughnessFactor = mix( 0.42, 0.16, wetGloss );
 }
 `;
@@ -151,7 +158,9 @@ if ( uWet > 0.0 ) {
 	float along = dot( wetTilt, fwd ), across = dot( wetTilt, vec2( fwd.y, - fwd.x ) );
 	float graze = clamp( toEye.y, 0.012, 1.0 );
 	float facing = clamp( ( graze + along * sqrt( 1.0 - graze * graze ) ) / sqrt( 1.0 + dot( wetTilt, wetTilt ) ), 0.0, 1.0 );
-	float fresnel = 0.025 + 0.975 * pow( 1.0 - facing, 5.0 );
+	// A little more than clear still water gives back: the film is full of
+	// bubbles, oil and small waves that turn it toward the bright horizon.
+	float fresnel = 0.034 + 0.966 * pow( 1.0 - facing, 4.2 );
 	#ifdef WET_LAWN
 		fresnel *= 1.0 - 0.94 * townLawn;    // turf in the same mesh soaks it up (city/ground.js)
 	#endif
@@ -193,11 +202,12 @@ if ( uWet > 0.0 ) {
 		float wide = uLampAt[ i ].w / ( d * max( halfway.y, 1e-4 ) );
 		float off = dot( need, vec2( fwd.y, - fwd.x ) ) - across;
 		float lean = dot( need, fwd ) - along;
-		// As large as the lamp itself, bright in the middle, and drawn out by the ripples.
+		// A thin spindle, brightest near the lamp, and in it the stones' dark sides
+		// show as gaps from side to side.
 		float spread = mix( 0.0026, 0.0004, wetGloss );
-		seen += uLampGlow[ i ].rgb * carry * exp( - 0.5 * ( lean * lean / ( spread + 0.16 * wide * wide ) + off * off / ( spread + 0.30 * wide * wide ) ) + 1.1 * wetGrain ) / ( 1.0 + 0.045 * d * d );
+		seen += uLampGlow[ i ].rgb * carry * exp( - 0.5 * ( lean * lean / ( spread + 0.16 * wide * wide ) + off * off / ( 0.18 * spread + 0.11 * wide * wide ) ) + 2.0 * wetGrain - 0.25 ) / ( 1.0 + 0.045 * d * d );
 	}
-	reflectedLight.indirectSpecular = seen * fresnel * wetFilm;
+	reflectedLight.indirectSpecular = seen * fresnel * wetFilm + uStormLow * 0.9 * wetCrown;
 	reflectedLight.directSpecular *= 0.25;
 	reflectedLight.directDiffuse *= 1.0 - fresnel;
 	reflectedLight.indirectDiffuse *= 1.0 - fresnel;

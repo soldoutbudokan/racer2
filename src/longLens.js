@@ -32,6 +32,7 @@ const MOST_CARS = 4, SWEPT = 16;
  * point spreads. uPan: how far what stands still slides across the picture
  * while the shutter is open and how much it grows, as shares of the picture,
  * and whether that shows, 0 to 1. uCars: from the camera's space to each car's.
+ * uUp: how high above the road a point in the camera's space is, as a dot product.
  */
 export const DISTANCE_GLSL = /* glsl */`
 uniform vec4 uLens;
@@ -45,10 +46,12 @@ float softness( const in float z ) { return clamp( uLens.w * ( 1.0 - uLens.z / z
 const HELD_GLSL = /* glsl */`
 uniform mat4 uCars[ ${MOST_CARS} ];
 uniform vec2 uView;
-// 1 on a car and on the road right under it, which the operator holds still.
+uniform vec4 uUp;
+// 1 on a car. The road under it goes by like any other.
 float held( const in vec2 uv, const in float z ) {
 	vec4 at = vec4( ( uv * 2.0 - 1.0 ) * uView * z, - z, 1.0 );
 	float most = 0.0;
+	if ( dot( uUp, at ) < 0.045 ) return most;
 	for ( int i = 0; i < ${MOST_CARS}; i ++ ) {
 		vec3 past = abs( ( uCars[ i ] * at ).xyz - vec3( 0.0, 0.30, 0.0 ) ) - vec3( 1.02, 1.05, 2.65 );
 		most = max( most, 1.0 - smoothstep( 0.0, 0.35, max( past.x, max( past.y, past.z ) ) ) );
@@ -144,7 +147,7 @@ vec3 inFocus( const in vec3 sharp, const in vec2 uv ) {
 `;
 /** What it reads, all off. */
 export const focusUniforms = () => ({
-  uLens: { value: new THREE.Vector4(1, 2, 1, 0) }, uPan: { value: new THREE.Vector4() }, uView: { value: new THREE.Vector2(1, 1) },
+  uLens: { value: new THREE.Vector4(1, 2, 1, 0) }, uPan: { value: new THREE.Vector4() }, uView: { value: new THREE.Vector2(1, 1) }, uUp: { value: new THREE.Vector4() },
   uCars: { value: Array.from({ length: MOST_CARS }, () => new THREE.Matrix4()) },
   tSoft: { value: null }, tSwept: { value: null }, tFocusDepth: { value: null },
 });
@@ -178,7 +181,7 @@ export class LongLens {
    * @param cars   where the cars are: { position, quaternion } each
    */
   render(renderer, camera, focus, from, pan, cars) {
-    const { uLens, uPan, uView, uCars, tSoft, tSwept, tFocusDepth } = this.uniforms;
+    const { uLens, uPan, uView, uUp, uCars, tSoft, tSwept, tFocusDepth } = this.uniforms, W = camera.matrixWorld.elements;
     uLens.value.w = 0;
     if (!(focus > 0) || !from.depthTexture) return;
     // Focal length in widths of the picture, and from it the spread of a far point.
@@ -197,7 +200,7 @@ export class LongLens {
     draw(this.take, this.taken); draw(this.spread, this.soft);
     tSoft.value = tSwept.value = this.soft.texture;
     if (!swept) return;
-    uView.value.set(1 / P[0], 1 / P[5]);
+    uView.value.set(1 / P[0], 1 / P[5]); uUp.value.set(W[1], W[5], W[9], W[13]);
     uCars.value.forEach((m, i) => {
       if (cars[i]) m.copy(this.car.compose(cars[i].position, cars[i].quaternion, this.one).invert()).multiply(camera.matrixWorld);
       else m.makeTranslation(1e6, 0, 0);
