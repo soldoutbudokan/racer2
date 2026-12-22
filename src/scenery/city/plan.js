@@ -6,7 +6,8 @@
  * view at the end of the pit straight, an old terrace under glass on the long
  * one, a green in the crook of the hairpin, the bay all down one side of the
  * run home. What lies behind is filled in block by block. Numbers only: the
- * things themselves are made in buildings.js, street.js and bay.js.
+ * things themselves are made in buildings.js, street.js and bay.js, and the
+ * stands and the pits in ../trackside.
  *
  * A place along the lap is given in metres from the line; OUT is the driver's
  * right, the outside of the loop, and IN the other side.
@@ -43,7 +44,7 @@ const PATHS = [[628, 60, 752, 122], [672, -112, 676, 206], [640, 150, 738, 70], 
 
 export function planTown(frames, armco) {
   const r = makeRandom('town plan'), n = frames.length, W = Math.round((AREA.x1 - AREA.x0) / CELL), H = Math.round((AREA.z1 - AREA.z0) / CELL);
-  const taken = new Uint8Array(W * H), away = new Float32Array(W * H).fill(1e6), buildings = [], streets = [], trees = [], lamps = [];
+  const taken = new Uint8Array(W * H), away = new Float32Array(W * H).fill(1e6), buildings = [], streets = [];
 
   // ---- the lap by metres ----
   const run = [0]; for (let i = 1; i <= n; i++) run.push(run[i - 1] + Math.hypot(frames[i % n].pos.x - frames[i - 1].pos.x, frames[i % n].pos.z - frames[i - 1].pos.z));
@@ -109,6 +110,8 @@ export function planTown(frames, armco) {
     buildings.push(b);
     return true;
   }
+  /** Keep ground beside the pit straight for what trackside/ builds there: the middle of its front, which faces west, how long and how deep. */
+  const hold = (x, z, w, d) => each(x, z, -Math.PI / 2, w, d, 0, (o) => { taken[o] = BUILT; });
   /** A street from (x, z) the way (dx, dz) points, as far as it can go. */
   function street(x, z, dx, dz, length, half = 4.6, walk = 3) {
     const l = Math.hypot(dx, dz); dx /= l; dz /= l;
@@ -152,9 +155,8 @@ export function planTown(frames, armco) {
   // ---- by hand ----
   // Beside the pit straight: the pit lane and the paddock building on one
   // side; on the other a street behind the stands, with towers along it.
-  street(18, -136, 0, 1, 182, 8.6, 0.4);
-  build('garages', 29.6, -54, -Math.PI / 2, 150, 14, 12.6);
-  build('control', 30.6, 38, -Math.PI / 2, 11, 11, 24);
+  street(15.3, -136, 0, 1, 182, 5.9, 0.4);
+  hold(21.2, -54, 150, 19); hold(20.2, 28.6, 14, 23); hold(18, -146, 27, 16); hold(42, -66, 84, 14);
   street(-46, 214, 0, -1, 500, 5, 3.4);
   for (const z of [174, 96, 18, -60, -138, -216]) street(-51, z, -1, 0, 420, 4.4, 2.2);
   line([-56, 167], [1, 0], [['flats', 40, 20, 62], 3, ['walkup', 21, 20, 26], 14, ['fillet', 33, 30, 136], 2, ['ribbed', 30, 30, 98], 13, ['blades', 36, 30, 148], 2, ['banded', 27, 28, 54], 13, ['stepped', 33, 28, 74], 2, ['crate', 30, 28, 60], 13, ['stepped', 30, 26, 44], 2, ['walkup', 32, 20, 24]]);
@@ -217,7 +219,7 @@ export function planTown(frames, armco) {
   blocks(SLANT, onGrid(37, 133), 88, 64, 14, [-5, 9], [0, 7], (x) => x > -80);
   blocks(SLANT, onGrid(37, 78), 88, 46, 14, [1, 8], [0, 0]);
 
-  return { buildings, streets, trees, lamps, quay: QUAY, greens: GREENS, paths: PATHS, loop, beside, bend, length: lap, near, at: (x, z) => { const o = at(x, z); return o < 0 ? FREE : taken[o]; }, lap, missed, area: AREA, slant: SLANT };
+  return { buildings, streets, quay: QUAY, greens: GREENS, paths: PATHS, loop, beside, bend, length: lap, near, at: (x, z) => { const o = at(x, z); return o < 0 ? FREE : taken[o]; }, lap, missed, area: AREA, slant: SLANT };
 }
 
 /** Whether a point lies inside an outline. */

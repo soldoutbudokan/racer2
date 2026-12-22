@@ -61,20 +61,20 @@ export function inset(poly, d) {
 
 export function makeFabric(material) {
   const squares = new Map();
-  let heap = null, cos = 1, sin = 0, ox = 0, oz = 0, number = 0, tint = 0xffffff;
+  let heap = null, cos = 1, sin = 0, ox = 0, oy = 0, oz = 0, number = 0, tint = 0xffffff, dim = 0;
 
-  /** Start a building: where the middle of its front stands, and which way that faces. */
-  function begin(x, z, yaw, id = 0) {
+  /** Start a building: where the middle of its front stands, and which way that faces. `y` is the ground there. */
+  function begin(x, z, yaw, id = 0, y = 0) {
     // By where its bulk stands, a little behind the front.
     const key = `${Math.floor((x - Math.sin(yaw) * 12) / SQUARE)},${Math.floor((z - Math.cos(yaw) * 12) / SQUARE)}`;
     if (!squares.has(key)) squares.set(key, new Heap());
-    heap = squares.get(key); cos = Math.cos(yaw); sin = Math.sin(yaw); ox = x; oz = z; number = id; tint = 0xffffff;
+    heap = squares.get(key); cos = Math.cos(yaw); sin = Math.sin(yaw); ox = x; oy = y; oz = z; number = id; tint = 0xffffff; dim = 0;
   }
 
   function vertex(x, y, z, nx, ny, nz, u, v, bay, floor, kind, colour) {
-    heap.at.push(ox + cos * x + sin * z, y, oz - sin * x + cos * z);
+    heap.at.push(ox + cos * x + sin * z, oy + y, oz - sin * x + cos * z);
     heap.turn.push(Math.round((cos * nx + sin * nz) * 127), Math.round(ny * 127), Math.round((cos * nz - sin * nx) * 127), 0);
-    heap.face.push(u, v, bay, floor); heap.paint.push(colour[0], colour[1], colour[2], kind); heap.number.push(number);
+    heap.face.push(u, v, bay, floor); heap.paint.push(colour[0], colour[1], colour[2], kind); heap.number.push(Math.floor(number) + dim);
     return heap.count++;
   }
   const quad = (a, b, c, d) => heap.index.push(a, b, c, a, c, d);
@@ -167,11 +167,76 @@ export function makeFabric(material) {
   /** Any quad, given its corners anticlockwise from the lower left as seen from outside. */
   function sheet(a, b, c, d, look = 'plaster', { colour = tint, bay = 3, floor = 3, both = false } = {}) {
     const u = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), v = new THREE.Vector3(d[0] - a[0], d[1] - a[1], d[2] - a[2]), n = new THREE.Vector3().crossVectors(u, v).normalize();
-    const wide = u.length(), high = v.length(), kind = lookIndex[look], paint = rootOf(colour);
+    // Metres along its foot and up it, whatever its shape.
+    u.normalize(); v.crossVectors(n, u);
+    const kind = lookIndex[look], paint = rootOf(colour), on = (p) => { const x = p[0] - a[0], y = p[1] - a[1], z = p[2] - a[2]; return [p, x * u.x + y * u.y + z * u.z, x * v.x + y * v.y + z * v.z]; };
     for (const side of both ? [1, -1] : [1]) {
-      const q = [[a, 0, 0], [b, wide, 0], [c, wide, high], [d, 0, high]].map(([p, s, t]) => vertex(p[0], p[1], p[2], n.x * side, n.y * side, n.z * side, s, t, bay, floor, kind, paint));
+      const q = [a, b, c, d].map(on).map(([p, s, t]) => vertex(p[0], p[1], p[2], n.x * side, n.y * side, n.z * side, s, t, bay, floor, kind, paint));
       if (side > 0) quad(...q); else quad(...q.reverse());
     }
+  }
+
+  /** A bar from a to b, w wide, hanging h0 below a and h1 below b. */
+  function beam(a, b, w, h0, h1 = h0, look = 'metal', { colour = tint, ends = true } = {}) {
+    const l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1, sx = -(b[2] - a[2]) / l * w / 2, sz = (b[0] - a[0]) / l * w / 2, at = (p, side, down) => [p[0] + sx * side, p[1] - down, p[2] + sz * side], o = { colour };
+    sheet(at(a, 1, h0), at(b, 1, h1), at(b, 1, 0), at(a, 1, 0), look, o); sheet(at(b, -1, h1), at(a, -1, h0), at(a, -1, 0), at(b, -1, 0), look, o);
+    sheet(at(a, 1, 0), at(b, 1, 0), at(b, -1, 0), at(a, -1, 0), look, o); sheet(at(a, -1, h0), at(b, -1, h1), at(b, 1, h1), at(a, 1, h0), look, o);
+    if (ends) { sheet(at(b, 1, h1), at(b, -1, h1), at(b, -1, 0), at(b, 1, 0), look, o); sheet(at(a, -1, h0), at(a, 1, h0), at(a, 1, 0), at(a, -1, 0), look, o); }
+  }
+
+  /**
+   * A bent sheet through rows of points, each row running from left to right
+   * as seen from outside and the rows going up.
+   */
+  function skin(rows, look = 'plaster', { colour = tint, both = false } = {}) {
+    const kind = lookIndex[look], paint = rootOf(colour), n = rows.length, m = rows[0].length, u = new THREE.Vector3(), v = new THREE.Vector3(), at = (j, i) => rows[Math.max(0, Math.min(n - 1, j))][Math.max(0, Math.min(m - 1, i))];
+    for (const side of both ? [1, -1] : [1]) {
+      const first = heap.count; let up = 0;
+      rows.forEach((row, j) => {
+        let along = 0; if (j) up += Math.hypot(...[0, 1, 2].map((k) => row[0][k] - rows[j - 1][0][k]));
+        row.forEach((p, i) => {
+          if (i) along += Math.hypot(...[0, 1, 2].map((k) => p[k] - row[i - 1][k]));
+          const a = at(j, i - 1), b = at(j, i + 1), c = at(j - 1, i), d = at(j + 1, i); u.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]); v.set(d[0] - c[0], d[1] - c[1], d[2] - c[2]); u.cross(v);
+          const l = u.length(); if (l > 1e-9) u.divideScalar(l * side); else u.set(0, side, 0);
+          vertex(p[0], p[1], p[2], u.x, u.y, u.z, along, up, 3, 3, kind, paint);
+        });
+      });
+      for (let j = 0; j + 1 < n; j++) for (let i = 0; i + 1 < m; i++) { const a = first + j * m + i, q = [a, a + 1, a + m + 1, a + m]; if (side > 0) quad(...q); else quad(...q.reverse()); }
+    }
+  }
+
+  /** A pitched roof over x0…x1, its ridge along x, with boarded undersides and a board along each edge. */
+  function gable(x0, z0, x1, z1, eaves, ridge, { over = 0.6, verge = 0.5, thick = 0.16, look = 'tiles', colour = tint, board = 0x8a6a4a, wall = null, wallColour = 0xffffff } = {}) {
+    const mid = (z0 + z1) / 2, slope = (ridge - eaves) / ((z1 - z0) / 2), low = eaves - over * slope, a = x0 - verge, b = x1 + verge, keep = dim;
+    for (const side of [1, -1]) {
+      const foot = side > 0 ? z1 + over : z0 - over, turn = (q) => (side > 0 ? q : [q[1], q[0], q[3], q[2]]);
+      sheet(...turn([[a, low + thick, foot], [b, low + thick, foot], [b, ridge + thick, mid], [a, ridge + thick, mid]]), look, { colour });
+      dim = Math.max(keep, 0.45); sheet(...turn([[b, low, foot], [a, low, foot], [a, ridge, mid], [b, ridge, mid]]), 'boards', { colour: board }); dim = keep;
+      sheet(...turn([[a, low, foot], [b, low, foot], [b, low + thick, foot], [a, low + thick, foot]]), 'plaster', { colour: board });
+      for (const e of [1, -1]) { const x = e > 0 ? b : a, p = [x, low, foot], q = [x, ridge, mid], h = thick + 0.05; const c = [[...p], [...q], [q[0], q[1] + h, q[2]], [p[0], p[1] + h, p[2]]]; sheet(...((e > 0) === (side > 0) ? c : [c[1], c[0], c[3], c[2]]), 'plaster', { colour: board }); }
+    }
+    beam([a, ridge + thick + 0.07, mid], [b, ridge + thick + 0.07, mid], 0.26, 0.1, 0.1, 'plaster', { colour, ends: true });
+    // The walls that close the ends.
+    if (wall) { dim = Math.max(keep, 0.25); sheet([x1, eaves, z1], [x1, eaves, z0], [x1, ridge, mid - 0.001], [x1, ridge, mid + 0.001], wall, { colour: wallColour }); sheet([x0, eaves, z0], [x0, eaves, z1], [x0, ridge, mid + 0.001], [x0, ridge, mid - 0.001], wall, { colour: wallColour }); dim = keep; }
+  }
+
+  /** A round bar from a to b, whichever way it leans; r0 thick at a and r1 at b. */
+  function rod(a, b, r0, r1 = r0, look = 'metal', { colour = tint, sides = 6 } = {}) {
+    const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), l = d.length() || 1; d.divideScalar(l);
+    const u = new THREE.Vector3(Math.abs(d.y) > 0.9 ? 1 : 0, Math.abs(d.y) > 0.9 ? 0 : 1, 0).cross(d).normalize(), v = new THREE.Vector3().crossVectors(d, u), kind = lookIndex[look], paint = rootOf(colour), round = sides > 4; let last = null;
+    for (let k = 0; k <= sides; k++) {
+      const t = k / sides * Math.PI * 2 + Math.PI / 4, c = Math.cos(t), q = Math.sin(t), n = [u.x * c + v.x * q, u.y * c + v.y * q, u.z * c + v.z * q];
+      const pair = (m) => [[a, r0, 0], [b, r1, l]].map(([p, r, along]) => vertex(p[0] + n[0] * r, p[1] + n[1] * r, p[2] + n[2] * r, m[0], m[1], m[2], k * r0, along, 3, 3, kind, paint));
+      if (round) { const now = pair(n); if (last) quad(last[0], now[0], now[1], last[1]); last = now; }
+      else if (k) { const h = (k - 0.5) / sides * Math.PI * 2 + Math.PI / 4, m = [u.x * Math.cos(h) + v.x * Math.sin(h), u.y * Math.cos(h) + v.y * Math.sin(h), u.z * Math.cos(h) + v.z * Math.sin(h)], t0 = (k - 1) / sides * Math.PI * 2 + Math.PI / 4, n0 = [u.x * Math.cos(t0) + v.x * Math.sin(t0), u.y * Math.cos(t0) + v.y * Math.sin(t0), u.z * Math.cos(t0) + v.z * Math.sin(t0)]; const at = (w, p, r, along, x) => vertex(p[0] + w[0] * r, p[1] + w[1] * r, p[2] + w[2] * r, m[0], m[1], m[2], x, along, 3, 3, kind, paint); quad(at(n0, a, r0, 0, 0), at(n, a, r0, 0, r0), at(n, b, r1, l, r0), at(n0, b, r1, l, 0)); }
+    }
+  }
+
+  /** A disc on its edge, w thick, facing along x: a wheel, a clock. */
+  function disc(x, y, z, r, w, look = 'metal', { colour = tint, sides = 12 } = {}) {
+    const kind = lookIndex[look], paint = rootOf(colour), ring = (k) => { const a = k / sides * Math.PI * 2; return [Math.cos(a), Math.sin(a)]; };
+    for (const e of [1, -1]) { const mid = vertex(x + e * w / 2, y, z, e, 0, 0, 0, 0, 3, 3, kind, paint), rim = []; for (let k = 0; k <= sides; k++) { const [c, q] = ring(k); rim.push(vertex(x + e * w / 2, y + q * r, z + c * r, e, 0, 0, c * r, q * r, 3, 3, kind, paint)); } for (let k = 0; k < sides; k++) heap.index.push(...(e > 0 ? [mid, rim[k + 1], rim[k]] : [mid, rim[k], rim[k + 1]])); }
+    let last = null; for (let k = 0; k <= sides; k++) { const [c, q] = ring(k), pair = [1, -1].map((e) => vertex(x + e * w / 2, y + q * r, z + c * r, 0, q, c, e * w / 2, k * r * 0.5, 3, 3, kind, paint)); if (last) quad(last[0], pair[0], pair[1], last[1]); last = pair; }
   }
 
   function finish(parent, name) {
@@ -180,5 +245,5 @@ export function makeFabric(material) {
     squares.clear();
   }
 
-  return { begin, walls, lid, box, post, parapet, sheet, finish, set tint(hex) { tint = hex; }, get tint() { return tint; }, look: LOOKS };
+  return { begin, walls, lid, box, post, parapet, sheet, beam, rod, skin, gable, disc, finish, set tint(hex) { tint = hex; }, get tint() { return tint; }, /** The share of the sky that is hidden from what is built next. */ set dim(share) { dim = Math.min(0.95, Math.max(0, share)); }, look: LOOKS };
 }

@@ -12,7 +12,7 @@ import { forest } from '../forest/crownLight.js';
 import { makeGritTexture } from '../ground/textures.js';
 import { makeRandom } from '../rng.js';
 import { wet } from '../../rain/shared.js';
-import { BANNER, BANNER_GLSL, signSheet } from './signs.js';
+import { BANNER, BANNER_GLSL, signSheet } from '../signs.js';
 
 export const BLOCK = 4, HIGH = 1.02, THICK = 0.5;
 const SCHEMES = [[[0.52, 0.035, 0.03], [0.74, 0.73, 0.7]], [[0.03, 0.11, 0.36], [0.74, 0.73, 0.7]], [[0.03, 0.11, 0.36], [0.72, 0.47, 0.05]]];
@@ -27,7 +27,7 @@ function material() {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', /* glsl */`#include <common>
-attribute vec4 block;        // metres along the block, up, metres along the lap, banner (none below 0)
+attribute vec4 block;        // metres along the block, up (and on across the top), metres along the lap, banner (none below 0)
 attribute vec4 coat;         // paint, how scuffed
 varying vec4 vBlock;
 varying vec4 vCoat;`)
@@ -48,7 +48,7 @@ float line( const in float x, const in float a, const in float b, const in float
 	float chip = smoothstep( 0.62, 0.8, fine.b * 0.55 + broad.a * 0.5 );
 	vec3 bare = vec3( 0.44, 0.43, 0.405 ), c = mix( vCoat.rgb, bare, chip * 0.75 );
 	c *= 0.9 + 0.2 * fine.r;
-	c *= mix( vec3( 1.0 ), vec3( 0.74, 0.7, 0.63 ), smoothstep( 0.5, 0.95, run.a ) * smoothstep( 0.0, 0.9, y ) * 0.8 );
+	c *= mix( vec3( 1.0 ), vec3( 0.74, 0.7, 0.63 ), smoothstep( 0.5, 0.95, run.a ) * smoothstep( 0.0, 0.9, y ) * step( y, 1.03 ) * 0.8 );
 	if ( vBlock.w > - 0.5 ) {
 		// The banner, tied on a little below the top.
 		float up = ( y - 0.13 ) / ${BANNER.high.toFixed(2)};
@@ -101,7 +101,7 @@ export function addStreetWall(group, offset, lap) {
         const [d0, y0] = SECTION[f], [d1, y1] = SECTION[f + 1], len = Math.hypot(d1 - d0, y1 - y0), nd = -(y1 - y0) / len, ny = (d1 - d0) / len, first = at.length / 3, front = f <= 1;
         for (const [e, d, y] of [[0, d0, y0], [1, d0, y0], [1, d1, y1], [0, d1, y1]]) {
           const p = ends[e]; at.push(p.x + p.ox * d, y, p.z + p.oz * d); turn.push(Math.round(out[0] * nd * 127), Math.round(ny * 127), Math.round(out[1] * nd * 127), 0);
-          block.push(e * BLOCK, front ? y : f === 2 ? 0.97 : Math.max(y, 0.4), (i + e) * BLOCK * -side, front && f === 0 ? banner : -1);
+          block.push(e * BLOCK, front ? y : f === 2 ? HIGH + d : Math.max(y, 0.4), (i + e) * BLOCK * -side, front && f === 0 ? banner : -1);
           coat.push(...paint.map((v) => Math.round(Math.min(1, v) * 255)), Math.round((front ? scuff : 0) * 255));
         }
         // Wound to face the way its normal points, whichever side it is on.

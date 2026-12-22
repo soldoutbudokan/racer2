@@ -5,7 +5,11 @@
  * along the street, the front at z 0, the back at z -d. A town is made of a few
  * ways of building repeated in different sizes, so there are a dozen here, each
  * with a base you can walk into, a body, and a top that is not just an edge.
+ *
+ * `out`, given for the ones along the lap, takes their boards: sign(a, b, c, d,
+ * spot) as in signs.js, and name(design), a name for the whole building.
  */
+import { BIG_SIGNS, bigSign, SHOP_SIGNS, shopSign } from '../signs.js';
 import { inset, outline } from './fabric.js';
 
 const { rect, round, cut, notch, oval, bow } = outline;
@@ -14,8 +18,24 @@ const between = (r, a, b) => a + r() * (b - a);
 
 const STONES = [0xffffff, 0xf4ead9, 0xe9e6e2, 0xf1dcc4, 0xdfe0dc];
 const RENDERS = [0xe8e2d4, 0xd9cfbd, 0xefece4, 0xd8c3a8, 0xcfd4d2, 0xe6d4c2];
-const PLASTERS = [0xd8a24c, 0x7fa9ba, 0xd9c7a2, 0xb9674e, 0x86a688, 0xe7dfcf, 0xc98f86, 0x5f86a6, 0xcfb377, 0xdcd3dd];
+const PLASTERS = [0xcfa566, 0x86a7b3, 0xd9c9a8, 0xb3735c, 0x8ca48b, 0xe6decf, 0xc4958b, 0x6d8aa1, 0xccb482, 0xd9d2d8];
 const AWNINGS = [0x7d2430, 0x28503f, 0x24456a, 0xb8872f, 0xd8d2c2, 0x5a5d5e];
+
+/** The name of a shop on a board, `high` metres tall, in the middle of x0...x1. */
+function shopBoard(f, out, r, x0, x1, y, high, z) {
+  if (!out || r() < 0.12) return; const wide = Math.min(x1 - x0 - 0.3, high * 6.1), tall = wide / 6.1, c = (x0 + x1) / 2; f.box(c - wide / 2 - 0.03, y - 0.03, z - 0.07, c + wide / 2 + 0.03, y + tall + 0.03, z, 'plaster', { colour: 0x35312b, under: true });
+  out.sign([c - wide / 2, y, z + 0.012], [c + wide / 2, y, z + 0.012], [c + wide / 2, y + tall, z + 0.012], [c - wide / 2, y + tall, z + 0.012], shopSign(Math.floor(r() * SHOP_SIGNS)));
+}
+/** The name of the building, `high` metres tall with its middle at c. */
+function nameBoard(f, out, design, c, y, high, z) {
+  const spot = out?.name(design); if (!spot) return; const wide = high * 9.14;
+  f.box(c - wide / 2 - 0.05, y - 0.05, z - 0.14, c + wide / 2 + 0.05, y + high + 0.05, z, 'metal', { colour: 0x2b2f33, under: true }); out.sign([c - wide / 2, y, z + 0.012], [c + wide / 2, y, z + 0.012], [c + wide / 2, y + high, z + 0.012], [c - wide / 2, y + high, z + 0.012], spot);
+}
+/** Names for the larger buildings, each used in turn. */
+export function makeNames() {
+  const list = { gallery: ['GRAND ARCADE', 'BAYVIEW PLAZA', 'QUAYSIDE'], crate: ['HOTEL MERIDIAN'], civic: ['CITY HALL'], carpark: ['CENTRAL PARKING'], fillet: ['HARBOUR BANK'], ribbed: ['NORTHSTAR'] }, given = {};
+  return (design) => { if (!list[design]) return null; given[design] = (given[design] ?? -1) + 1; const name = list[design][given[design]]; return name ? bigSign(BIG_SIGNS[name]) : null; };
+}
 
 /** Machines on a roof: a louvred screen, lift housings, a few boxes. */
 function plant(f, r, poly, y, { high = 4.2, set = 3.6, colour = 0xffffff } = {}) {
@@ -43,12 +63,12 @@ function lobby(f, r, x0, z0, x1, z1, high, { stone = 0xffffff, step = 7.5, porch
 // ---------- tall ----------
 
 /** Glass, with corners you could roll a ball round. */
-function fillet(f, r, { w, d, h }) {
+function fillet(f, r, { w, d, h }, out) {
   const x = w / 2, base = 6.4, step = base + 7.8, look = pick(r, ['blue', 'blue', 'green']), body = round(-x + 1.5, -d + 1.5, x - 1.5, -3, Math.min(6.5, w * 0.2));
   lobby(f, r, -x, -d, x, 0, base);
   f.walls(rect(-x, -d, x, 0), base, step, 'grid', { bay: 3, floor: 3.9, colour: 0xf2efe8 }); f.lid(rect(-x, -d, x, 0), step); f.parapet(rect(-x, -d, x, 0), step, 1.1);
   f.walls(body, step, h, look, { bay: 1.5, floor: 3.9 });
-  const crown = inset(body, 1.6); f.lid(body, h); f.walls(crown, h, h + 7.8, look, { bay: 1.5, floor: 3.9 }); f.lid(crown, h + 7.8); plant(f, r, crown, h + 7.8, { high: 3.4, set: 2.5 });
+  nameBoard(f, out, 'fillet', 0, step - 1.75, 1.25, 0.16); const crown = inset(body, 1.6); f.lid(body, h); f.walls(crown, h, h + 7.8, look, { bay: 1.5, floor: 3.9 }); f.lid(crown, h + 7.8); plant(f, r, crown, h + 7.8, { high: 3.4, set: 2.5 });
 }
 
 /** Two blades side by side, one taller, with a dark seam between them. */
@@ -63,19 +83,19 @@ function blades(f, r, { w, d, h }) {
 }
 
 /** Concrete ribs from the pavement to the sky. */
-function ribbed(f, r, { w, d, h }) {
+function ribbed(f, r, { w, d, h }, out) {
   const x = w / 2, base = 9, body = rect(-x, -d, x, 0), tone = pick(r, [0xffffff, 0xf3e9da, 0xdedfdc]);
   f.walls(rect(-x + 2.6, -d + 1, x - 2.6, -2.6), 0, base, 'lobby', { bay: 3.2, floor: base });
   const n = Math.max(3, Math.round(w / 6.4)); for (let i = 0; i <= n; i++) for (const z of [-0.5, -d + 0.5]) { const c = -x + 0.5 + (w - 1) * i / n; f.box(c - 0.5, 0, z - 0.5, c + 0.5, base, z + 0.5, 'concrete', { colour: tone, top: null }); }
   f.lid(body, base, 'plaster', { colour: 0xcfcdc5, up: false });
-  f.walls(body, base, h, 'ribs', { bay: 1.6, floor: 3.8, pier: 0.9, colour: tone, end: 0xb3aea2 }); f.lid(body, h); f.parapet(body, h, 3.2, 0.5, 'concrete', { colour: tone }); plant(f, r, body, h, { high: 4.4 });
+  f.walls(body, base, h, 'ribs', { bay: 1.6, floor: 3.8, pier: 0.9, colour: tone, end: 0xb3aea2 }); f.lid(body, h); f.parapet(body, h, 3.2, 0.5, 'concrete', { colour: tone }); plant(f, r, body, h, { high: 4.4 }); nameBoard(f, out, 'ribbed', 0, base - 1.35, 1.1, -2.2);
 }
 
 /** Stone, stepping back twice on the way up. */
-function stepped(f, r, { w, d, h }) {
+function stepped(f, r, { w, d, h }, out) {
   const tone = pick(r, STONES), x = w / 2, base = 5.2;
   let p = rect(-x, -d, x, 0), y = base;
-  shopfront(f, r, -x, -d, x, 0, base, { stone: tone });
+  shopfront(f, r, -x, -d, x, 0, base, { stone: tone, out });
   f.box(-x - 0.25, base, -d, x + 0.25, base + 0.5, 0.25, 'ashlar', { colour: tone, under: true }); y += 0.5;
   for (const [share, back] of [[0.52, 0], [0.8, 3.2], [1, 3.4]]) {
     if (back) { p = inset(p, back); if (bounds(p).x1 - bounds(p).x0 < 9) break; }
@@ -93,11 +113,11 @@ function banded(f, r, { w, d, h }) {
 }
 
 /** An egg-crate of concrete, with an empty frame of it left standing on the roof. */
-function crate(f, r, { w, d, h }) {
+function crate(f, r, { w, d, h }, out) {
   const x = w / 2, base = 5.4, body = r() < 0.5 ? cut(-x, -d, x, 0, 3.4) : rect(-x, -d, x, 0), tone = pick(r, [0xffffff, 0xefe3cf, 0xe3e6e6]);
   lobby(f, r, -x + 0.4, -d + 0.4, x - 0.4, -0.4, base);
   f.lid(body, base, 'plaster', { colour: 0xd9d8d2, up: false }); f.walls(body, base, h, 'grid', { bay: 3, floor: 3.6, colour: tone, pier: 0.5, end: 0xc9c2b3 }); f.lid(body, h); f.parapet(body, h, 1.2, 0.4, 'plaster', { colour: 0xd8d2c4 });
-  plant(f, r, body, h, { set: 5 });
+  plant(f, r, body, h, { set: 5 }); nameBoard(f, out, 'crate', 0, base + 0.25, 1.05, 0.16);
   const n = Math.round(w / 6); for (let i = 0; i <= n; i++) { const c = -x + 0.6 + (w - 1.2) * i / n; f.box(c - 0.25, h + 1.2, -d + 0.4, c + 0.25, h + 5, -d + 0.9, 'plaster', { colour: 0xd8d2c4, top: null }); f.box(c - 0.25, h + 1.2, -0.9, c + 0.25, h + 5, -0.4, 'plaster', { colour: 0xd8d2c4, top: null }); f.box(c - 0.2, h + 5, -d + 0.4, c + 0.2, h + 5.4, -0.4, 'plaster', { colour: 0xd8d2c4, under: true }); }
 }
 
@@ -117,9 +137,9 @@ function drum(f, r, { w, d, h }) {
 }
 
 /** Flats: a balcony to every room that faces the street, stairs at both ends. */
-function flats(f, r, { w, d, h }) {
+function flats(f, r, { w, d, h }, out) {
   const x = w / 2, base = 4.4, tone = pick(r, RENDERS), accent = pick(r, [0xb98a72, 0x8fa3a8, 0xc9b48a, 0xa3ad9a, 0xd9d3c6]), look = r() < 0.45 ? 'terrace' : 'balcony', end = Math.min(4.2, w * 0.14);
-  shopfront(f, r, -x, -d, x, 0, base, { stone: tone });
+  shopfront(f, r, -x, -d, x, 0, base, { stone: tone, out });
   f.box(-x - 0.2, base, -d, x + 0.2, base + 0.45, 0.9, 'plaster', { colour: tone, under: true });
   const y = base + 0.45, body = rect(-x + end, -d + 0.8, x - end, -0.8);
   f.walls(body, y, h, look, { bay: 4.3, floor: 3.1, colour: tone, only: (i) => i === 0 || i === 2 }); f.lid(body, h);
@@ -132,10 +152,11 @@ function flats(f, r, { w, d, h }) {
 // ---------- low ----------
 
 /** Shops along the street: piers, big panes, a fascia, some with an awning out. */
-function shopfront(f, r, x0, z0, x1, z1, high, { stone = 0xd8d2c4, awnings = 0.45, bay = 5.2 } = {}) {
+function shopfront(f, r, x0, z0, x1, z1, high, { stone = 0xd8d2c4, awnings = 0.45, bay = 5.2, out = null } = {}) {
   const w = x1 - x0, n = Math.max(1, Math.round(w / bay)), unit = w / n;
   f.walls(rect(x0, z0, x1, z1), 0, high, 'shop', { bay: unit, floor: high, colour: stone });
   for (let i = 0; i < n; i++) if (r() < awnings) awning(f, x0 + unit * i + 0.35, x0 + unit * (i + 1) - 0.35, high - 0.95, z1, pick(r, AWNINGS));
+  if (out) for (let i = 0; i < n; i++) shopBoard(f, out, r, x0 + unit * i + 0.3, x0 + unit * (i + 1) - 0.3, high - 0.68, 0.54, z1 + 0.09);
 }
 function awning(f, x0, x1, y, z, colour, out = 1.7) {
   f.sheet([x0, y - 0.62, z + out], [x1, y - 0.62, z + out], [x1, y, z + 0.03], [x0, y, z + 0.03], 'plaster', { colour, both: true });
@@ -143,7 +164,7 @@ function awning(f, x0, x1, y, z, colour, out = 1.7) {
 }
 
 /** A terrace of shophouses: painted plaster, arcade below, shutters above, tiles on top. */
-function shophouses(f, r, { w, d }) {
+function shophouses(f, r, { w, d }, out) {
   const n = Math.max(1, Math.round(w / 6)), u = w / n, walk = 2.5;
   let last = -1;
   for (let i = 0; i < n; i++) {
@@ -171,13 +192,14 @@ function shophouses(f, r, { w, d }) {
     for (const [a, b, x] of [[-d, 0, x0], [0, -d, x1]]) f.sheet([x, eave, a], [x, eave, b], [x, ridge, -half], [x, ridge, -half], 'plaster', { colour: paint });
     for (const [a, b, x] of [[-walk, 0, x0], [0, -walk, x1]]) f.sheet([x, low, a], [x, low, b], [x, y1 + 0.5, b], [x, y1 + 0.5, a], 'plaster', { colour: paint });
     if (r() < 0.55) awning(f, x0 + 0.4, x1 - 0.4, low - 0.4, 0, pick(r, AWNINGS), 1.3);
+    shopBoard(f, out, r, x0 + 0.5, x1 - 0.5, low + 0.16, 0.47, 0.06);
   }
 }
 
 /** A brick walk-up over shops. */
-function walkup(f, r, { w, d, h }) {
+function walkup(f, r, { w, d, h }, out) {
   const x = w / 2, low = 4.5, tone = pick(r, [0xffffff, 0xf0dcc8, 0xe0c4b0, 0xd9d5cc]), trim = 0xd8d1c1;
-  shopfront(f, r, -x, -d, x, 0, low, { stone: trim, awnings: 0.6 });
+  shopfront(f, r, -x, -d, x, 0, low, { stone: trim, awnings: 0.6, out });
   f.box(-x - 0.15, low, -d, x + 0.15, low + 0.4, 0.22, 'plaster', { colour: trim, under: true });
   const body = rect(-x, -d, x, 0); f.walls(body, low + 0.4, h, 'brick', { bay: 2.5, floor: 3.4, pier: 0.7, colour: tone, end: 0xb08f7c }); f.lid(body, h);
   f.parapet(inset(body, -0.3), h - 0.25, 1.4, 0.65, 'plaster', { colour: trim }); plant(f, r, body, h, { high: 2.4, set: 2.5 });
@@ -185,16 +207,17 @@ function walkup(f, r, { w, d, h }) {
 }
 
 /** White, three or four floors, with a corner turned in one long curve. */
-function deco(f, r, { w, d, h }) {
+function deco(f, r, { w, d, h }, out) {
   const x = w / 2, low = 4.8, tone = pick(r, [0xf1ece0, 0xe9e2d2, 0xf0e4d4]), body = round(-x, -d, x, 0, Math.min(6, d * 0.3), 9);
   f.walls(body, 0, low, 'shop', { bay: 4.8, floor: low, colour: tone }); f.walls(body, low, h, 'ribbon', { bay: 2.4, floor: 3.8, colour: tone });
   for (let y = low; y <= h + 0.1; y += (h - low) / Math.max(1, Math.round((h - low) / 3.8))) { const p = inset(body, y > h - 0.5 ? -0.55 : -0.35); f.walls(p, y - 0.16, y + 0.16, 'plaster', { colour: tone }); f.lid(p, y + 0.16, 'plaster', { colour: tone }); f.lid(p, y - 0.16, 'plaster', { colour: tone, up: false }); }
   f.lid(body, h + 0.17); f.parapet(body, h, 1.5, 0.4, 'plaster', { colour: tone }); plant(f, r, body, h, { high: 2.4, set: 4 });
   for (let i = 0; i < 4; i++) { const a = between(r, -x + 6, x - 9); if (r() < 0.6) awning(f, a, a + 3.6, low - 0.8, 0, pick(r, AWNINGS)); }
+  for (let a = -x + 6.2; a + 4.6 < x - 6; a += 5.1) shopBoard(f, out, r, a, a + 4.6, low - 0.72, 0.5, 0.1);
 }
 
 /** Columns two floors high on a stone base, under a deep cornice. */
-function civic(f, r, { w, d, h }) {
+function civic(f, r, { w, d, h }, out) {
   const x = w / 2, base = 4.2, top = Math.max(13, h - 2.6), tone = 0xf3ecdc, step = 4.6, wing = Math.min(12, w * 0.2);
   f.walls(rect(-x, -d, x, 0), 0, base, 'stone', { bay: step, floor: base, colour: tone, pier: 1.2, end: tone, endLook: 'ashlar' });
   f.box(-x - 0.3, base, -d, x + 0.3, base + 0.45, 0.35, 'ashlar', { colour: tone, under: true });
@@ -205,56 +228,33 @@ function civic(f, r, { w, d, h }) {
   const n = Math.max(2, Math.round((w - wing * 2) / step));
   for (let i = 0; i < n; i++) { const c = -x + wing + (w - wing * 2) * (i + 0.5) / n; f.box(c - 0.85, y, -1.75, c + 0.85, y + 0.45, -0.05, 'plaster', { colour: 0xe2dac8 }); f.post(c, -0.9, 0.56, y + 0.45, top - 0.75, 'plaster', { colour: 0xe6dfce, sides: 16, foot: 0.68 }); f.box(c - 0.8, top - 0.75, -1.7, c + 0.8, top, -0.1, 'plaster', { colour: 0xe2dac8, under: true }); }
   const body = rect(-x, -d, x, 0); f.walls(inset(body, -0.2), top, top + 1.1, 'ashlar', { colour: tone }); f.box(-x - 0.95, top + 1.1, -d - 0.6, x + 0.95, top + 1.65, 0.95, 'plaster', { colour: 0xe6dfce, under: true, top: 'roof' });
-  f.parapet(body, top + 1.65, 1.2, 0.5, 'plaster', { colour: 0xe2dac8 });
+  f.parapet(body, top + 1.65, 1.2, 0.5, 'plaster', { colour: 0xe2dac8 }); nameBoard(f, out, 'civic', 0, top + 1.72, 1.05, 0.12);
   if (w > 44) { // a drum and a dome over the middle
     const c = -d / 2, rr = Math.min(8.5, d * 0.3), y2 = top + 1.65; f.walls(oval(0, c, rr + 1, rr + 1, 28), y2, y2 + 2, 'ashlar', { colour: tone }); f.lid(oval(0, c, rr + 1, rr + 1, 28), y2 + 2);
     f.walls(oval(0, c, rr, rr, 28), y2 + 2, y2 + 8, 'stone', { bay: 3, floor: 6, colour: tone });
-    f.box(-rr - 1, y2 + 7.7, c - rr - 1, rr + 1, y2 + 8, c + rr + 1, 'plaster', { colour: 0xe6dfce, under: true });
+    { const lip = oval(0, c, rr + 0.95, rr + 0.95, 28); f.lid(lip, y2 + 7.55, 'plaster', { colour: 0xe6dfce, up: false }); f.walls(lip, y2 + 7.55, y2 + 8.02, 'plaster', { colour: 0xe6dfce }); f.lid(lip, y2 + 8.02, 'plaster', { colour: 0xe6dfce }); }
     let a = oval(0, c, rr + 0.5, rr + 0.5, 28), ya = y2 + 8; for (let i = 1; i <= 7; i++) { const t = i / 7 * Math.PI / 2, rad = Math.max(0.6, Math.cos(t) * (rr + 0.5)), b = oval(0, c, rad, rad, 28), yb = y2 + 8 + Math.sin(t) * rr * 0.95; f.walls(a, ya, yb, 'plaster', { colour: 0x8fa79a, to: b, bay: 3, floor: 3 }); a = b; ya = yb; }
     f.post(0, c, 0.5, ya, ya + 3.2, 'plaster', { colour: 0xe6dfce, sides: 10, foot: 0.8 }); f.post(0, c, 0.05, ya + 3.2, ya + 6, 'metal', { colour: 0xc9a45c, sides: 6, foot: 0.3 });
   }
 }
 
 /** Shops on three floors behind one long front: panels, tall glass, a canopy the length of it. */
-function gallery(f, r, { w, d, h }) {
+function gallery(f, r, { w, d, h }, out) {
   const x = w / 2, low = 5.6, tone = pick(r, [0xe4e0d6, 0xd9d9d4, 0xcfc4b2]), body = bow(-x, -d, x, -1.6, 1.6);
   f.walls(body, 0, low, 'shop', { bay: 5.6, floor: low, colour: 0xc9c6bd });
   f.box(-x, low, -d, x, low + 0.45, 2.6, 'metal', { colour: 0xe3e5e3, under: true });
   // Solid panel, broken by bays of glass the full height.
   const n = Math.max(3, Math.round(w / 13)); let from = -x;
   for (let i = 0; i < n; i++) { const to = -x + w * (i + 1) / n, glass = (i + (w > 60 ? 0 : 1)) % 2 === 0, z = glass ? -1.4 : -0.6; f.walls(rect(from, -d, to, z), low + 0.45, glass ? h + 1.6 : h, glass ? 'smoke' : 'concrete', { bay: glass ? 1.6 : 3.2, floor: glass ? 3.8 : 3, colour: glass ? 0xffffff : tone }); f.lid(rect(from, -d, to, z), glass ? h + 1.6 : h); from = to; }
-  plant(f, r, rect(-x, -d, x, 0), h, { high: 3 });
+  plant(f, r, rect(-x, -d, x, 0), h, { high: 3 }); nameBoard(f, out, 'gallery', 0, low + 0.55, 1.15, 2.5);
+  if (out) for (let i = 0, m = Math.round(w / 5.6); i < m; i++) shopBoard(f, out, r, -x + w * i / m + 0.4, -x + w * (i + 1) / m - 0.4, low - 0.72, 0.56, 0.14);
 }
 
 /** Parking on every floor. */
-function carpark(f, r, { w, d, h }) {
+function carpark(f, r, { w, d, h }, out) {
   const x = w / 2, body = rect(-x, -d, x, 0), n = Math.max(3, Math.round(h / 3));
   f.walls(body, 0, n * 3, 'decks', { bay: 8, floor: 3, pier: 0.5, end: 0xb0aca1 }); f.lid(body, n * 3); f.parapet(body, n * 3, 1.1, 0.2, 'concrete');
-  f.box(x - 5.5, 0, -4.6, x - 0.8, n * 3 + 3.4, 0.6, 'plaster', { colour: pick(r, [0xb55a3a, 0x4a6f86, 0xd1a23f]), top: 'roof' });
-}
-
-/** The pit building: garages, a gallery for guests over them, and a roof that flies out over both. */
-function garages(f, r, { w, d, h }) {
-  const x = w / 2, low = 4.4, n = Math.round(w / 6.4), white = 0xeceae4, blue = 0x24425e;
-  f.walls(rect(-x, -d, x, 0), 0, low, 'garage', { bay: w / n, floor: low, only: (i) => i === 0 }); f.walls(rect(-x, -d, x, 0), 0, low, 'shutters', { bay: w / n, floor: low, colour: white, only: (i) => i === 2 }); f.walls(rect(-x, -d, x, 0), low, h - 0.6, 'ribbon', { bay: 1.6, floor: 3.8, only: (i) => i === 2 });
-  f.walls(rect(-x, -d, x, 0), 0, h - 0.6, 'concrete', { colour: white, only: (i) => i === 1 || i === 3 }); f.box(-x, low - 0.3, -d - 1.5, x, low, -d + 0.1, 'metal', { colour: blue, under: true });
-  f.box(-x, low, -2, x, low + 1.5, 0.5, 'metal', { colour: blue, under: true });                 // the board over the doors
-  f.box(-x, low + 1.5, -2, x, low + 1.62, 1.1, 'plaster', { colour: white, under: true });
-  f.box(-x, low + 1.62, 0.96, x, low + 2.6, 1.02, 'metal', { colour: 0x9fb2b8 });                 // the rail of the terrace
-  f.walls(rect(-x + 1.2, -d, x - 1.2, -2.8), low + 1.6, h - 0.6, 'lobby', { bay: 3.1, floor: h - low - 2.2, only: (i) => i === 0 });
-  for (let i = 0; i <= n; i += 2) { const c = -x + 0.5 + (w - 1) * i / n; f.post(c, 0.3, 0.13, low + 1.6, h - 0.6, 'metal', { colour: 0xdfe2e1, sides: 8 }); }
-  f.box(-x - 1.4, h - 0.6, -d - 0.6, x + 1.4, h - 0.1, 2.6, 'plaster', { colour: white, under: true, top: 'roof' });
-  for (let i = 0; i < 7; i++) { const c = -x + w * (i + 0.5) / 7; f.box(c - 2.2, h - 0.1, -d + 2, c + 2.2, h + 1.7, -d + 5.4, 'louvre', { floor: 0.3, top: 'roof' }); }
-}
-
-/** Race control: a shaft with a glass cabin leaning out at the top. */
-function control(f, r, { w, d, h }) {
-  const x = w / 2, neck = h - 7, wall = 0xe2e0d9, cabin = h - 5.4;
-  f.walls(rect(-x + 2, -d + 2, x - 2, -2), 0, neck, 'concrete', { colour: wall }); f.walls(rect(-x + 3.6, -2.05, x - 3.6, -1.9), 0, neck, 'smoke', { bay: 1.2, floor: 3.2, only: (i) => i === 0 });
-  const foot = cut(-x + 0.9, -d + 0.9, x - 0.9, -0.9, 1.6), head = cut(-x - 0.5, -d - 0.5, x + 0.5, 0.5, 2.1);
-  f.lid(foot, neck, 'plaster', { colour: wall, up: false }); f.walls(foot, neck, cabin, 'plaster', { colour: wall, to: inset(foot, -0.2) }); f.walls(inset(foot, -0.2), cabin, h - 1.2, 'smoke', { bay: 1.7, floor: 3.4, to: head });
-  f.lid(inset(head, -0.7), h - 1.2, 'plaster', { colour: wall, up: false }); f.walls(inset(head, -0.7), h - 1.2, h - 0.5, 'plaster', { colour: wall }); f.lid(inset(head, -0.7), h - 0.5); mast(f, 0, -d / 2, h - 0.5, 9);
-  f.box(-x, 0, -d - 9, x, 4.2, -d + 2.2, 'render', { colour: wall, top: 'roof', bay: 2.8, floor: 4.2 });
+  f.box(x - 5.5, 0, -4.6, x - 0.8, n * 3 + 3.4, 0.6, 'plaster', { colour: pick(r, [0xb55a3a, 0x4a6f86, 0xd1a23f]), top: 'roof' }); nameBoard(f, out, 'carpark', -2, 3.05, 0.85, 0.14);
 }
 
 /** The one-material block that fills streets nobody drives down. */
@@ -269,4 +269,4 @@ function block(f, r, { w, d, h }) {
   if (tall && r() < 0.5) { const q = inset(p, 3); f.walls(q, h, h + 7.2, look, { bay: size[0], floor: size[1], colour: tone }); f.lid(q, h + 7.2); plant(f, r, q, h + 7.2, { high: 3 }); } else plant(f, r, p, h, { high: tall ? 4 : 2.6, set: 2.6 });
 }
 
-export const designs = { fillet, blades, ribbed, stepped, banded, crate, flared, drum, flats, shophouses, walkup, deco, civic, gallery, carpark, garages, control, block };
+export const designs = { fillet, blades, ribbed, stepped, banded, crate, flared, drum, flats, shophouses, walkup, deco, civic, gallery, carpark, block };

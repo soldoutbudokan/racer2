@@ -85,6 +85,8 @@ ${TINT_GLSL}`)
 			kind = 1.0 + step( 0.7, seed.y ) + step( 0.88, seed.y );
 		}
 		here = groundAt( at );
+		// Beside something small and solid the way to the edge is misjudged: none of those may land on the road.
+		tall *= smoothstep( - 0.6, - 0.2, here.r );
 		tall *= ( 1.0 - smoothstep( - 0.35, - 0.05, here.g ) ) * ( 1.0 - smoothstep( 0.3, 0.6, here.b ) );
 		tall *= 1.0 - smoothstep( 0.62, 1.0, distance( at, cameraPosition.xz ) / uReach + ( seed.x - 0.5 ) * 0.3 );
 	}

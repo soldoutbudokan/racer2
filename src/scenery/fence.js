@@ -28,7 +28,7 @@ void main() {
 const FRAGMENT = /* glsl */`
 #include <common>
 #include <fog_pars_fragment>
-uniform vec3 uSunWorld, uSkyUp, uSkyDown; uniform float uWet;
+uniform vec3 uSunWorld, uSkyUp, uSkyDown, uTint; uniform float uWet;
 varying vec2 vWeave; varying vec3 vAt; varying vec3 vFace;
 // How much of a pixel w wide lies on a strip d wide that comes every per metres.
 float strips( const in float x, const in float w, const in float d, const in float per ) {
@@ -47,6 +47,13 @@ void main() {
 	// A handrail: four bars and a post every two metres.
 	float up_ = vWeave.y, bars = 1.0 - ( 1.0 - bar( up_, w.y, 1.06, 0.055 * slant.y ) ) * ( 1.0 - bar( up_, w.y, 0.78, 0.024 * slant.y ) ) * ( 1.0 - bar( up_, w.y, 0.5, 0.024 * slant.y ) ) * ( 1.0 - bar( up_, w.y, 0.22, 0.024 * slant.y ) );
 	float cover = 1.0 - ( 1.0 - bars ) * ( 1.0 - strips( vWeave.x, w.x, min( 0.06 * slant.x, 2.0 ), 2.0 ) );
+	#elif defined( PANELS )
+	// Perforated sheet, painted: three fifths metal, and solid from the side.
+	float cover = clamp( 0.58 * max( slant.x, slant.y ), 0.0, 1.0 );
+	#elif defined( LATTICE )
+	// A scaffold: standards every two and a half metres, ledgers every metre and a half, a brace across each bay.
+	vec2 bay = vec2( 2.5, 1.5 ), tube = min( vec2( 0.052 ) * slant, bay ); float run = normalize( bay ).y;
+	float cover = 1.0 - ( 1.0 - strips( vWeave.x, w.x, tube.x, bay.x ) ) * ( 1.0 - strips( vWeave.y - 0.2, w.y, tube.y, bay.y ) ) * ( 1.0 - 0.9 * strips( vWeave.x * run + vWeave.y * normalize( bay ).x, dot( w, vec2( run, normalize( bay ).x ) ), 0.05 * max( slant.x, slant.y ), 2.0 * bay.x * run ) );
 	#else
 	float mesh = 1.0 - ( 1.0 - strips( q.x, max( wq.x, 0.002 ), min( d.x, PITCH_M ), PITCH_M ) ) * ( 1.0 - strips( q.y, max( wq.y, 0.002 ), min( d.y, PITCH_M ), PITCH_M ) );
 	float cable = strips( vWeave.y - 0.1, w.y, min( CABLE_M * slant.y, CABLES_M ), CABLES_M );
@@ -55,7 +62,7 @@ void main() {
 	// Zinc, dull and pale: the sun on round wires, and the sky.
 	float sun = max( 0.0, uSunWorld.y > 0.9 ? 0.35 : 0.3 + 0.35 * abs( dot( normalize( uSunWorld.xz ), n.xz ) ) );
 	vec3 light = mix( uSkyDown, uSkyUp, 0.55 ) * 0.62 + vec3( 1.0, 0.94, 0.86 ) * sun * ( 1.0 - 0.72 * uWet );
-	vec3 zinc = vec3( 0.36, 0.37, 0.375 ) * mix( 1.0, 0.72, uWet );
+	vec3 zinc = uTint * mix( 1.0, 0.72, uWet );
 	gl_FragColor = vec4( zinc * light, cover );
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>
@@ -69,8 +76,8 @@ function postGeometry(high, lean) {
 	return g;
 }
 
-const veil = (defines = {}) => new THREE.ShaderMaterial({
-  uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uSunWorld: forest.uSunWorld, uSkyUp: forest.uSkyUp, uSkyDown: forest.uSkyDown, uWet: wet.uWet, ...storm },
+export const veil = (defines = {}, tint = [0.36, 0.37, 0.375]) => new THREE.ShaderMaterial({
+  uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uTint: { value: new THREE.Color(...tint) }, uSunWorld: forest.uSunWorld, uSkyUp: forest.uSkyUp, uSkyDown: forest.uSkyDown, uWet: wet.uWet, ...storm },
   defines: { WIRE_M: WIRE, PITCH_M: PITCH, CABLE_M: CABLE, CABLES_M: CABLES, ...defines }, vertexShader: VERTEX, fragmentShader: FRAGMENT, fog: true, transparent: true, depthWrite: false, side: THREE.DoubleSide,
 });
 
@@ -83,6 +90,13 @@ function ribbon(points, s, rows, base) {
     if (i) for (let k = 0; k + 1 < n; k++) index.push(first - n + k, first + k, first + 1 + k, first - n + k, first + 1 + k, first - n + 1 + k);
   });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(at), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(turn), 3)); g.setAttribute('weave', new THREE.BufferAttribute(new Float32Array(weave), 2)); g.setIndex(index);
+  return g;
+}
+/** A flat piece of it between corners [x, y, z], with its place on the weave [along, up] at each. */
+export function veilSheet(corners, weave) {
+  const [a, b, c] = corners, u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(corners.flat(), 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(corners.flatMap(() => n), 3)); g.setAttribute('weave', new THREE.Float32BufferAttribute(weave.flat(), 2));
+  g.setIndex(corners.slice(2).flatMap((_, i) => [0, i + 1, i + 2]));
   return g;
 }
 const lengths = (points) => { let along = 0; return points.map((p, i) => (along += i ? Math.hypot(p.x - points[i - 1].x, p.z - points[i - 1].z) : 0)); };

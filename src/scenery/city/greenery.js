@@ -13,7 +13,8 @@ const TAU = Math.PI * 2, rnd = (a, b) => a + rand() * (b - a);
 const ROOM = { rain: [6.2, 8.6], street: [2.9, 3.7], young: [1.5, 1.8], palm: [2.4, 3.6], shrub: [0.8, 1], hedge: [0.3, 0.5], bougainvillea: [0.6, 0.8] };
 const UP = new THREE.Vector3(0, 1, 0);
 
-export function plantTown(group, plan, armco, farBank = [], keepOff = []) {
+/** @param {object} o  farBank: [x, z] of trees across the bay; flowers: [x, y, z] on the footbridge; keepOff: (x, z) => whether it is taken */
+export function plantTown(group, plan, armco, { farBank = [], flowers = [], keepOff = [] } = {}) {
   beginStream('town trees');
   const forest = makeForest(group, 'town'), kinds = forest.species.map(({ name }) => name), sites = [], grid = new Map();
   const cell = (x, z) => Math.floor(x / 12) * 4096 + Math.floor(z / 12);
@@ -90,6 +91,8 @@ export function plantTown(group, plan, armco, farBank = [], keepOff = []) {
   row('bougainvillea', IN, 670, 780, 2.3, 7, { spread: 0.2, miss: 0.25 }); row('shrub', OUT, 1060, 1300, 2.6, 5, { spread: 0.3, miss: 0.35 });
   const [gx, gz] = onGrid(-279, 90); for (let k = 0; k < 6; k++) plant('palm', gx + k * 9, gz - k * 1.7, { spread: 0.4 });
 
+  // The footbridge's troughs.
+  for (const [x, y, z] of flowers) if (rand() > 0.06) sites.push({ x: x + rnd(-0.06, 0.06), y: y - 0.05, z: z + rnd(-0.06, 0.06), kind: kinds.indexOf('bougainvillea'), size: rnd(0.72, 1.12), slim: rnd(0.9, 1.1), yaw: rand() * TAU, up: UP, tint: [1, 1, 1].map((v) => v * rnd(0.88, 1.1)), crowd: 0 });
   // The green edge of the far bank.
   for (const [x, z] of farBank) sites.push({ x, y: -0.05, z, kind: kinds.indexOf(rand() < 0.35 ? 'rain' : 'street'), size: rnd(0.8, 1.35), slim: 1, yaw: rand() * TAU, up: UP, tint: [1, 1, 1].map((v) => v * rnd(0.85, 1.1)), crowd: 0 });
   forest.plant(sites);

@@ -10,6 +10,7 @@ import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
 import { makeRandom } from './scenery/rng.js';
@@ -25,6 +26,21 @@ function patch(source, from, to) {
 // edge. Three ships 0.2, which skips most edges on this game's dark road and
 // foliage; below about 0.1 the search starts working on texture grain.
 const EDGE_STEP = 0.125;
+
+/**
+ * Three's bloom, but no pixel may light up its surroundings by itself. The sun
+ * in a boat's window half a mile off is thousands of times brighter than paper
+ * and one pixel wide: blurred as it is, it makes a hard-edged square of light.
+ */
+export class GlowPass extends UnrealBloomPass {
+  constructor(size, strength, radius, threshold) {
+    super(size, strength, radius, threshold);
+    const m = this.materialHighPassFilter;
+    m.fragmentShader = patch(m.fragmentShader, 'vec3 luma =', `float peak = max( texel.r, max( texel.g, texel.b ) );
+			texel.rgb = peak < 1e5 ? texel.rgb * min( 1.0, 30.0 / max( peak, 1e-3 ) ) : vec3( 0.0 );
+			vec3 luma =`);
+  }
+}
 
 /**
  * Tone-map and encode the frame, then anti-alias the result onto the screen.

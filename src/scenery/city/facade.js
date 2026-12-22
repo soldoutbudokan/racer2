@@ -49,6 +49,10 @@ export const LOOKS = {
   shophouse: { ...plain, hole: [0.44, 0.44, 0.55, 0.62], depth: 0.2, frame: 0.06, panes: [2, 3], wall: 0xffffff, rough: 0.9, trim: 0xe8e4d8, arch: 1, dirt: 0.7, blinds: 0.1, lit: 0.1 },
   shutter: { ...plain, hole: [0.5, 0.5, 0.75, 0.6], depth: 0.12, frame: 0.045, panes: [2, 14], wall: 0xffffff, rough: 0.9, glass: 0x1d2f2b, mirror: 0.02, trim: 0x4a7268, dirt: 0.7, blinds: 0, lit: 0 },
   render: { ...plain, hole: [0.62, 0.62, 0.95, 0.5], depth: 0.18, frame: 0.06, panes: [2, 1], wall: 0xffffff, rough: 0.9, trim: 0xd9d8d2, dirt: 0.7 },
+  // Houses in the country: small windows in thick walls, and an arcade.
+  cottage: { ...plain, hole: [0.78, 0.78, 0.95, 0.72], depth: 0.22, frame: 0.075, panes: [2, 2], wall: 0xffffff, rough: 0.92, trim: 0xe4dcc8, dirt: 0.6, blinds: 0.5 },
+  adobe: { ...plain, hole: [0.88, 0.88, 1.15, 1.35], depth: 0.5, frame: 0.08, panes: [2, 2], wall: 0xffffff, rough: 0.95, trim: 0x3d6f80, dirt: 0.8, blinds: 0.3 },
+  arcade: { ...plain, hole: [0.32, 0.32, 0, 0.35], depth: 2.2, frame: 0.06, panes: [2, 1], wall: 0xffffff, rough: 0.92, trim: 0x2c3a33, arch: 2, mode: LOGGIA, dirt: 0.5, blinds: 0.2 },
   // The street front.
   shop: { ...plain, hole: [0.16, 0.16, 0.42, 0.75], depth: 0.28, frame: 0.07, panes: [2, 1], wall: 0x9b968a, glass: 0x10171a, mirror: 0.08, trim: 0x26292a, mode: SHOP, lit: 1, joints: [0.9, 0.45], joint: 0.14 },
   lobby: { ...plain, hole: [0.07, 0.07, 0.1, 0.3], depth: 0.24, frame: 0.06, panes: [2, 2], wall: 0xa9acaa, rough: 0.5, glass: 0x132026, mirror: 0.1, trim: 0x5e6668, mode: SHOP, lit: 0.6 },
@@ -65,14 +69,25 @@ export const LOOKS = {
   roof: solid({ wall: 0x8d8b84, rough: 0.97, dirt: 1 }),
   tiles: solid({ wall: 0xffffff, rough: 0.9, joints: [0.24, 0.33], joint: 0.5, dirt: 0.9 }),
   louvre: { ...plain, hole: [0, 0, 0.07, 0.07], depth: 0.16, frame: 0, wall: 0xa7abaa, rough: 0.5, glass: 0x050607, mirror: 0, trim: 0x0a0b0c, blinds: 0, lit: 0, dirt: 0.3 },
+  // The way up into a stand, and the frame of concrete under one.
+  gate: { ...plain, hole: [0.3, 0.3, 0, 0.42], depth: 2.6, frame: 0, wall: 0xb0aca1, glass: 0x0b0b0b, mirror: 0, trim: 0x0b0b0b, blinds: 0, lit: 0, dirt: 0.7 },
+  frame: { ...plain, hole: [0.34, 0.34, 0.5, 0.5], depth: 3.4, frame: 0, wall: 0xb0aca1, glass: 0x10110f, mirror: 0, trim: 0x10110f, blinds: 0, lit: 0, dirt: 0.8 },
+  // Profiled sheet, and planks of a scaffold deck.
+  ribs25: solid({ wall: 0xffffff, rough: 0.55, joints: [0.25, 0], joint: 0.3, dirt: 0.3 }),
+  planks: solid({ wall: 0xffffff, rough: 0.5, joints: [2.5, 0.25], joint: 0.18, dirt: 0.35 }),
+  // Weatherboard, with windows and without, for what stands outside town.
+  boards: solid({ wall: 0xffffff, rough: 0.92, joints: [2.9, 0.19], joint: 0.4, dirt: 0.7 }),
+  chalet: { ...plain, hole: [0.72, 0.72, 0.9, 0.5], depth: 0.16, frame: 0.075, panes: [2, 2], wall: 0xffffff, rough: 0.92, trim: 0xe4dcc8, joints: [2.9, 0.19], joint: 0.4, dirt: 0.6, blinds: 0.5 },
   // Decks of a car park: a parapet, and the dark behind it.
   decks: { ...plain, hole: [0.2, 0.2, 1.05, 0.45], depth: 3.2, frame: 0, wall: 0xb5b1a6, glass: 0x141513, mirror: 0, trim: 0x141513, blinds: 0, lit: 0, dirt: 0.8, joints: [2.7, 0], joint: 0.2 },
 };
 const NAMES = Object.keys(LOOKS);
 export const lookIndex = Object.fromEntries(NAMES.map((name, i) => [name, i]));
 
+// Eight texels to a kind. A texture, because some phones have room for hardly
+// more than two hundred uniforms.
 const ROWS = 8;
-function table() {
+function lookTexture() {
   const c = new THREE.Color(), list = [];
   const rgb = (hex, a) => { c.set(hex); list.push(new THREE.Vector4(c.r, c.g, c.b, a)); };
   for (const name of NAMES) {
@@ -82,7 +97,8 @@ function table() {
     list.push(new THREE.Vector4(...l.joints, l.joint, l.dirt));
     rgb(l.trim, l.warp); list.push(new THREE.Vector4(l.blinds, l.lit, l.arch, l.mode));
   }
-  return list;
+  const texture = new THREE.DataTexture(new Float32Array(list.flatMap((v) => v.toArray())), ROWS, NAMES.length, THREE.RGBAFormat, THREE.FloatType); texture.needsUpdate = true;
+  return texture;
 }
 
 /** The overall colour of each kind of wall, for pictures taken from far off (skyline.js). */
@@ -118,7 +134,7 @@ vec3 townMirror( const in vec3 dir, const in float blur ) {
 `;
 
 const PARS = /* glsl */`
-uniform vec4 uLook[ ${NAMES.length * ROWS} ];
+uniform highp sampler2D tLook;
 uniform sampler2D gritMap;
 uniform vec3 uSunWorld;
 uniform float uIndoors;
@@ -149,9 +165,9 @@ float under( const in vec2 q, const in float soft ) { return clamp( ( 1.0 - leng
 `;
 
 const FACE = /* glsl */`{
-	int row = int( vPaint.a * 255.0 + 0.5 ) * ${ROWS};
-	vec4 hole = uLook[ row ], back = uLook[ row + 1 ], wall = uLook[ row + 2 ], band = uLook[ row + 3 ];
-	vec4 pane = uLook[ row + 4 ], joint = uLook[ row + 5 ], trim = uLook[ row + 6 ], room = uLook[ row + 7 ];
+	int kind = int( vPaint.a * 255.0 + 0.5 );
+	#define LOOK( i ) texelFetch( tLook, ivec2( i, kind ), 0 )
+	vec4 hole = LOOK( 0 ), back = LOOK( 1 ), wall = LOOK( 2 ), band = LOOK( 3 ), pane = LOOK( 4 ), joint = LOOK( 5 ), trim = LOOK( 6 ), room = LOOK( 7 );
 	vec2 p = vFace, per = vBay.xy;
 	vec2 w = vec2( length( vec2( dFdx( p.x ), dFdy( p.x ) ) ), length( vec2( dFdx( p.y ), dFdy( p.y ) ) ) ) + 1e-4;
 	vec3 N = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz ), V = normalize( cameraPosition - vTown );
@@ -190,7 +206,7 @@ const FACE = /* glsl */`{
 		open = A.x * A.y; glass = G.x * G.y; float lit = K.x * K.y;
 		vec2 span = max( b - a, 0.02 ), size = span / back.zw, home = mix( floor( ( p + s ) / per ), floor( p / per ), shut );
 		vec2 at = p + s - home * per - a;                    // on the back plane, from the corner of the window
-		if ( room.z > 0.0 && room.w < 0.5 ) {
+		if ( room.z > 1.5 || room.z > 0.0 && room.w < 0.5 ) {
 			float r = 0.5 * span.x, soft = ( w.x + w.y ) * 0.5 / r + 0.02; vec2 q = ( at - vec2( r, span.y - r ) ) / r;
 			if ( soft < 1.6 ) { float front = under( q - s / r, soft ); open *= front; glass *= front * under( q, soft ); lit *= front * under( q, soft ) * under( q + l / r, soft ); }
 			else { float mean = 1.0 - 0.215 * r / span.y; open *= mean; glass *= mean; lit *= mean; }
@@ -278,30 +294,31 @@ const FACE = /* glsl */`{
 		N = normalize( N * ( 1.0 - reveal ) + cheek * reveal / max( turned.x * A.y + turned.y * A.x, 1e-3 ) + N * 1e-3 );
 		normal = normalize( ( viewMatrix * vec4( N, 0.0 ) ).xyz );
 	} else townSun = townSky = paint;
+	townSky *= vBay.w; townGlow *= vBay.w;
 	diffuseColor.rgb = vec3( 1.0 );
 	roughnessFactor = mix( wall.a, 0.9, open );
 }`;
 
 /** One material for all of it. */
 export function makeFacadeMaterial() {
-  const grit = makeGritTexture();
+  const grit = makeGritTexture(), looks = lookTexture();
   const material = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, envMapIntensity: 0.5 });
-  material.gritMap = grit;                 // an own property, so taking the circuit down finds and frees it
+  material.gritMap = grit; material.lookMap = looks;      // own properties, so taking the circuit down finds and frees them
   material.userData.means = meanColours;   // its colours are in the paint attribute: how the skyline's plan reads them
-  const uniforms = { uLook: { value: table() }, gritMap: { value: grit }, uSunWorld: forest.uSunWorld, ...storm, ...skyLook, tStreet: town.tStreet, uStreet: town.uStreet, uIndoors: town.uIndoors };
+  const uniforms = { tLook: { value: looks }, gritMap: { value: grit }, uSunWorld: forest.uSunWorld, ...storm, ...skyLook, tStreet: town.tStreet, uStreet: town.uStreet, uIndoors: town.uIndoors };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', /* glsl */`#include <common>
 attribute vec4 face;         // metres along and up the wall, width of a bay, height of a floor
 attribute vec4 paint;        // colour (its root), kind of wall
-attribute float number;      // which building
+attribute float number;      // which building, and after the point the share of the sky it cannot see
 varying vec2 vFace;
 varying vec3 vTown;
 flat varying vec4 vBay;
 flat varying vec4 vPaint;`)
       .replace('#include <project_vertex>', /* glsl */`#include <project_vertex>
-	vFace = face.xy; vBay = vec4( face.zw, number, 0.0 ); vPaint = paint;
+	vFace = face.xy; vBay = vec4( face.zw, floor( number + 1e-3 ), 1.0 - fract( number + 1e-3 ) ); vPaint = paint;
 	vTown = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${PARS}`)

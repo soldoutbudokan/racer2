@@ -15,9 +15,10 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { fractalNoise, smoothstep } from './noise.js';
+import { smoothstep } from './noise.js';
 import { rand } from './rng.js';
-import { addVenueScenery } from './venues.js';
+import { makeTaken } from './clearing.js';
+import { layLanes, resample } from './lanes.js';
 import { layRocks } from './rock.js';
 
 // ---------------------------------------------------------------------------
@@ -78,45 +79,6 @@ const TRACK_ROUTES = [
 // Textures
 // ---------------------------------------------------------------------------
 
-/** Two worn wheel ruts with a grassy strip up the middle. */
-function makeFarmTrackTexture(ground) {
-  const w = 64, h = 256;
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const ctx = c.getContext('2d');
-  const dirt = ground === 'alpine' ? [128, 124, 112] : [122, 104, 76];
-  const img = ctx.createImageData(w, h);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const u = x / w;
-      // ruts at u = 0.26 and 0.74; grass crown between them and at the edges
-      const rut = Math.max(
-        Math.exp(-((u - 0.26) * (u - 0.26)) / 0.006),
-        Math.exp(-((u - 0.74) * (u - 0.74)) / 0.006));
-      const edge = smoothstep(0.34, 0.06, Math.min(u, 1 - u));
-      const crown = Math.exp(-((u - 0.5) * (u - 0.5)) / 0.004);
-      const grass = Math.max(edge, crown * 0.75) * (1 - rut * 0.8);
-      const n = fractalNoise(x / w * 7, y / h * 26, 4);
-      const shade = 0.72 + n * 0.5;
-      const r = (dirt[0] * (1 - grass) + 78 * grass) * shade;
-      const g = (dirt[1] * (1 - grass) + 92 * grass) * shade;
-      const b = (dirt[2] * (1 - grass) + 44 * grass) * shade;
-      const i = (y * w + x) * 4;
-      img.data[i] = Math.min(255, r);
-      img.data[i + 1] = Math.min(255, g);
-      img.data[i + 2] = Math.min(255, b);
-      img.data[i + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 8;
-  return tex;
-}
-
 // ---------------------------------------------------------------------------
 // Placement helpers
 // ---------------------------------------------------------------------------
@@ -150,28 +112,8 @@ function insideCircuit(frames, x, z) {
   return inside;
 }
 
-/**
- * Keep-out for the start-straight infrastructure. addPitComplex builds its
- * model with local +z along the start tangent and local -x on the pit side,
- * and `g.rotation.y = atan2(tan.x, tan.z)` maps local -x onto +left — so the
- * apron, pit wall and garages occupy the +left side of frames[0] from ~60 m
- * before the line to ~120 m after it. Grass growing through a 150 m concrete
- * apron would be the most obvious error this module could make.
- */
-function makeKeepOut(frames, D) {
-  const f0 = frames[0];
-  const ox = f0.pos.x, oz = f0.pos.z;
-  const tx = f0.tan.x, tz = f0.tan.z;
-  const lx = f0.left.x, lz = f0.left.z;
-  const latMax = D.armco + 44;
-  return function keepOut(x, z) {
-    const rx = x - ox, rz = z - oz;
-    const along = rx * tx + rz * tz;
-    if (along < -66 || along > 126) return false;
-    const lat = rx * lx + rz * lz;
-    return lat > -2 && lat < latMax;
-  };
-}
+/** Off whatever stands beside the road, with room to walk round it. */
+function makeKeepOut(D) { const taken = makeTaken(D.built ?? []); return (x, z) => taken(x, z, 7); }
 
 /**
  * Conservative seating height.
@@ -336,13 +278,6 @@ function localMat(base, lx, ly, lz, rotZ = 0) {
 }
 
 /** Resample an authored polyline to roughly-even world spacing. */
-function resample(worldPts, spacing) {
-  if (worldPts.length < 2) return worldPts;
-  const curve = new THREE.CatmullRomCurve3(worldPts, false, 'catmullrom', 0.5);
-  const len = curve.getLength();
-  const n = Math.max(2, Math.round(len / spacing));
-  return curve.getSpacedPoints(n);
-}
 
 // ---------------------------------------------------------------------------
 // Layer: hedgerows, fences, gates, telegraph routes
@@ -612,84 +547,18 @@ function addAlpineRocks(scene, frames, D, keepOut, terrain, count) {
 // ---------------------------------------------------------------------------
 
 function addFarmTracks(scene, frames, D, ground, cfg) {
-  const { stats, keepOut, terrain } = cfg;
-  const routes = shuffled(TRACK_ROUTES).slice(0, cfg.trackCount);
-  const mirror = rand() < 0.5 ? 1 : -1;
-  const clearance = D.armco + 26;
-  const HW = 1.75;
-  const parts = [];
-
-  for (const route of routes) {
-    const world = route.map(([u, v]) => new THREE.Vector3(
-      stats.cx + u * mirror * stats.hx, 0, stats.cz + v * stats.hz));
-    const pts = resample(world, 5);
-
-    // Split into runs of consecutive valid samples; a run needs 3+ points to
-    // be worth building.
-    let run = [];
-    const runs = [];
-    for (const p of pts) {
-      const ok = !keepOut(p.x, p.z) && !insideCircuit(frames, p.x, p.z) &&
-                 distToTrack(frames, p.x, p.z) > clearance;
-      if (ok) run.push(p);
-      else { if (run.length > 3) runs.push(run); run = []; }
+  const { stats, keepOut, terrain } = cfg, clearance = D.armco + 26, mirror = rand() < 0.5 ? 1 : -1;
+  // Of each route, the stretches that stay well outside the circuit; and the
+  // lanes that lead to the buildings beside it.
+  const runs = (D.lanes ?? []).map((points) => points.filter((p) => distToTrack(frames, p.x, p.z) > D.armco + 8));
+  for (const route of shuffled(TRACK_ROUTES).slice(0, cfg.trackCount)) {
+    let run = []; const end = () => { if (run.length > 3) runs.push(run); run = []; };
+    for (const p of resample(route.map(([u, v]) => new THREE.Vector3(stats.cx + u * mirror * stats.hx, 0, stats.cz + v * stats.hz)), 5)) {
+      if (!keepOut(p.x, p.z) && !insideCircuit(frames, p.x, p.z) && distToTrack(frames, p.x, p.z) > clearance) run.push(p); else end();
     }
-    if (run.length > 3) runs.push(run);
-
-    for (const r of runs) {
-      const positions = [];
-      const uvs = [];
-      const indices = [];
-      let along = 0;
-      for (let i = 0; i < r.length; i++) {
-        const p = r[i];
-        const a = r[Math.max(0, i - 1)], b = r[Math.min(r.length - 1, i + 1)];
-        const dx = b.x - a.x, dz = b.z - a.z;
-        const l = Math.hypot(dx, dz) || 1;
-        // right = up x dir
-        const rx = dz / l, rz = -dx / l;
-        if (i > 0) along += r[i].distanceTo(r[i - 1]);
-        const y = terrain.height(p.x, p.z);
-        // Crowned cross-section: the outer lip is dropped well below the
-        // ground so the terrain MESH (11 m cells, chording under the smooth
-        // height field) can never cut a floating edge out of the ribbon.
-        const cols = [
-          [-HW, -0.34], [-HW * 0.72, 0.045], [HW * 0.72, 0.045], [HW, -0.34],
-        ];
-        for (let k = 0; k < 4; k++) {
-          positions.push(p.x + rx * cols[k][0], y + cols[k][1], p.z + rz * cols[k][0]);
-          uvs.push((cols[k][0] / HW) * 0.5 + 0.5, along / 9);
-        }
-      }
-      for (let i = 0; i < r.length - 1; i++) {
-        for (let k = 0; k < 3; k++) {
-          const a = i * 4 + k, b = a + 1, c = a + 4, d = c + 1;
-          // (a, c, b) / (b, c, d) — the winding terrain.js uses for an
-          // up-facing tensor grid. Get this backwards and the track is
-          // invisible from above, which reads as "it didn't build".
-          indices.push(a, c, b, b, c, d);
-        }
-      }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-      g.setIndex(indices);
-      g.computeVertexNormals();
-      parts.push(g);
-    }
+    end();
   }
-
-  if (!parts.length) return;
-  const merged = parts.length === 1 ? parts[0] : mergeGeometries(parts);
-  if (!merged) return;
-  const mesh = new THREE.Mesh(merged, new THREE.MeshStandardMaterial({
-    map: makeFarmTrackTexture(ground),
-    roughness: 0.99, metalness: 0, envMapIntensity: 0.3,
-  }));
-  mesh.receiveShadow = true;
-  mesh.castShadow = false;
-  mesh.name = 'farmTracks';
-  scene.add(mesh);
+  layLanes(scene, runs, terrain.height, ground);
 }
 
 // ---------------------------------------------------------------------------
@@ -710,7 +579,7 @@ export function planFields(frames, D, ground) {
   const src = D.terrain;
   // Everything downstream seats on this, never on the raw field (see makeSeat).
   const terrain = { height: makeSeat(src), slope: (x, z) => src.slope(x, z) };
-  const keepOut = makeKeepOut(frames, D), stats = circuitStats(frames);
+  const keepOut = makeKeepOut(D), stats = circuitStats(frames);
   const cfg = {
     stats, keepOut, terrain, allowHedge: ground !== 'alpine',
     lineCount: 4, routeCount: 1, trackCount: ground === 'alpine' ? 1 : 2, hedgeCap: 680, postCap: 340,
@@ -745,6 +614,5 @@ export function addGroundCover(scene, frames, D, { ground, geos = [], cfg }) {
   if (cfg) {
     if (ground === 'alpine') addAlpineRocks(scene, frames, D, cfg.keepOut, cfg.terrain, Math.round(460 * Math.max(0.65, Math.min(1.35, cfg.stats.lap / 1400))));
     addFarmTracks(scene, frames, D, ground, cfg);
-  }
-  addVenueScenery(scene, frames, D);
+  } else if (D.lanes?.length) layLanes(scene, D.lanes, D.terrain.height, ground);
 }

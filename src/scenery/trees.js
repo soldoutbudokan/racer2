@@ -12,6 +12,7 @@
  * What the trees look like, near and far, is forest/index.js.
  */
 import * as THREE from 'three';
+import { makeTaken } from './clearing.js';
 import { fractalNoise } from './noise.js';
 import { rand, beginStream } from './rng.js';
 import { makeForest } from './forest/index.js';
@@ -61,9 +62,10 @@ export function distanceField(frames, bounds) {
  *   nearMin - closest to the centreline (overrides band[0])
  *   hedges  - places for a bush along the field lines (groundcover.js)
  *   terrain - from scenery/terrain.js, or null
+ *   built   - ground that is taken (clearing.js)
  * @returns the forest (forest/index.js); its `show` runs before every view
  */
-export function scatterTrees(group, frames, { type = 'broadleaf', count = 600, band = [35, 800], nearMin = band[0], hedges = [], terrain = null }) {
+export function scatterTrees(group, frames, { type = 'broadleaf', count = 600, band = [35, 800], nearMin = band[0], hedges = [], terrain = null, built = [] }) {
   const wood = WOODS[type], extent = band[1], S = wood.spacing;
   beginStream('tree shapes');
   const forest = makeForest(group, type), { species } = forest;
@@ -75,9 +77,9 @@ export function scatterTrees(group, frames, { type = 'broadleaf', count = 600, b
   const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
   const halfX = Math.max(extent, (maxX - minX) / 2 + 220), halfZ = Math.max(extent, (maxZ - minZ) / 2 + 220);
   const bounds = { minX: (minX + maxX) / 2 - halfX, maxX: (minX + maxX) / 2 + halfX, minZ: (minZ + maxZ) / 2 - halfZ, maxZ: (minZ + maxZ) / 2 + halfZ };
-  const fromTrack = distanceField(frames, bounds);
+  const fromTrack = distanceField(frames, bounds), onBuilt = makeTaken(built);
   const allowed = (x, z, margin = 0) => x > bounds.minX && x < bounds.maxX && z > bounds.minZ && z < bounds.maxZ
-    && fromTrack(x, z) >= nearMin + margin && (!terrain || terrain.slope(x, z) <= wood.steepest);
+    && fromTrack(x, z) >= nearMin + margin && !onBuilt(x, z, 7) && (!terrain || terrain.slope(x, z) <= wood.steepest);
 
   const trees = species.map((s, i) => ({ ...s, i })).filter((s) => !s.under), bushes = species.map((s, i) => ({ ...s, i })).filter((s) => s.under);
   const choose = (list) => { let r = rand() * list.reduce((sum, s) => sum + s.share, 0); return (list.find((s) => (r -= s.share) <= 0) ?? list[0]).i; };

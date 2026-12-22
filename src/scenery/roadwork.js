@@ -39,7 +39,6 @@
 import * as THREE from 'three';
 import {
   smoothstep, fractalNoise, hashFn, makeNoiseTexture,
-  hideFromOverridePasses,
 } from './noise.js';
 import { rand } from './rng.js';
 import { rainNoise } from '../rain/noise.js';
@@ -47,7 +46,7 @@ import { rainNoise } from '../rain/noise.js';
 // track.js lifts the road mesh by this much; kerbs and skid marks are built in
 // absolute world y, so they add it back to stay welded to the asphalt. If the
 // road's position.y ever changes, change this with it.
-const ROAD_LIFT = 0.010;
+export const ROAD_LIFT = 0.010;
 
 // Crown fall from the centreline to the road edge, in metres. Grows with the
 // road's width but caps out — the 20 m oval would otherwise push its edge
@@ -847,109 +846,6 @@ export function buildKerbCollision(frames, offsetIn, width, sideSign, active, ar
     }
   }
   return chunks;
-}
-
-// ---------------------------------------------------------------------------
-// Skid marks
-// ---------------------------------------------------------------------------
-
-/**
- * Rubber laid down at the heavy corners. Several passes per corner at slightly
- * different lines (no two drivers brake in the same place), each fading in and
- * out along its length via per-vertex alpha, plus the occasional locked-front
- * mark that runs straight on while the racing line turns in.
- *
- * It rides the camber like everything else, and hides from the GTAO prepass —
- * a transparent decal has no business writing depth into the AO buffer.
- */
-export function addSkidMarks(scene, frames, curvature, lineOffset, arcLens) {
-  const n = frames.length;
-  const hw = roadHalfWidth;
-
-  const marks = [];
-  let i = 0;
-  while (i < n) {
-    if (curvature[i] > 0.004) {
-      let j = i;
-      while (j < n && curvature[j] > 0.0016) j++;
-      marks.push([Math.max(0, i - 12), Math.min(n - 1, j + 5)]);
-      i = j + 12;
-    } else i++;
-  }
-  if (!marks.length) return;
-
-  const positions = [];
-  const colors = [];
-  const indices = [];
-
-  const strip = (i0, i1, latAt, halfW, dark, taperIn) => {
-    const base = positions.length / 3;
-    const span = Math.max(1, i1 - i0);
-    for (let k = i0; k <= i1; k++) {
-      const f = frames[k];
-      const u = (k - i0) / span;
-      // Rubber is heaviest under the load and evaporates at both ends.
-      const a = dark * smoothstep(0, taperIn, u) * (1 - smoothstep(0.72, 1, u));
-      const lat = latAt(k, u);
-      for (const s of [+1, -1]) {
-        const l = lat + s * halfW;
-        positions.push(
-          f.pos.x + f.left.x * l,
-          ROAD_LIFT + roadCrownY(l, hw) + 0.006,
-          f.pos.z + f.left.z * l
-        );
-        // Black, so the blend only ever takes light away. The material is
-        // unlit: a mark with any brightness of its own glows in shade.
-        colors.push(0, 0, 0, a);
-      }
-      if (k > i0) {
-        const v = base + (k - i0) * 2;
-        indices.push(v - 2, v, v - 1, v - 1, v, v + 1);
-      }
-    }
-  };
-
-  for (let mi = 0; mi < marks.length; mi++) {
-    const [i0, i1] = marks[mi];
-    const passes = 2 + (hashFn(i0, mi) > 0.5 ? 1 : 0);
-    for (let p = 0; p < passes; p++) {
-      const drift = (hashFn(i0 + p * 13, mi * 3.7) - 0.5) * 1.5;
-      const dark = 0.16 + hashFn(p, i0) * 0.20;
-      for (const tyre of [-0.86, 0.86]) {
-        strip(i0, i1, (k) => lineOffset[k] + tyre + drift, 0.15 + hashFn(i0, p) * 0.02,
-              dark, 0.18);
-      }
-    }
-    // A locked front wheel: the mark keeps the entry line while the car turns.
-    if (hashFn(i0, 91.7) > 0.55) {
-      const l0 = lineOffset[i0];
-      const len = Math.min(i1 - i0, 14);
-      strip(i0, i0 + len, (k, u) => l0 * (1 - u * 0.35) + 0.9, 0.17, 0.30, 0.06);
-    }
-  }
-
-  if (!positions.length) return;
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
-  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(colors), 4));
-  g.setIndex(indices.length > 65535 ? new THREE.Uint32BufferAttribute(indices, 1)
-                                    : new THREE.Uint16BufferAttribute(indices, 1));
-  g.computeVertexNormals();
-  g.computeBoundingSphere();
-
-  const mat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    vertexColors: true,        // 4-component colour → per-vertex alpha
-    transparent: true,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -3,
-    polygonOffsetUnits: -3,
-  });
-  const mesh = new THREE.Mesh(g, mat);
-  mesh.renderOrder = 2;
-  hideFromOverridePasses(mesh);
-  scene.add(mesh);
 }
 
 // ---------------------------------------------------------------------------

@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { forest } from '../forest/crownLight.js';
 
-const WHITE = [0.76, 0.755, 0.73], GLASS = [0.018, 0.026, 0.033], TEAK = [0.36, 0.24, 0.14], NAVY = [0.022, 0.045, 0.1], STEEL = [0.42, 0.43, 0.44], CLOTH = [0.05, 0.11, 0.25], RED = [0.34, 0.035, 0.028], GREEN = [0.03, 0.13, 0.09];
+const WHITE = [0.76, 0.755, 0.73], GLASS = [0.045, 0.062, 0.075], TEAK = [0.36, 0.24, 0.14], NAVY = [0.022, 0.045, 0.1], STEEL = [0.42, 0.43, 0.44], CLOTH = [0.05, 0.11, 0.25], RED = [0.34, 0.035, 0.028], GREEN = [0.03, 0.13, 0.09];
 
 function shell() {
   const at = [], tint = [];
@@ -41,7 +41,7 @@ function hull(s, { long, wide, stern, bow, full = 3, rake = 1.6, side = WHITE, s
 function motorYacht() {
   const s = shell(); hull(s, { long: 17, wide: 4.7, stern: 1.25, bow: 2.1 });
   // The cabin, its dark band of windows, and the open bridge above.
-  s.block([1.2, 1.95, -4.6, 4.7], [1.62, 1.9, -4.6, 4.2], WHITE); s.block([1.62, 1.87, -4.5, 4.15], [2.36, 1.62, -4.3, 2.5], GLASS); s.block([2.36, 1.72, -6.2, 2.7], [2.56, 1.72, -6.2, 2.5], WHITE);
+  s.block([1.2, 1.95, -4.6, 4.7], [1.62, 1.9, -4.6, 4.2], WHITE); s.block([1.62, 1.87, -4.5, 4.15], [2.36, 1.62, -4.3, 2.5], GLASS); for (const z of [-3.2, -1.7, -0.2, 1.3]) for (const k of [-1, 1]) s.face([[k * 1.885, 1.62, z], [k * 1.885, 1.62, z + 0.14], [k * 1.635, 2.36, z + 0.1], [k * 1.635, 2.36, z - 0.04]], WHITE); s.block([2.36, 1.72, -6.2, 2.7], [2.56, 1.72, -6.2, 2.5], WHITE);
   s.block([2.56, 1.5, -4.4, 1.3], [3.05, 1.42, -4.4, 0.75], WHITE, TEAK); s.block([3.05, 1.3, 0.35, 0.65], [3.4, 1.2, 0.0, 0.25], GLASS);
   for (const k of [-1, 1]) s.block([2.56, 0.09, -3.5, -2.9], [4.2, 0.09, -4.1, -3.7], WHITE);
   s.block([4.1, 1.5, -4.2, -3.5], [4.24, 1.5, -4.2, -3.5], WHITE); s.block([4.24, 0.32, -4.1, -3.6], [4.46, 0.24, -4.0, -3.7], WHITE);

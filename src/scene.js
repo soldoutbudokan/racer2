@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { GRAPHICS, renderPixelRatio, createGraphicsController } from './graphics.js';
-import { DepthAOPass, FinishPass } from './postfx.js';
+import { DepthAOPass, FinishPass, GlowPass } from './postfx.js';
 import { createSky, SKY_DEFAULTS } from './sky.js';
 import { createWeather } from './rain/index.js';
 import { STORM_FALLOFF } from './rain/shared.js';
@@ -347,7 +346,7 @@ export function createScene(canvas) {
     keepDepth();
     if (preset === 'high' && !gtao) {
       gtao = new DepthAOPass(scene, camera);
-      bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.12, 0.5, 1.05);
+      bloom = new GlowPass(new THREE.Vector2(1, 1), 0.12, 0.5, 1.05);
       composer.insertPass(gtao, 1);
       composer.insertPass(bloom, 2);
     } else if (preset !== 'high' && gtao) {

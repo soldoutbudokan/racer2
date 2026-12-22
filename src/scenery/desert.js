@@ -8,6 +8,7 @@
  * water lies longest, everything grows thicker and the junipers stand.
  */
 import * as THREE from 'three';
+import { makeTaken } from './clearing.js';
 import { makeForest } from './forest/index.js';
 import { addMesas } from './mesas.js';
 import { fractalNoise, smoothstep } from './noise.js';
@@ -28,7 +29,7 @@ export function addDesert(group, frames, D) {
   const { terrain } = D, height = (x, z) => (terrain ? terrain.height(x, z) : 0);
   const xs = frames.map((f) => f.pos.x), zs = frames.map((f) => f.pos.z);
   const bounds = { minX: Math.min(...xs) - REACH, maxX: Math.max(...xs) + REACH, minZ: Math.min(...zs) - REACH, maxZ: Math.max(...zs) + REACH };
-  const near = distanceField(frames, bounds);
+  const near = distanceField(frames, bounds), taken = makeTaken(D.built ?? []);
 
   beginStream('mesas');
   const formations = addMesas(group, frames, D, (x, z) => { let d = Infinity; for (const f of frames) d = Math.min(d, (f.pos.x - x) ** 2 + (f.pos.z - z) ** 2); return Math.sqrt(d); });
@@ -36,7 +37,7 @@ export function addDesert(group, frames, D) {
 
   // ---- fallen rock ----
   beginStream('rocks');
-  const spots = [], lay = (x, z, size) => { if (near(x, z) > D.armco + 4 + 1.8 * size && !under(x, z)) spots.push({ x, y: height(x, z), z, size }); };
+  const spots = [], lay = (x, z, size) => { if (near(x, z) > D.armco + 4 + 1.8 * size && !under(x, z) && !taken(x, z, 1.5 + 1.8 * size)) spots.push({ x, y: height(x, z), z, size }); };
   // What rolled farthest off each formation.
   for (const F of formations) for (let i = 0, n = 9 + F.reach * 0.22; i < n; i++) {
     const a = rand() * TAU; let r = F.reach; while (r > 1 && F.over(F.x + Math.cos(a) * r, F.z + Math.sin(a) * r) < -1e3) r -= 2;
@@ -56,7 +57,7 @@ export function addDesert(group, frames, D) {
   beginStream('scrub');
   const sites = [], up = new THREE.Vector3(0, 1, 0);
   const stand = (x, z, name, size, tint) => sites.push({ x, y: height(x, z) - 0.03, z, kind: kind(name), size, slim: rnd(0.86, 1.16), yaw: rand() * TAU, up: up.clone().set(rnd(-0.06, 0.06), 1, rnd(-0.06, 0.06)).normalize(), crowd: 0, tint });
-  const free = (x, z, margin) => near(x, z) > D.armco + margin && !under(x, z);
+  const free = (x, z, margin) => near(x, z) > D.armco + margin && !under(x, z) && !taken(x, z, 1 + margin);
   const TINTS = { sage: [[1, 1, 1], [0.9, 0.98, 0.92], [1.12, 1.08, 0.98]], creosote: [[1, 1, 1], [1.18, 1.08, 0.8]], broom: [[1, 1, 1], [1.24, 1.1, 0.78]], straw: [[1, 1, 1], [1.14, 1.04, 0.86], [0.88, 0.84, 0.8]], dead: [[1, 1, 1], [0.8, 0.78, 0.78]], pear: [[1, 1, 1], [0.94, 1, 1.02]], juniper: [[1, 1, 1], [1.1, 1.02, 0.84], [0.86, 0.94, 0.9]] };
   const tinted = (name) => { const t = TINTS[name][Math.floor(rand() * TINTS[name].length)], b = rnd(0.86, 1.14); return t.map((c) => c * b); };
   const wash = (x, z) => 1 - smoothstep(0.02, 0.085, Math.abs(fractalNoise(x / 150 + 7, z / 150 - 3, 3) - 0.5));

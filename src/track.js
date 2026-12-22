@@ -1,29 +1,29 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import {
-  smoothstep, fractalNoise, makeNoiseTexture,
-  hideFromOverridePasses,
-} from './scenery/noise.js';
+import { fractalNoise, makeNoiseTexture } from './scenery/noise.js';
 import { makeTerrain } from './scenery/terrain.js';
 import { makeLand } from './scenery/ground/land.js';
 import { makeGroundMap } from './scenery/ground/map.js';
 import { makeMeadow } from './scenery/ground/meadow.js';
 import { prepaintGround } from './scenery/ground/textures.js';
+import { addRubber } from './scenery/ground/rubber.js';
 import { makeStripMaterial } from './scenery/ground/strip.js';
 import { addDistantMountains, countryStart } from './scenery/mountains.js';
 import { CLOUDS } from './scenery/clouds.js';
 import { scatterTrees } from './scenery/trees.js';
 import { addDesert } from './scenery/desert.js';
-import { addArmco, addTireStacks } from './scenery/barriers.js';
-import { addGrandstands, addPitComplex } from './scenery/stands.js';
+import { addArmco } from './scenery/barriers.js';
+import { dressCircuit } from './scenery/trackside/index.js';
+import { clearVegetation } from './scenery/clearing.js';
+import { laneSites, resample } from './scenery/lanes.js';
+import { makeLap } from './scenery/lap.js';
 import { planFields, addGroundCover } from './scenery/groundcover.js';
-import { addMesas } from './scenery/mesas.js';
 import { addTown } from './scenery/city/index.js';
 import {
-  roadCrownY, buildRoadGeometry, buildEdgeLineGeometry, buildKerb3DGeometry,
+  buildRoadGeometry, buildEdgeLineGeometry, buildKerb3DGeometry,
   buildKerbCollision,
-  addSkidMarks, makeKerbMaterial,
+  makeKerbMaterial,
 } from './scenery/roadwork.js';
 import { makeAsphaltMaterial } from './scenery/ground/asphalt.js';
 import { rand, seedCircuit, beginStream } from './scenery/rng.js';
@@ -130,11 +130,7 @@ export function createTrack(scene, world, materials, def) {
   road.userData.wet = 'asphalt';
   group.add(road);
 
-  // Skid marks at the heavy corners, following the groove.
-  if (theme.skid !== false) {
-    beginStream('skid');
-    addSkidMarks(group, frames, curvature, lineOffset, arcLens);
-  }
+  if (theme.skid !== false) addRubber(group, frames, curvature, lineOffset, arcLens, { half: ROAD_WIDTH / 2 });
 
   // White edge lines flush with the actual road edge
   const lineMat = new THREE.MeshStandardMaterial({
@@ -220,40 +216,27 @@ export function createTrack(scene, world, materials, def) {
   // Painted starting grid behind the line, seated on the same crown.
   addStartingGrid(group, frames[0], ROAD_WIDTH);
 
-  // Start/finish gantry (carries the five-column start-light rig)
-  const startLights = addStartGantry(group, frames[0], ROAD_WIDTH);
+  // The five columns of start lights; the gantry they hang from is trackside's.
+  const startLights = addStartLights(group, frames[0]);
 
   // ---- Outer barrier (visual) — style varies by circuit ----
   beginStream('barrier');
   // A town brings walls of its own.
   if (!theme.town) addArmco(group, frames, ARMCO_OFFSET, { style: theme.barrier || 'armco', terrain });
 
-  // Tire stacks at high-curvature corner exits
-  if (theme.tireStacks) {
-    beginStream('tireStacks');
-    addTireStacks(group, frames, curvature, ARMCO_OFFSET - 1.4);
-  }
-
-  // Sponsor boards behind the barrier
-  if (theme.sponsors) {
-    beginStream('sponsors');
-    addSponsorBoards(group, frames, ARMCO_OFFSET + 1.6);
-  }
-
-  // Pit complex + debris fencing along the main straight
-  // D: complex slides out on wide circuits
-  const firstBuilding = group.children.length;
-  if (theme.pit) { beginStream('pit'); addPitComplex(group, frames[0], D); }
-  if (theme.catchFence) addCatchFence(group, frames, D);
-
-  // Brake-distance marker boards before the heavy corners
-  if (theme.brakeMarkers) addBrakeMarkers(group, frames, curvature, D);
+  // ---- What people have put up for the race ----
+  const firstBuilding = group.children.length, lap = makeLap(frames, ARMCO_OFFSET);
+  const trackside = theme.town ? null : dressCircuit(group, lap, theme, D);
+  const footprints = trackside?.footprints ?? [], venues = trackside?.venues ?? [];
+  D.lanes = (trackside?.lanes ?? []).map((points) => resample(points.map(([x, z]) => new THREE.Vector3(x, 0, z)), 4));
+  D.built = [...footprints, ...venues, ...laneSites(D.lanes)];
+  group.userData.pitFootprints = footprints; group.userData.venueFootprints = venues;
 
   // ---- Scenery (theme-selected) ----
   beginStream('groundCover');
   const fields = planFields(frames, D, theme.ground || 'grass');
   const shade = (cover) => { terrain.shade(cover); map?.wood(cover); };
-  let forest = theme.trees ? scatterTrees(group, frames, { ...theme.trees, hedges: fields.hedges, terrain: { ...terrain, shade } }) : null;
+  let forest = theme.trees ? scatterTrees(group, frames, { ...theme.trees, hedges: fields.hedges, terrain: { ...terrain, shade }, built: D.built }) : null;
   const meadow = land && theme.ground !== 'sand' ? makeMeadow(group, { land, terrain }) : null;
   let country = null;
   const standing = scene.userData.shade;             // standingShade.js
@@ -261,18 +244,16 @@ export function createTrack(scene, world, materials, def) {
   // The trees near a camera are models, and grass stands only near it: both
   // are put in place before each view. What the GPU draws for itself once, it
   // draws before the first.
-  scene.onBeforeRender = (renderer, _scene, camera) => { country?.show(renderer); forest?.show(renderer, camera); meadow?.show(camera); standing?.show(renderer); mirrored?.show(renderer); town?.show(renderer); };
-  const town = theme.town ? addTown(group, frames, D) : null;
+  scene.onBeforeRender = (renderer, _scene, camera) => { country?.show(renderer); forest?.show(renderer, camera); meadow?.show(camera); standing?.show(renderer); mirrored?.show(renderer); trackside?.show(renderer); town?.show(renderer); };
+  const town = theme.town ? addTown(group, frames, D, lap, theme) : null;
   if (town) forest = town.forest;
   if (theme.crosswalks) addCrosswalks(group, frames, curvature, ROAD_WIDTH);
   if (theme.mountains) { beginStream('mountains'); country = addDistantMountains(group, theme.mountains, terrain); }
-  if (theme.grandstands) { beginStream('grandstands'); addGrandstands(group, frames, D); }
   if (theme.desert) forest = addDesert(group, frames, D);
   if (theme.farmland) { beginStream('farmland'); addFarmland(group, frames, D); }
-  if (theme.huts) { beginStream('huts'); addAlpineHuts(group, frames, D); }
-  if (theme.marshals) addMarshalPosts(group, frames, curvature, D);
   beginStream('fieldwork');
   addGroundCover(group, frames, D, fields);
+  clearVegetation(group, [...footprints, ...venues]);
   if (map) for (const o of group.children.slice(firstBuilding)) map.build(o);
   // Physics walls along the barrier line
   buildBarrierPhysics(world, frames, ARMCO_OFFSET, materials, bodies);
@@ -503,133 +484,6 @@ function makeStartFinishTexture() {
   return tex;
 }
 
-// ---------- Scenery textures ----------
-function makeCrowdTexture() {
-  const w = 256, h = 64;
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#23262b'; ctx.fillRect(0, 0, w, h);
-  for (let i = 0; i < 1400; i++) {
-    const x = rand() * w, y = rand() * h;
-    const hue = Math.floor(rand() * 360);
-    ctx.fillStyle = `hsl(${hue},${40 + rand() * 40}%,${45 + rand() * 30}%)`;
-    ctx.fillRect(x, y, 2, 2);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-// A handful of faux sponsor logos (geometric mark + wordmark).
-function makeSponsorTextures() {
-  const words = ['VELOCE', 'APEX', 'NITRO', 'AERO', 'TORQUE', 'VORTEX', 'RACE1', 'FLUX'];
-  const bg = ['#e8e8ea', '#101418', '#c41e1e', '#1e40af', '#059669', '#f5b301', '#0891b2', '#7c3aed'];
-  return words.map((word, i) => {
-    const w = 512, h = 80;
-    const c = document.createElement('canvas');
-    c.width = w; c.height = h;
-    const ctx = c.getContext('2d');
-    ctx.fillStyle = bg[i % bg.length]; ctx.fillRect(0, 0, w, h);
-    const fg = (i % bg.length) === 0 || (i % bg.length) === 5 ? '#16181d' : '#f4f6f8';
-    // geometric mark
-    ctx.fillStyle = fg;
-    ctx.beginPath();
-    ctx.moveTo(20, 60); ctx.lineTo(50, 18); ctx.lineTo(70, 18); ctx.lineTo(40, 60);
-    ctx.closePath(); ctx.fill();
-    ctx.fillRect(58, 18, 14, 42);
-    ctx.font = 'bold 50px Arial Black, Arial';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(word, 100, 44);
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 8;
-    return tex;
-  });
-}
-
-// Long parapet branding strip.
-function makeBannerTexture(text) {
-  const w = 2048, h = 64;
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#15181d'; ctx.fillRect(0, 0, w, h);
-  // checker ends
-  for (const x0 of [0, w - 96]) {
-    for (let x = 0; x < 6; x++) {
-      for (let y = 0; y < 4; y++) {
-        ctx.fillStyle = (x + y) % 2 ? '#e8e8e8' : '#15181d';
-        ctx.fillRect(x0 + x * 16, y * 16, 16, 16);
-      }
-    }
-  }
-  ctx.fillStyle = '#e8eaee';
-  ctx.font = 'bold 40px Arial Black, Arial';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.letterSpacing = '14px';
-  ctx.fillText(text, w / 2, h / 2 + 2);
-  ctx.fillStyle = '#c41e1e';
-  ctx.fillRect(w / 2 - 460, h - 8, 920, 4);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
-}
-
-// Brake-distance board (white field, red number).
-function makeMarkerTexture(label) {
-  const c = document.createElement('canvas');
-  c.width = 256; c.height = 192;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#f2f3f5'; ctx.fillRect(0, 0, 256, 192);
-  ctx.strokeStyle = '#c41e1e'; ctx.lineWidth = 14;
-  ctx.strokeRect(7, 7, 242, 178);
-  ctx.fillStyle = '#c41e1e';
-  ctx.font = 'bold 104px Arial Black, Arial';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label, 128, 102);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
-}
-
-// Back of a trackside hoarding: weathered galvanised sheet with panel seams
-// and two horizontal support rails — what cameras behind the board see.
-function makeBoardBackTexture() {
-  const w = 512, h = 96;
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#7e8288'; ctx.fillRect(0, 0, w, h);
-  // vertical sheet panels with a dark seam between each
-  for (let x = 0; x < w; x += 64) {
-    ctx.fillStyle = (x / 64) % 2 ? '#787c82' : '#83878d';
-    ctx.fillRect(x, 0, 64, h);
-    ctx.fillStyle = 'rgba(30,32,36,0.45)';
-    ctx.fillRect(x, 0, 2, h);
-  }
-  // rain-grime streaks running down the sheets
-  for (let i = 0; i < 90; i++) {
-    const x = rand() * w;
-    ctx.fillStyle = `rgba(40,44,48,${0.04 + rand() * 0.08})`;
-    ctx.fillRect(x, 0, 1 + rand() * 3, h);
-  }
-  // two horizontal steel rails with a catch-light above and shadow below
-  for (const y of [h * 0.26, h * 0.74]) {
-    ctx.fillStyle = '#565a60'; ctx.fillRect(0, y - 4, w, 9);
-    ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(0, y - 4, w, 2);
-    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(0, y + 5, w, 2);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
-}
-
 // ---------- Scenery ----------
 
 // Ground height at a world point, or 0 when the circuit has no terrain object
@@ -685,166 +539,6 @@ function rectClearOfTrack(frames, px, pz, hw, hd, margin) {
   return true;
 }
 
-function addCatchFence(scene, frames, D) {
-  // Galvanised posts + dark woven-wire mesh: real debris fencing reads as a
-  // faint grey veil, not white plastic tape.
-  const postMat = new THREE.MeshStandardMaterial({
-    color: 0x3f4449, roughness: 0.55, metalness: 0.75,
-  });
-  const meshMat = new THREE.MeshStandardMaterial({
-    color: 0x24272b,
-    roughness: 0.8,
-    metalness: 0.3,
-    transparent: true,
-    opacity: 0.22,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-
-  // Collect frames on the start straight by arc distance from the line
-  // (−55 m behind it to +135 m past it), whatever its world position — the
-  // old world-coordinate test only matched circuits whose straight sat at x≈0.
-  const arcs = computeArcLengths(frames);
-  const total = arcs[frames.length - 1] +
-    frames[0].pos.distanceTo(frames[frames.length - 1].pos);
-  const idxs = [];
-  for (let i = 0; i < frames.length; i++) {
-    if (arcs[i] < 135 || arcs[i] > total - 55) idxs.push(i);
-  }
-  if (!idxs.length) return;
-
-  // The straight crosses the lap seam, so the collected indices form up to
-  // two contiguous runs. Stitch quads within a run only: a quad bridging the
-  // gap spanned the whole straight with flipped winding, and the averaged
-  // normals at the seam rendered as a solid black slab in the fence.
-  const runs = [];
-  let run = [idxs[0]];
-  for (let k = 1; k < idxs.length; k++) {
-    if (idxs[k] === idxs[k - 1] + 1) run.push(idxs[k]);
-    else { runs.push(run); run = [idxs[k]]; }
-  }
-  runs.push(run);
-  // If the runs meet across the frame-array seam, join them into one so the
-  // fence has no gap at the start line.
-  if (runs.length > 1) {
-    const first = runs[0], last = runs[runs.length - 1];
-    if (first[0] === 0 && last[last.length - 1] === frames.length - 1) {
-      runs[0] = last.concat(first);
-      runs.pop();
-    }
-  }
-
-  const postGeo = new THREE.BoxGeometry(0.14, 3.1, 0.14);
-  const posts = new THREE.InstancedMesh(postGeo, postMat, idxs.length * 2);
-  posts.castShadow = true;
-  const m4 = new THREE.Matrix4();
-  const q4 = new THREE.Quaternion();
-  const s4 = new THREE.Vector3(1, 1, 1);
-  let pi = 0;
-
-  for (const sign of [+1, -1]) {
-    for (const runIdxs of runs) {
-      const positions = [];
-      const normals = [];
-      const indices = [];
-      let vi = 0;
-      for (let k = 0; k < runIdxs.length; k++) {
-        const f = frames[runIdxs[k]];
-        const p = f.pos.clone().add(f.left.clone().multiplyScalar(sign * (D.armco + 0.45)));
-        if (k % 2 === 0) {
-          q4.setFromEuler(new THREE.Euler(0, Math.atan2(f.tan.x, f.tan.z), 0));
-          m4.compose(new THREE.Vector3(p.x, 1.55, p.z), q4, s4);
-          posts.setMatrixAt(pi++, m4);
-        }
-        positions.push(p.x, 0.85, p.z, p.x, 3.05, p.z);
-        // Analytic normal facing back at the track — averaging face normals
-        // is what let the seam quad zero them out.
-        const nx = -sign * f.left.x, nz = -sign * f.left.z;
-        normals.push(nx, 0, nz, nx, 0, nz);
-        if (k > 0) indices.push(vi - 2, vi, vi - 1, vi - 1, vi, vi + 1);
-        vi += 2;
-      }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
-      g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(normals), 3));
-      g.setIndex(indices);
-      const fence = new THREE.Mesh(g, meshMat);
-      // Keep the translucent weave out of the GTAO prepass, where it would
-      // land as an opaque wall and darken everything seen through it.
-      hideFromOverridePasses(fence);
-      scene.add(fence);
-    }
-  }
-  posts.count = pi;
-  posts.instanceMatrix.needsUpdate = true;
-  scene.add(posts);
-}
-
-// 100 m / 50 m braking boards before the heaviest corners.
-function addBrakeMarkers(scene, frames, curvature, D) {
-  const n = frames.length;
-  const zones = [];
-  let i = 0;
-  while (i < n) {
-    if (curvature[i] > 0.0045) {
-      let j = i, peak = 0;
-      while (j < n && curvature[j] > 0.002) { peak = Math.max(peak, curvature[j]); j++; }
-      if (j - i > 6) zones.push({ i0: i, peak });
-      i = j + 10;
-    } else i++;
-  }
-  zones.sort((a, b) => b.peak - a.peak);
-
-  const postMat = new THREE.MeshStandardMaterial({ color: 0x5a5e63, roughness: 0.7, metalness: 0.4 });
-  // Shared back panel — plain weathered white, so the board is finished from
-  // behind instead of showing a mirrored unlit number.
-  const backMat = new THREE.MeshStandardMaterial({ color: 0xc9cbcd, roughness: 0.75, metalness: 0 });
-  const boardGeo = new THREE.PlaneGeometry(1.15, 0.85);
-  for (const z of zones.slice(0, 5)) {
-    // outside of the corner
-    const t1 = frames[z.i0].tan;
-    const t2 = frames[(z.i0 + 4) % n].tan;
-    const crossY = t1.x * t2.z - t1.z * t2.x;
-    const sign = crossY > 0 ? +1 : -1;
-    for (const dist of [100, 50]) {
-      // Walk back along the centreline by arc length (frames are ~2.2 m
-      // apart, but never assume it).
-      let fi = z.i0, walked = 0;
-      while (walked < dist) {
-        const prev = (fi - 1 + n) % n;
-        walked += frames[fi].pos.distanceTo(frames[prev].pos);
-        fi = prev;
-      }
-      const f = frames[fi];
-      const pos = f.pos.clone().add(f.left.clone().multiplyScalar(sign * (D.armco - 1.6)));
-      const yaw = Math.atan2(f.tan.x, f.tan.z);
-      const board = new THREE.Mesh(
-        boardGeo,
-        new THREE.MeshStandardMaterial({
-          map: makeMarkerTexture(String(dist)), roughness: 0.5, metalness: 0,
-        })
-      );
-      board.position.set(pos.x, 1.5, pos.z);
-      // PlaneGeometry faces local +z; approaching drivers are behind this
-      // frame, so the numbered face must look AGAINST the travel tangent.
-      board.rotation.y = yaw + Math.PI;
-      board.name = 'brake-marker-face';
-      board.userData.approachTangent = f.tan.toArray();
-      board.castShadow = true;
-      scene.add(board);
-      // Sit the back panel a couple of centimetres behind the face so the
-      // two planes never z-fight.
-      const back = new THREE.Mesh(boardGeo, backMat);
-      back.position.set(pos.x + Math.sin(yaw) * 0.02, 1.5, pos.z + Math.cos(yaw) * 0.02);
-      back.rotation.y = yaw;
-      scene.add(back);
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.1, 0.08), postMat);
-      post.position.set(pos.x, 0.55, pos.z);
-      scene.add(post);
-    }
-  }
-}
-
 // ---------- Track features ----------
 
 function addStartingGrid(scene, startFrame, roadWidth) {
@@ -880,7 +574,7 @@ function addStartingGrid(scene, startFrame, roadWidth) {
   }
 }
 
-function addStartGantry(scene, startFrame, road) {
+function addStartLights(scene, startFrame) {
   const yaw = Math.atan2(startFrame.tan.x, startFrame.tan.z);
   const center = startFrame.pos.clone().add(startFrame.tan.clone().multiplyScalar(8));
 
@@ -893,84 +587,7 @@ function addStartGantry(scene, startFrame, road) {
     color: 0x23262b, roughness: 0.55, metalness: 0.6,
   });
 
-  const H = 8.6;                              // height of the truss centre
-  const pillarOffset = road / 2 + 2.6;
-  const SPAN = pillarOffset * 2;
-
-  // Lattice towers each side: 4 corner chords + cross braces.
-  for (const sx of [-1, 1]) {
-    for (const ox of [-0.35, 0.35]) {
-      for (const oz of [-0.35, 0.35]) {
-        const chord = new THREE.Mesh(new THREE.BoxGeometry(0.12, H, 0.12), steel);
-        chord.position.set(sx * pillarOffset + ox, H / 2, oz);
-        chord.castShadow = true;
-        group.add(chord);
-      }
-    }
-    for (let y = 1; y < H - 0.5; y += 1.4) {
-      const brace = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.1, 0.08), steel);
-      brace.position.set(sx * pillarOffset, y, 0.35);
-      brace.rotation.z = 0.62;
-      group.add(brace);
-      const brace2 = brace.clone();
-      brace2.rotation.z = -0.62;
-      brace2.position.z = -0.35;
-      group.add(brace2);
-    }
-  }
-
-  // Horizontal truss box across the road: 4 chords + diagonals.
-  for (const oy of [-0.4, 0.4]) {
-    for (const oz of [-0.4, 0.4]) {
-      const chord = new THREE.Mesh(new THREE.BoxGeometry(SPAN + 1, 0.12, 0.12), steel);
-      chord.position.set(0, H + oy, oz);
-      chord.castShadow = true;
-      group.add(chord);
-    }
-  }
-  const diagCount = 12;
-  for (let i = 0; i < diagCount; i++) {
-    const x = -SPAN / 2 + (i + 0.5) * (SPAN / diagCount);
-    for (const oz of [-0.4, 0.4]) {
-      const d = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.05, 0.07), steel);
-      d.position.set(x, H, oz);
-      d.rotation.z = (i % 2 ? 1 : -1) * 0.75;
-      group.add(d);
-    }
-  }
-
-  // Checkered banner hanging from the truss.
-  const bannerTex = (() => {
-    const c = document.createElement('canvas');
-    c.width = 512; c.height = 64;
-    const ctx = c.getContext('2d');
-    ctx.fillStyle = '#101317'; ctx.fillRect(0, 0, 512, 64);
-    for (let x = 0; x < 32; x++) {
-      for (let y = 0; y < 2; y++) {
-        if ((x + y) % 2 === 0) continue;
-        ctx.fillStyle = '#e8e8e8';
-        ctx.fillRect(x * 16, y * 16, 16, 16);
-      }
-    }
-    ctx.fillStyle = '#e8eaee';
-    ctx.font = 'bold 26px Arial Black, Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText('RACER GRAND PRIX', 256, 54);
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  })();
-  const banner = new THREE.Mesh(
-    new THREE.PlaneGeometry(SPAN - 2, 1.1),
-    new THREE.MeshStandardMaterial({ map: bannerTex, side: THREE.DoubleSide, roughness: 0.6 })
-  );
-  banner.position.set(0, H - 1.0, 0);
-  // A PlaneGeometry faces +Z, and the gantry group is yawed so +Z is the
-  // track's DIRECTION OF TRAVEL — i.e. away from the cars approaching the
-  // line. Un-rotated, every driver reads "XIRP DNARG RECAR" through the back
-  // of the cloth. Turn it to face oncoming traffic.
-  banner.rotation.y = Math.PI;
-  group.add(banner);
+  const H = 8.6;                              // height of the truss centre (trackside.js)
 
   // Start-light rig, hung off the FRONT chord of the truss (z −0.42) so it
   // hangs clear of the banner plane at z 0 rather than through it. Five
@@ -1099,68 +716,6 @@ function addStartGantry(scene, startFrame, road) {
       return lampMats.filter((m) => m.emissiveIntensity > 0).length;
     },
   };
-}
-
-function addSponsorBoards(scene, frames, offset) {
-  const logos = makeSponsorTextures();
-  const faceMats = logos.map((map) => new THREE.MeshStandardMaterial({
-    map, roughness: 0.5, metalness: 0.1,
-  }));
-  // The frame doubles as the board's back panel — galvanised sheet with
-  // visible support rails, so from behind it reads as a built hoarding
-  // rather than a flat untextured slab.
-  const frameMat = new THREE.MeshStandardMaterial({
-    map: makeBoardBackTexture(), roughness: 0.78, metalness: 0.25,
-  });
-  const legMat = new THREE.MeshStandardMaterial({
-    color: 0x4a4e54, roughness: 0.7, metalness: 0.4,
-  });
-  const boardGeo = new THREE.BoxGeometry(8, 1.2, 0.16);
-  // Slightly oversized frame behind the face gives the hoarding a lip.
-  const frameGeo = new THREE.BoxGeometry(8.4, 1.6, 0.12);
-  // Chunky posts near the panel ends, sunk into the ground — the old 0.12 m
-  // legs vanished at any distance and left the panel "floating" on the grass.
-  const legGeo = new THREE.BoxGeometry(0.24, 2.1, 0.24);
-  // One board site every ~60 m of lap (about 22 on the original 1.3 km
-  // layouts), a third of which are skipped below.
-  const N = Math.max(12, Math.round(frames.length / 27));
-  const step = Math.floor(frames.length / N);
-  for (let i = 0; i < frames.length; i += step) {
-    if (rand() < 0.35) continue;
-    const f = frames[i];
-    const sign = rand() < 0.5 ? +1 : -1;
-    const pos = f.pos.clone().add(f.left.clone().multiplyScalar(sign * offset));
-    // A hoarding is 8 m of panel running ALONG the track with its face turned
-    // to the racing surface. `yaw` (the direction of travel) put the box's
-    // 8 m X axis ACROSS the track — the boards stuck out of the barrier like
-    // fins and aimed their logos down the road at nobody. Face inward instead:
-    // the panel's +Z is the inward normal, so X ends up along the track.
-    const yaw = Math.atan2(-sign * f.left.x, -sign * f.left.z);
-    const mat = faceMats[Math.floor(rand() * faceMats.length)];
-    const board = new THREE.Mesh(boardGeo, mat);
-    board.position.set(pos.x, 1.45, pos.z);
-    board.rotation.y = yaw;
-    board.castShadow = true;
-    board.receiveShadow = true;
-    scene.add(board);
-    const frame = new THREE.Mesh(frameGeo, frameMat);
-    frame.position.set(pos.x, 1.45, pos.z);
-    frame.rotation.y = yaw;
-    frame.translateZ(-0.05);
-    frame.castShadow = true;
-    scene.add(frame);
-    // Posts sit close to the panel ends so nothing overhangs unsupported.
-    for (const sx of [-3.7, 3.7]) {
-      const leg = new THREE.Mesh(legGeo, legMat);
-      const sideOffset = new THREE.Vector3(
-        f.tan.x * sx, 0, f.tan.z * sx
-      );
-      leg.position.set(pos.x + sideOffset.x, 0.9, pos.z + sideOffset.z);
-      leg.rotation.y = yaw;
-      leg.castShadow = true;
-      scene.add(leg);
-    }
-  }
 }
 
 // ---------- Kerb physics ----------
@@ -1318,6 +873,7 @@ function addCrosswalks(scene, frames, curvature, road) {
       const cw = new THREE.Mesh(roadMarkingGeometry(f, road - 1.4, 3.0, road / 2), mat);
       cw.name = 'road-marking-crosswalk';
       cw.receiveShadow = true;
+      cw.userData.wet = 'paint';
       scene.add(cw);
       placed++;
       cooldown = 40;
@@ -1325,8 +881,8 @@ function addCrosswalks(scene, frames, curvature, road) {
   }
 }
 
-// Working farmland around the national circuit: crop-field patches, barns
-// with silos, and hay-bale clusters — countryside instead of infinite lawn.
+// Working farmland around the oval: crop-field patches and hay bales. The
+// farms themselves are trackside/places.js.
 function addFarmland(scene, frames, D) {
   const cropDefs = [
     { tint: [0.72, 0.58, 0.28], rows: 34 },   // ripe wheat stubble
@@ -1404,41 +960,6 @@ function addFarmland(scene, frames, D) {
     }
   }
 
-  // Barns + silos on a couple of the further fields.
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0x8e2f24, roughness: 0.8 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0x4c4f54, roughness: 0.6, metalness: 0.3 });
-  const siloMat = new THREE.MeshStandardMaterial({ color: 0xb8bcbe, roughness: 0.45, metalness: 0.5 });
-  let barns = 0;
-  for (const fl of fields) {
-    if (barns >= 3) break;
-    if (distToTrack(frames, fl.px, fl.pz) < 90) continue;
-    const bx = fl.px + fl.w / 2 - 12, bz = fl.pz + fl.d / 2 - 10;
-    if (!rectClearOfTrack(frames, bx, bz, 8, 6, D.armco + 6)) continue;
-    const g = new THREE.Group();
-    const walls = new THREE.Mesh(new THREE.BoxGeometry(9, 4.2, 6), wallMat);
-    walls.position.y = 2.1;
-    walls.castShadow = walls.receiveShadow = true;
-    g.add(walls);
-    for (const rs of [+1, -1]) {
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.18, 3.8), roofMat);
-      slab.position.set(0, 5.15, rs * 1.62);
-      slab.rotation.x = rs * 0.55;
-      slab.castShadow = true;
-      g.add(slab);
-    }
-    const silo = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.7, 7, 12), siloMat);
-    silo.position.set(6.6, 3.5, -1);
-    silo.castShadow = true;
-    g.add(silo);
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(1.7, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), siloMat);
-    cap.position.set(6.6, 7, -1);
-    g.add(cap);
-    g.position.set(bx, groundY(D, bx, bz), bz);
-    g.rotation.y = (rand() < 0.5 ? 0 : Math.PI / 2) + (rand() - 0.5) * 0.1;
-    scene.add(g);
-    barns++;
-  }
-
   // Hay bales dotted through the nearer fields.
   const baleGeo = new THREE.CylinderGeometry(0.75, 0.75, 1.3, 10);
   baleGeo.rotateZ(Math.PI / 2);
@@ -1465,100 +986,3 @@ function addFarmland(scene, frames, D) {
   scene.add(bales);
 }
 
-// A few timber chalets tucked against the treeline of the pass road.
-function addAlpineHuts(scene, frames, D) {
-  const timberMat = new THREE.MeshStandardMaterial({ color: 0x6b4f33, roughness: 0.9 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0x3f3833, roughness: 0.8 });
-  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x8a8a86, roughness: 0.95 });
-  let built = 0;
-  for (let tries = 0; tries < 80 && built < 4; tries++) {
-    const i = (rand() * frames.length) | 0;
-    const f = frames[i];
-    const sign = rand() < 0.5 ? +1 : -1;
-    const setback = 34 + rand() * 70;
-    const px = f.pos.x + f.left.x * sign * setback;
-    const pz = f.pos.z + f.left.z * sign * setback;
-    if (!rectClearOfTrack(frames, px, pz, 4.5, 4, D.armco + 5)) continue;
-    const g = new THREE.Group();
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.5, 4.5), stoneMat);
-    plinth.position.y = 0.25;
-    g.add(plinth);
-    const body = new THREE.Mesh(new THREE.BoxGeometry(5.0, 2.5, 4.2), timberMat);
-    body.position.y = 1.75;
-    body.castShadow = body.receiveShadow = true;
-    g.add(body);
-    for (const rs of [+1, -1]) {
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.16, 2.9), roofMat);
-      slab.position.set(0, 3.75, rs * 1.18);
-      slab.rotation.x = rs * 0.52;
-      slab.castShadow = true;
-      g.add(slab);
-    }
-    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.2, 0.5), stoneMat);
-    chimney.position.set(1.4, 4.1, 0);
-    g.add(chimney);
-    g.position.set(px, groundY(D, px, pz), pz);
-    // gable end roughly faces the road
-    g.rotation.y = Math.atan2(f.left.x, f.left.z) + (rand() - 0.5) * 0.4;
-    scene.add(g);
-    built++;
-  }
-}
-
-// Marshal posts at the heavy corners: a white hut, an orange roof, a flag —
-// the small human infrastructure a licensed circuit actually has.
-function addMarshalPosts(scene, frames, curvature, D) {
-  const n = frames.length;
-  const zones = [];
-  let i = 0;
-  while (i < n) {
-    if (curvature[i] > 0.0045) {
-      let j = i, peak = 0;
-      while (j < n && curvature[j] > 0.002) { peak = Math.max(peak, curvature[j]); j++; }
-      if (j - i > 6) zones.push({ i0: i, peak });
-      i = j + 10;
-    } else i++;
-  }
-  zones.sort((a, b) => b.peak - a.peak);
-
-  const hutMat = new THREE.MeshStandardMaterial({ color: 0xe4e2da, roughness: 0.85 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0xd2622a, roughness: 0.7 });
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x53575d, roughness: 0.5, metalness: 0.5 });
-  const flagMat = new THREE.MeshStandardMaterial({
-    color: 0xe07020, emissive: 0x983c08, emissiveIntensity: 0.25,
-    side: THREE.DoubleSide, roughness: 0.8,
-  });
-  let placedCount = 0;
-  for (const z of zones) {
-    if (placedCount >= 8) break;
-    const idx = (z.i0 - 6 + n) % n;
-    const f = frames[idx];
-    const t1 = frames[(idx - 1 + n) % n].tan;
-    const t2 = frames[(idx + 1) % n].tan;
-    const crossY = t1.x * t2.z - t1.z * t2.x;
-    const sign = crossY > 0 ? +1 : -1;      // outside of the corner
-    const px = f.pos.x + f.left.x * sign * (D.armco + 3.4);
-    const pz = f.pos.z + f.left.z * sign * (D.armco + 3.4);
-    if (distToTrack(frames, px, pz) < D.armco + 2.4) continue;
-    const g = new THREE.Group();
-    const hut = new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.2, 2.1), hutMat);
-    hut.position.y = 1.1;
-    hut.castShadow = hut.receiveShadow = true;
-    g.add(hut);
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.14, 2.4), roofMat);
-    roof.position.y = 2.28;
-    roof.castShadow = true;
-    g.add(roof);
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 3.6, 6), poleMat);
-    pole.position.set(1.5, 1.8, 0);
-    g.add(pole);
-    const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.55), flagMat);
-    flag.position.set(1.95, 3.3, 0);
-    g.add(flag);
-    g.position.set(px, 0, pz);
-    // door faces the racing surface
-    g.rotation.y = Math.atan2(-sign * f.left.x, -sign * f.left.z);
-    scene.add(g);
-    placedCount++;
-  }
-}
