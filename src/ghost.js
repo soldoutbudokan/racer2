@@ -150,13 +150,26 @@ export function createGhostCar(scene, archetype, color) {
   const visual = buildVisualCar(archetype, color, { hubLocalY: stance.hubLocalY });
   visual.shadow.visible = false;
 
-  const tint = new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.45);
-  const veil = new THREE.MeshStandardMaterial({
-    color: tint, roughness: 0.45, metalness: 0,
-    emissive: tint, emissiveIntensity: 0.25,
+  // Tinted glass: clear where it faces you and denser toward the outline, with
+  // just enough light from above to show the shape.
+  const veil = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.35),
     transparent: true, opacity: GHOST_OPACITY,
     depthWrite: false, depthFunc: THREE.LessEqualDepth,
   });
+  veil.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSkin, vEye;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvSkin = normalMatrix * normal; vEye = - mvPosition.xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSkin, vEye;')
+      .replace('#include <map_fragment>', /* glsl */`
+	vec3 skin = normalize( vSkin );
+	float turned = 1.0 - abs( dot( skin, normalize( vEye ) ) );
+	diffuseColor.rgb *= 0.62 + 0.38 * skin.y;
+	diffuseColor.a *= 0.55 + 1.25 * turned * turned;`);
+  };
+  veil.customProgramCacheKey = () => 'ghost';
   const depth = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true, depthWrite: true });
 
   // Everything hangs off one carrier posed at the chassis origin; the wheels
