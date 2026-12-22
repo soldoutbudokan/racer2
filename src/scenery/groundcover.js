@@ -528,7 +528,7 @@ function buildLogPiles(frames, D, ctx, cfg, count) {
 // Layer: alpine boulders and scree
 // ---------------------------------------------------------------------------
 
-function addAlpineRocks(scene, frames, D, keepOut, terrain, count) {
+function addAlpineRocks(scene, frames, D, keepOut, terrain, count, leave) {
   // Boulders sit anywhere; scree collects where the ground is steep, which is
   // what makes it read as fallen rock rather than sprinkled pebbles.
   const spots = clumpedBand(frames, keepOut, count, {
@@ -538,7 +538,9 @@ function addAlpineRocks(scene, frames, D, keepOut, terrain, count) {
   layRocks(scene, 'alpineRock', spots.map(({ x, z }) => {
     // steep ground => lots of small scree; flat ground => the odd big boulder
     const steep = Math.min(1, (terrain.slope ? terrain.slope(x, z) : 0) * 3.2), scree = rand() < 0.35 + steep * 0.5;
-    return { x, y: terrain.height(x, z), z, size: scree ? 0.16 + rand() * 0.34 : 0.7 + Math.pow(rand(), 1.8) * 2.1 };
+    const size = scree ? 0.16 + rand() * 0.34 : 0.7 + Math.pow(rand(), 1.8) * 2.1;
+    if (size > 0.4) leave?.(x, z, size * 1.05 + 0.3);
+    return { x, y: terrain.height(x, z), z, size };
   }), 'alpine');
 }
 
@@ -601,7 +603,7 @@ export function planFields(frames, D, ground) {
  * @param {object} D              { road, kerb, runoff, armco, terrain }
  * @param {object} fields         from planFields
  */
-export function addGroundCover(scene, frames, D, { ground, geos = [], cfg }) {
+export function addGroundCover(scene, frames, D, { ground, geos = [], cfg }, leave) {
   if (geos.length) {
     const mesh = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({
       vertexColors: true, roughness: 0.9, metalness: 0.05, envMapIntensity: 0.35,
@@ -612,7 +614,7 @@ export function addGroundCover(scene, frames, D, { ground, geos = [], cfg }) {
     scene.add(mesh);
   }
   if (cfg) {
-    if (ground === 'alpine') addAlpineRocks(scene, frames, D, cfg.keepOut, cfg.terrain, Math.round(460 * Math.max(0.65, Math.min(1.35, cfg.stats.lap / 1400))));
+    if (ground === 'alpine') addAlpineRocks(scene, frames, D, cfg.keepOut, cfg.terrain, Math.round(460 * Math.max(0.65, Math.min(1.35, cfg.stats.lap / 1400))), leave);
     addFarmTracks(scene, frames, D, ground, cfg);
   } else if (D.lanes?.length) layLanes(scene, D.lanes, D.terrain.height, ground);
 }

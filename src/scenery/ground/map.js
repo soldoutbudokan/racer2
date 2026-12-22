@@ -3,7 +3,8 @@
  * grass on it read this to know what is where:
  *
  *   r  metres beyond the paved edge (tarmac, kerb or painted strip)
- *   g  metres inside the edge of a gravel trap
+ *   g  metres inside the edge of a gravel trap; seven outside it, where there
+ *      is none, stands for the foot of something the mower has gone round
  *   b  how bare the ground is: 0 whole turf, 1 earth
  *   a  metres behind the barrier
  *
@@ -22,6 +23,7 @@ uniform vec4 uGround;
 vec4 groundAt( const in vec2 p ) {
 	return texture2D( tGround, ( p - uGround.xy ) * uGround.zw ) * vec4( 32.0, 16.0, 1.0, 16.0 ) - vec4( 4.0, 8.0, 0.0, 8.0 );
 }
+float unmown( const in vec4 here ) { return smoothstep( - 7.8, - 7.2, here.g ) * ( 1.0 - smoothstep( - 6.4, - 5.6, here.g ) ); }
 `;
 
 /**
@@ -98,6 +100,15 @@ export function makeGroundMap(frames, { half, beside, armco, line, traps = [] })
       for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) {
         const o = (j * W + i) * 4 + 2, c = cover(x0 + (i + 0.5) * cell, z0 + (j + 0.5) * cell);
         if (c > 0) data[o] = Math.max(data[o], c * 235);
+      }
+      texture.needsUpdate = true;
+    },
+    /** Something stands at x, z that a mower goes round: a post, a rock, a tree. */
+    leave(x, z, r) {
+      const n = Math.ceil(r / cell + 0.5), ci = Math.floor((x - x0) / cell), cj = Math.floor((z - z0) / cell);
+      for (let j = cj - n; j <= cj + n; j++) for (let i = ci - n; i <= ci + n; i++) {
+        if (i < 1 || j < 1 || i >= W - 1 || j >= H - 1 || Math.hypot(x0 + (i + 0.5) * cell - x, z0 + (j + 0.5) * cell - z) > r + 0.5 * cell) continue;
+        const o = (j * W + i) * 4; if (data[o] > 36) data[o + 1] = Math.max(data[o + 1], 18);
       }
       texture.needsUpdate = true;
     },

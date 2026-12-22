@@ -130,26 +130,37 @@ export function creased(position, index, extra = {}, degrees = 34) {
 
 // ---------------------------------------------------------------- boulders
 
-// A block: what is left inside a dozen or so planes it has split along, its
-// edges worn round and its faces chipped. About a metre from middle to side.
-function block({ detail, planes, sharp, chips }) {
-  const cuts = [];
-  for (let tries = 0; cuts.length < planes && tries < 400; tries++) {
-    const y = 1 - 2 * rand(), a = rand() * Math.PI * 2, s = Math.sqrt(1 - y * y), n = new THREE.Vector3(Math.cos(a) * s, y, Math.sin(a) * s);
-    if (cuts.every((c) => c.n.dot(n) < 0.8)) cuts.push({ n, h: 0.66 + 0.3 * rand() });
-  }
+// A block that has come off a wall. Rock splits along three sets of joints that
+// cross nearly square, so it starts as a rough box; then corners have broken
+// off it, and its faces have flaked in steps. About a metre from middle to side.
+function block({ detail, corners, sharp, chips }) {
+  const cuts = [], turn = new THREE.Quaternion().setFromEuler(new THREE.Euler((rand() - 0.5) * 0.7, 0, (rand() - 0.5) * 0.7));
+  const cut = (x, y, z, h) => cuts.push({ n: new THREE.Vector3(x, y, z).normalize().applyQuaternion(turn), h });
+  const skew = () => (rand() - 0.5) * 0.44;
+  for (const [x, y, z, h] of [[1, 0, 0, 0.84], [0, 1, 0, 0.60], [0, 0, 1, 0.72]]) for (const side of [1, -1]) cut(x * side + skew(), y * side + skew(), z * side + skew(), h * (0.82 + 0.3 * rand()));
+  for (let i = 0; i < corners; i++) { const a = rand() * Math.PI * 2, up = 0.75 * rand() ** 0.7 * (rand() < 0.8 ? 1 : -1); cut(Math.cos(a), up, Math.sin(a), 0.66 + 0.24 * rand()); }
+  // Where it is depends on every cut near that spot, so an edge is as round as
+  // `sharp` makes it, and so is the way the surface faces there: lit from that,
+  // the triangles do not show.
   const seed = rand() * 50, ball = new THREE.IcosahedronGeometry(1, detail);
   ball.deleteAttribute('normal'); ball.deleteAttribute('uv');
-  const g = mergeVertices(ball, 1e-4), at = g.getAttribute('position'), d = new THREE.Vector3();
+  const g = mergeVertices(ball, 1e-4), at = g.getAttribute('position'), d = new THREE.Vector3(), normal = new Int8Array(at.count * 4), out = new THREE.Vector3();
   for (let i = 0; i < at.count; i++) {
-    d.fromBufferAttribute(at, i).normalize();
-    let sum = 0; for (const { n, h } of cuts) { const c = d.dot(n); if (c > 0.05) sum += Math.exp(-sharp * h / c); }
-    let r = Math.min(1.3, -Math.log(sum) / sharp);
-    r *= 1 + chips * (fractalNoise(d.x * 2.6 + seed + d.y * 1.7, d.z * 2.6 - seed + d.y * 2.3, 3) - 0.5);
+    d.fromBufferAttribute(at, i).normalize(); out.set(0, 0, 0);
+    let sum = 0; cuts.forEach(({ n, h }, k) => {
+      const c = d.dot(n); if (c <= 0.05) return;
+      // No edge runs quite straight, no face is quite flat.
+      const wander = 1 + chips * (fractalNoise(d.x * 2.4 + seed + k * 7.1, d.z * 2.4 + d.y * 2.9 - seed, 3) - 0.5), w = Math.exp(-sharp * h * wander / c);
+      sum += w; out.addScaledVector(n, w);
+    });
+    const r = Math.min(1.36, -Math.log(sum) / sharp);
+    out.normalize(); normal.set([out.x * 127, out.y * 127, out.z * 127, 0], i * 4);
     at.setXYZ(i, d.x * r, Math.max(d.y * r, -0.5), d.z * r);
   }
-  const geometry = creased(at.array, g.index.array, {}, 24);
-  ball.dispose(); g.dispose();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', at); geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 4, true)); geometry.setIndex(g.index);
+  geometry.computeBoundingBox(); geometry.computeBoundingSphere();
+  ball.dispose();
   return geometry;
 }
 
@@ -179,7 +190,7 @@ function stoneMaterial(look) {
       .replace('#include <project_vertex>', /* glsl */`#include <project_vertex>
 	mat4 rock = modelMatrix * instanceMatrix;
 	vStone = ( rock * vec4( position, 1.0 ) ).xyz; vOut = mat3( rock ) * ( normal / vec3( dot( rock[ 0 ], rock[ 0 ] ), dot( rock[ 1 ], rock[ 1 ] ), dot( rock[ 2 ], rock[ 2 ] ) ) );
-	vLow = ( position.y + 0.3 ) * length( rock[ 1 ].xyz );`);
+	vLow = ( position.y + 0.16 ) * length( rock[ 1 ].xyz );`);
     shader.fragmentShader = crownLights(shader.fragmentShader)
       .replace('void main() {', /* glsl */`uniform sampler2D tRock; uniform float uWet;\n${vary}
 void main() {
@@ -217,8 +228,8 @@ const SQUARE = 230;           // m, side of the square whose stones are drawn to
  */
 export function layRocks(parent, name, spots, look) {
   if (!spots.length) return;
-  const big = Array.from({ length: 4 }, () => block({ detail: 4, planes: 13, sharp: 26, chips: 0.16 }));
-  const small = Array.from({ length: 2 }, () => block({ detail: 1, planes: 9, sharp: 18, chips: 0.1 }));
+  const big = Array.from({ length: 5 }, () => block({ detail: 6, corners: 6, sharp: 40, chips: 0.30 }));
+  const small = Array.from({ length: 3 }, () => block({ detail: 2, corners: 3, sharp: 26, chips: 0.20 }));
   const material = stoneMaterial(look), squares = new Map();
   for (const s of spots) {
     const key = `${Math.floor(s.x / SQUARE)},${Math.floor(s.z / SQUARE)},${s.size > (s.far ? 1.7 : 0.6) ? Math.floor(rand() * 2) : 'small'}`;
@@ -234,7 +245,7 @@ export function layRocks(parent, name, spots, look) {
       const { size } = s;
       scale.set(size * (0.8 + 0.5 * rand()), size * (0.62 + 0.5 * rand()), size * (0.8 + 0.5 * rand()));
       e.set((rand() - 0.5) * 0.5, rand() * Math.PI * 2, (rand() - 0.5) * 0.5);
-      m.compose(at.set(s.x, s.y + scale.y * 0.22, s.z), q.setFromEuler(e), scale);
+      m.compose(at.set(s.x, s.y + scale.y * 0.13, s.z), q.setFromEuler(e), scale);
       const k = 0.82 + 0.36 * rand(), warm = (rand() - 0.5) * 0.1;
       const [tr, tg, tb] = s.tint ?? [1, 1, 1];
       mesh.setMatrixAt(i, m); mesh.setColorAt(i, colour.setRGB(k * (1 + warm) * tr, k * tg, k * (1 - warm) * tb));

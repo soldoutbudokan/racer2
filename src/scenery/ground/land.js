@@ -17,7 +17,7 @@
  */
 import * as THREE from 'three';
 import { forest } from '../forest/crownLight.js';
-import { wet } from '../../rain/shared.js';
+import { storm, wet } from '../../rain/shared.js';
 import { rainNoise, GRAIN_GLSL } from '../../rain/noise.js';
 import { thin } from '../thin.js';
 import { makeCover, makeGritTexture } from './textures.js';
@@ -68,7 +68,7 @@ export function makeLand(kind) {
   // Own properties, so taking the circuit down finds and frees them.
   material.coverMap = cover.texture; material.gritMap = grit;
   const uniforms = {
-    uSunWorld: forest.uSunWorld, uDeep: { value: turfDepth.value.clone() }, uWet: wet.uWet, coverMap: { value: cover.texture }, gritMap: { value: grit }, uMean: { value: vec(cover.mean) },
+    uSunWorld: forest.uSunWorld, uDeep: { value: turfDepth.value.clone() }, uWet: wet.uWet, uStormLow: storm.uStormLow, coverMap: { value: cover.texture }, gritMap: { value: grit }, uMean: { value: vec(cover.mean) },
     tipMap: { value: rainNoise() }, uPixel: thin.uPixel,
     uMoist: { value: vec(look.moist) }, uDry: { value: vec(look.dry) }, uWander: { value: look.wander }, uEarth: { value: vec(look.earth) }, uStone: { value: vec(look.stone) },
     tGround: { value: null }, uGround: { value: new THREE.Vector4() },
@@ -86,8 +86,8 @@ uniform vec3 uMean, uEarth, uStone, uSunWorld;
 uniform vec2 uDeep;
 ${MAP_GLSL}
 ${TINT_GLSL}
-${kind === 'sand' ? '' : `uniform sampler2D tipMap;\n${GRAIN_GLSL}`}
-float landGrown = 1.0, landLit = 1.0, sidelong = 0.0;
+${kind === 'sand' ? 'uniform vec3 uStormLow;' : `uniform sampler2D tipMap;\n${GRAIN_GLSL}`}
+float landGrown = 1.0, landLit = 1.0, sidelong = 0.0, landPool = 0.0;
 `)
       .replace('#include <map_fragment>', /* glsl */`{
 	vec2 p = vLand.xz;
@@ -154,7 +154,7 @@ float landGrown = 1.0, landLit = 1.0, sidelong = 0.0;
 	colour *= mix( vec3( 1.0 ), vec3( 0.78, 0.89, 0.98 ), lush ) * mix( vec3( 1.0 ), vec3( 1.26, 1.07, 1.42 ), straw * ( 1.0 - lush ) );
 	// Cut in passes along the track. Long grass is darker, for the shade in it.
 	colour *= 1.0 + 0.05 * sin( at.r * 3.3 ) * ( 1.0 - smoothstep( -0.8, 0.4, at.a ) );
-	float rank = leftLong( p, at.a );
+	float rank = max( leftLong( p, at.a ), unmown( at ) );
 	colour *= mix( vec3( 1.0 ), vec3( 0.86, 0.84, 0.8 ) * ( 0.7 + 0.6 * grit.a ), rank );`}
 
 	float ragged = ( drift.b - 0.5 ) * 0.8 + ( grit.a - 0.5 ) * 0.5;
@@ -168,8 +168,11 @@ float landGrown = 1.0, landLit = 1.0, sidelong = 0.0;
 	vec3 soil = uEarth * ( 0.5 + 0.62 * fleck.r ) * ( 0.8 + 0.4 * drift.a );
 	soil = mix( soil, uStone * ( 0.36 + 0.6 * fleck.g ), smoothstep( 0.52, 0.66, fleck.g ) * 0.8 );
 	// Wet sand is half as bright as dry, and darkest where the water lies longest.
-	colour *= mix( 1.0, mix( 0.74, 0.55, smoothstep( 0.3, 0.7, field.b * 0.6 + drift.a * 0.4 ) ), uWet );
-	soil *= mix( 1.0, 0.6, uWet );` : /* glsl */`
+	float low = field.b * 0.6 + drift.a * 0.4;
+	colour *= mix( vec3( 1.0 ), mix( vec3( 0.50, 0.49, 0.50 ), vec3( 0.33, 0.33, 0.35 ), smoothstep( 0.3, 0.7, low ) ), uWet );
+	soil *= mix( 1.0, 0.45, uWet );
+	// It runs together in the hollows, faster than sand can drink it.
+	landPool = uWet * smoothstep( 0.59, 0.68, low + ( grit.b - 0.5 ) * 0.10 + 0.05 * worn ) * smoothstep( 0.1, 0.8, at.r );` : /* glsl */`
 	vec3 soil = uEarth * ( 0.55 + 0.75 * grit.r ) * ( 0.8 + 0.4 * drift.a );`}
 	colour = mix( colour, soil, earth );
 
@@ -187,7 +190,14 @@ float landGrown = 1.0, landLit = 1.0, sidelong = 0.0;
       // behind them the light comes through them, green, and little of it off
       // them: a lawn has no sheen of its own at any distance.
       .replace('#include <lights_fragment_end>', /* glsl */`#include <lights_fragment_end>
-	${kind === 'sand' ? '' : /* glsl */`{
+	${kind === 'sand' ? /* glsl */`if ( uWet > 0.0 ) {
+		// The sky in the film over wet sand, and whole in the pools. Seen low they
+		// show what stands behind them instead: the barrier, brush, rock.
+		vec3 gaze = cameraPosition - vLand; float graze = max( gaze.y / length( gaze ), 0.0 ), back = 0.03 + 0.97 * pow( 1.0 - graze, 5.0 );
+		vec3 seen = uStormLow * mix( vec3( 0.24, 0.22, 0.20 ), vec3( 0.80 ), smoothstep( 0.05, 0.30, graze ) );
+		reflectedLight.indirectDiffuse *= 1.0 - back * landPool;
+		reflectedLight.indirectSpecular = seen * back * mix( 0.10, 0.85, landPool );
+	}` : /* glsl */`{
 		vec2 look = normalize( vLand.xz - cameraPosition.xz ), sun = normalize( uSunWorld.xz );
 		float into = dot( look, sun );
 		reflectedLight.directDiffuse *= mix( vec3( 1.0 ), ( vec3( 1.28, 1.26, 1.1 ) + max( into, 0.0 ) * max( into, 0.0 ) * vec3( 0.52, 0.56, 0.04 ) ) * landLit, landGrown );

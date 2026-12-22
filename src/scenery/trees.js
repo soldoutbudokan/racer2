@@ -95,6 +95,7 @@ export function scatterTrees(group, frames, { type = 'broadleaf', count = 600, b
     const up = under ? normal.set(-dx, 1.4, -dz).normalize().clone() : new THREE.Vector3(rnd(-0.025, 0.025), 1, rnd(-0.025, 0.025)).normalize();
     const sink = under ? 0.12 : d < 300 ? 0.1 + Math.hypot(dx, dz) * 0.7 : 0.4, b = rnd(0.9, 1.1);
     sites.push({ x, y: y - sink, z, d, kind, size, slim: rnd(0.88, 1.12), yaw: rand() * TAU, up, crowd, tint: tint.map((c) => c * b) });
+    if (crowd < 0.2 && d < 110) terrain?.leave?.(x, z, under ? 0.7 : 1.0);
   }
 
   // ---- woods ----

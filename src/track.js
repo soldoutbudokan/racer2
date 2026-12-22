@@ -226,8 +226,9 @@ export function createTrack(scene, world, materials, def) {
   // ---- Scenery (theme-selected) ----
   beginStream('groundCover');
   const fields = planFields(frames, D, theme.ground || 'grass');
-  const shade = (cover) => { terrain.shade(cover); map?.wood(cover); };
-  let forest = theme.trees ? scatterTrees(group, frames, { ...theme.trees, hedges: fields.hedges, terrain: { ...terrain, shade }, built: D.built }) : null;
+  const shade = (cover) => { terrain.shade(cover); map?.wood(cover); }, leave = (x, z, r) => map?.leave(x, z, r);
+  for (const [x, z, r] of trackside?.feet ?? []) leave(x, z, r);
+  let forest = theme.trees ? scatterTrees(group, frames, { ...theme.trees, hedges: fields.hedges, terrain: { ...terrain, shade, leave }, built: D.built }) : null;
   const meadow = land && theme.ground !== 'sand' ? makeMeadow(group, { land, terrain }) : null;
   let country = null;
   const standing = scene.userData.shade;             // standingShade.js
@@ -244,7 +245,7 @@ export function createTrack(scene, world, materials, def) {
   if (theme.desert) forest = addDesert(group, frames, D);
   if (theme.farmland) { beginStream('farmland'); addFarmland(group, frames, D); }
   beginStream('fieldwork');
-  addGroundCover(group, frames, D, fields);
+  addGroundCover(group, frames, D, fields, leave);
   clearVegetation(group, [...footprints, ...venues]);
   if (map) for (const o of group.children.slice(firstBuilding)) map.build(o);
   // Physics walls along the barrier line
@@ -289,6 +290,8 @@ export function createTrack(scene, world, materials, def) {
     // What fills the shade there, if not the open sky.
     bounce: theme.bounce,
     closedIn: theme.closedIn,
+    // How dark its plants go when they are wet, by channel.
+    soaked: theme.soaked,
     curve,
     frames,
     spawn,

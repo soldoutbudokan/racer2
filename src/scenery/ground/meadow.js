@@ -72,7 +72,11 @@ ${TINT_GLSL}`)
 	if ( here.r > - 3.6 ) {
 		vec2 lean = vec2( groundAt( at + vec2( 1.5, 0.0 ) ).r - groundAt( at - vec2( 1.5, 0.0 ) ).r, groundAt( at + vec2( 0.0, 1.5 ) ).r - groundAt( at - vec2( 0.0, 1.5 ) ).r );
 		lean /= max( length( lean ), 1e-3 );
-		if ( here.a < 0.25 ) {
+		float spared = unmown( here );
+		if ( spared > 0.3 + 0.5 * seed.x ) {
+			tall = ( 0.10 + 0.20 * seed.z ) * spared; wide = 0.40 + 0.35 * seed.w;
+			kind = 1.0 + step( 0.62, seed.y ) + step( 0.86, seed.y );
+		} else if ( here.a < 0.25 ) {
 			if ( seed.x < 0.6 || here.r < 0.0 ) {
 				at -= lean * ( here.r - 0.05 - 0.3 * seed.y * seed.y );
 				tall = 0.05 + 0.07 * seed.z * seed.w; wide = 0.11 + 0.10 * seed.w;
