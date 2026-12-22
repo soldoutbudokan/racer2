@@ -70,6 +70,7 @@ export class FinishPass extends Pass {
     this.mist = {
       uMist: { value: 0 }, tThick: { value: null }, tDepth: { value: null },
       uThickSize: { value: new THREE.Vector2(1, 1) }, uNearFar: { value: new THREE.Vector2(1, 2) },
+      tStormNoise: { value: null }, uSpeck: { value: new THREE.Vector2() },
     };
     const { material } = this.output;
     Object.assign(material.uniforms, this.mist, this.focus);

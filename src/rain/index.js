@@ -105,6 +105,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     const u = finish.mist;
     u.uMist.value = 1;
     u.tThick.value = fx.spray.target.texture;
+    u.tStormNoise.value = storm.tStormNoise.value;
     u.uThickSize.value.set(fx.spray.target.width, fx.spray.target.height);
   }
 
@@ -191,6 +192,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
       soft.uNearFar.value.set(camera.near, camera.far);
       over.uNearFar.value.copy(soft.uNearFar.value);
       finish.mist.uNearFar.value.copy(soft.uNearFar.value);
+      finish.mist.uSpeck.value.set(now * 7.31 % 1, now * 11.17 % 1);
       fx.spray.upload();
       fx.spray.render(r, camera);
     },

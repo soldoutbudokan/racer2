@@ -41,6 +41,7 @@ varying vec4 vPuff;       // thickness, size, distance, random number
 varying vec3 vLight;
 varying float vAge;
 varying float vFine;      // 1: a streak from the tyre, 0: a cloud
+varying float vClose;     // 1: big in the picture
 varying vec2 vUp;
 varying vec3 vWhere;      // in the world, carried along by the wind
 void main() {
@@ -72,7 +73,7 @@ void main() {
 	float side = length( flight.xy );
 	vec2 axis = side > 1e-3 ? flight.xy / side : vec2( 1.0, 0.0 );
 	float fine = 1.0 - smoothstep( 0.55, 1.5, size );
-	float stretch = min( pace * ( 0.035 + 0.055 * fine ), 1.8 + 1.6 * fine ) * young * young;
+	float stretch = min( pace * ( 0.035 + 0.035 * fine ), 1.8 + 0.7 * fine ) * young * young;
 	vec3 reach = ( vec3( axis * vAt.x + vec2( - axis.y, axis.x ) * vAt.y, 0.0 ) + flight * vAt.x * stretch ) * size;
 	mv.xyz += reach;
 	gl_Position = projectionMatrix * mv;
@@ -80,6 +81,7 @@ void main() {
 	vWhere = here - uWind * uNow;
 
 	vPuff = vec4( thick, size, - mv.z, aForm.w );
+	vClose = 1.0 - smoothstep( 9.0, 40.0, away / max( projectionMatrix[ 1 ][ 1 ] * 0.6, 1.0 ) );
 	vAge = t;
 	// Looking along the way the water flies there are no streaks to see.
 	vFine = fine * smoothstep( 6.0, 26.0, pace * ( 0.35 + 0.65 * side ) );
@@ -118,6 +120,7 @@ varying vec4 vPuff;
 varying vec3 vLight;
 varying float vAge;
 varying float vFine;
+varying float vClose;
 varying vec2 vUp;
 varying vec3 vWhere;
 void main() {
@@ -133,10 +136,12 @@ void main() {
 	float big = texture( tBillows, q ).r, above = texture( tBillows, q + TURN * vec3( 0.0, 0.036, 0.0 ) ).r;
 	float billow = big * 0.68 + texture( tBillows, q * 3.3 + 0.4 ).r * 0.32;
 	// Close to the tyre it flies in streaks instead, along the way it is flung.
-	float streak = texture2D( tStormNoise, vAt * vec2( 0.035, 0.30 ) + vec2( vPuff.w * 7.3, vPuff.w * 3.1 ) ).b;
-	// Thin parts are eaten away first: the rim of a puff, and an old puff.
-	float eaten = 0.06 + 0.42 * d2 + 0.24 * vAge;
-	float cloud = 1.75 * smoothstep( eaten, eaten + 0.44, billow ), jet = mix( 0.06, 2.3, smoothstep( 0.30, 0.78, streak ) );
+	vec2 thread = vAt * vec2( 0.05, 0.62 ) + vec2( vPuff.w * 7.3, vPuff.w * 3.1 );
+	float streak = texture2D( tStormNoise, thread ).b * 0.6 + texture2D( tStormNoise, thread * vec2( 1.6, 2.7 ) + 0.31 ).b * 0.4;
+	// Thin parts are eaten away first: the rim of a puff, and an old puff. What
+	// looks torn from a distance is an even veil from close by.
+	float eaten = 0.06 + 0.42 * d2 + 0.24 * vAge - 0.22 * vClose;
+	float cloud = mix( 1.75, 1.40, vClose ) * smoothstep( eaten, eaten + 0.44 + 0.42 * vClose, billow ), jet = mix( 0.42, 1.75, smoothstep( 0.32, 0.72, streak ) );
 	float thick = vPuff.x * body * mix( cloud, jet, vFine );
 	#ifdef SOFT
 		// Only the part of the ball in front of whatever is behind it counts.
@@ -165,6 +170,11 @@ void main() {
  * The small buffer has to be brought up to the frame's size. Of the four small
  * pixels round this one, those that looked at the same distance count for more,
  * so a car's outline is not fringed with mist from beyond it.
+ *
+ * Mist is drops, and near a tyre one can all but see them. No small buffer
+ * holds anything that fine, so each pixel of the frame looks a little to one
+ * side of where it should: the plume's edges break up into specks. They are
+ * other drops by the next frame, as they would be.
  */
 export const MIST_GLSL = /* glsl */`
 uniform float uMist;
@@ -172,13 +182,26 @@ uniform sampler2D tThick;
 uniform highp sampler2D tDepth;
 uniform vec2 uThickSize;
 uniform vec2 uNearFar;
+uniform sampler2D tStormNoise;
+uniform vec2 uSpeck;
 float mistRange( const in vec2 uv ) {
 	float z = texture2D( tDepth, uv ).x;
 	return uNearFar.x * uNearFar.y / ( uNearFar.y - z * ( uNearFar.y - uNearFar.x ) );
 }
 vec3 throughMist( const in vec3 color, const in vec2 uv ) {
-	vec2 at = uv * uThickSize - 0.5, base = floor( at ), f = at - base;
 	float here = mistRange( uv );
+	// Only where there is mist: a lamp's glow is light without any water in it.
+	vec4 plain = texture2D( tThick, uv );
+	float much = smoothstep( 0.02, 0.30, plain.a ) * ( 1.0 - smoothstep( 1.1, 2.6, max( plain.r, plain.g ) / max( plain.a, 1e-3 ) ) );
+	vec2 own = gl_FragCoord.xy / 256.0 + uSpeck, one = vec2( 0.0 );
+	if ( much > 0.0 ) {
+		one = much * ( vec2( texture2D( tStormNoise, own ).a, texture2D( tStormNoise, own.yx + 0.37 ).a ) - 0.5 );
+		// And never over the edge of whatever stands in it.
+		vec2 way = 3.4 * one / uThickSize;
+		float apart = max( abs( mistRange( uv + way ) - here ), abs( mistRange( uv - way ) - here ) ) / here;
+		one *= 1.0 - smoothstep( 0.02, 0.05, apart );
+	}
+	vec2 at = uv * uThickSize - 0.5 + one * 2.6, base = floor( at ), f = at - base;
 	vec4 sum = vec4( 0.0 );
 	float total = 0.0;
 	for ( int y = 0; y < 2; y ++ ) for ( int x = 0; x < 2; x ++ ) {
@@ -189,7 +212,7 @@ vec3 throughMist( const in vec3 color, const in vec2 uv ) {
 		sum += texture2D( tThick, p ) * weight;
 		total += weight;
 	}
-	sum /= total;
+	sum *= ( 1.0 + 0.24 * one.x ) / total;
 	// Light added along the way, dimmed by the mist in front of it: with no
 	// mist at all (a lamp's glow in clear air) it is simply added.
 	return color * exp( - sum.a ) + sum.rgb * ( sum.a > 1e-3 ? ( 1.0 - exp( - sum.a ) ) / sum.a : 1.0 );

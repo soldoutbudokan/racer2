@@ -13,7 +13,7 @@ import { makeRandom } from '../scenery/rng.js';
  * therefore comes at the lens, and a panning camera slants it.
  */
 const COUNT = 1500, BOX = new THREE.Vector3(26, 15, 26);
-const WHEELS = 16, PER_WHEEL = 84;
+const WHEELS = 16, PER_WHEEL = 200;
 
 const STREAK = /* glsl */`
 attribute vec4 aDrop;
