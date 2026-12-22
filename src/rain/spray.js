@@ -224,8 +224,11 @@ vec3 throughMist( const in vec3 color, const in vec2 uv ) {
 	for ( int y = - 1; y <= 1; y ++ ) for ( int x = - 1; x <= 1; x ++ ) {
 		vec2 o = vec2( float( x ), float( y ) ), e = abs( o - f );
 		vec2 p = ( base + o ) / uThickSize;
-		vec2 w = mix( 0.5 * ( 1.5 - e ) * ( 1.5 - e ), 0.75 - e * e, step( e, vec2( 0.5 ) ) );
-		float weight = ( w.x * w.y + 0.002 ) / ( 0.02 + abs( mistRange( p ) - here ) / here );
+		// Odd and even texels weigh the same wherever the pixel lies between them,
+		// or the order in which the volume starts its rays (plume.js) shows as a screen.
+		vec2 w = clamp( 1.5 - e, 0.0, 1.0 );
+		float apart = mistRange( p ) / here - 1.0;
+		float weight = ( w.x * w.y + 0.002 ) / ( 0.002 + apart * apart );
 		sum += texture2D( tThick, p ) * weight;
 		total += weight;
 	}

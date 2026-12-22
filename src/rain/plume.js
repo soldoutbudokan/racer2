@@ -71,9 +71,10 @@ void main() {
 	float t0 = max( max( lo.x, lo.y ), max( lo.z, 0.8 ) );
 	float t1 = min( min( hi.x, hi.y ), min( hi.z, behind / max( - dot( way, vec3( viewMatrix[ 0 ].z, viewMatrix[ 1 ].z, viewMatrix[ 2 ].z ) ), 1e-3 ) ) );
 	if ( t1 <= t0 ) discard;
-	// Each pixel starts a little further along than the next, in an order of which
-	// any nine together cover the whole step, and nine are what the frame mixes.
-	float gap = max( ${STEP.toFixed(2)}, ( t1 - t0 ) / ${STEPS.toFixed(1)} ), t = t0 + gap * fract( 52.9829189 * fract( dot( gl_FragCoord.xy + 5.588238 * uGrow.y, vec2( 0.06711056, 0.00583715 ) ) ) );
+	// Each pixel starts a little further along than the next, four starts to a
+	// step in every two by two, and the frame mixes those in equal parts (spray.js).
+	ivec2 cell = ivec2( gl_FragCoord.xy ) & 1;
+	float gap = max( ${STEP.toFixed(2)}, ( t1 - t0 ) / ${STEPS.toFixed(1)} ), t = t0 + gap * fract( 0.5 * float( cell.x ) + 0.75 * float( cell.y ) + 0.618034 * uGrow.y );
 	vec3 light = vec3( 0.0 ); float thick = 0.0;
 	for ( int i = 0; i < ${STEPS}; i ++, t += gap ) {
 		if ( t > t1 ) break;
