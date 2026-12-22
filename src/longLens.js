@@ -78,8 +78,9 @@ void main() {
 	for ( int j = 0; j < 2; j ++ ) for ( int i = 0; i < 2; i ++ ) {
 		ivec2 p = min( at + ivec2( i, j ), last );
 		vec3 c = min( texelFetch( tScene, p, 0 ).rgb, vec3( 40.0 ) ); float s = softness( metresOff( texelFetch( tFocusDepth, p, 0 ).x ) );
-		// A single bright pixel must not flash as it moves from one block to the next.
-		float w = ( abs( s ) + 0.02 ) / ( 1.0 + max( c.r, max( c.g, c.b ) ) );
+		// A single glint must not flash as it moves from one block to the next. But
+		// white paint in the sun is worth all it is, or a thin line goes in dashes.
+		float w = ( abs( s ) + 0.02 ) / ( 1.0 + max( 0.0, max( c.r, max( c.g, c.b ) ) - 2.5 ) );
 		sum += c * w; total += w; most = max( most, s ); least = min( least, s );
 	}
 	gl_FragColor = vec4( sum / total, most >= - least ? most : least );
