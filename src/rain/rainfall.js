@@ -13,13 +13,11 @@ import { makeRandom } from '../scenery/rng.js';
  * therefore comes at the lens, and a panning camera slants it.
  */
 const COUNT = 1500, BOX = new THREE.Vector3(26, 15, 26);
+const WHEELS = 16, PER_WHEEL = 84;
 
-const VERTEX = /* glsl */`
+const STREAK = /* glsl */`
 attribute vec4 aDrop;
 uniform float uNow;
-uniform vec3 uWind;
-uniform vec3 uCentre;
-uniform vec3 uBox;
 uniform mat4 uBefore;         // view-projection a moment ago
 uniform mat4 uAfter;          // and now
 uniform float uMoment;        // how long ago that was
@@ -27,6 +25,12 @@ uniform vec2 uPixel;          // size of a pixel, in clip units
 varying float vAlpha;
 varying float vAlong;
 varying float vRange;
+`;
+
+const VERTEX = /* glsl */`${STREAK}
+uniform vec3 uWind;
+uniform vec3 uCentre;
+uniform vec3 uBox;
 void main() {
 	float speed = 8.4 + 1.6 * aDrop.w;
 	vec3 fall = vec3( uWind.x, - speed, uWind.z );
@@ -48,6 +52,48 @@ void main() {
 	// The same water spread over a longer streak is fainter.
 	float edge = 1.0 - smoothstep( 0.36, 0.5, max( abs( ( p.x - uCentre.x ) / uBox.x ), abs( ( p.z - uCentre.z ) / uBox.z ) ) );
 	vAlpha = edge * smoothstep( 0.7, 2.0, head.w ) * clamp( 20.0 / ( len + 14.0 ), 0.10, 1.0 ) * ( 0.5 + 0.5 * aDrop.w );
+}
+`;
+
+/**
+ * Drops thrown off the tyres. Water clings to the tread for part of a turn and
+ * leaves along the tangent, so against the road it goes up far more than
+ * forward, and the air stops it within a metre or two. Where a drop is follows
+ * from the clock and the wheel it left; nothing is stored for it.
+ */
+const THROWN = /* glsl */`${STREAK}
+attribute float aWheel;
+uniform vec4 uWheelAt[ ${WHEELS} ];       // where the tyre meets the road, and how much water it throws
+uniform vec4 uWheelRun[ ${WHEELS} ];      // how it travels, and which side of the car it is on
+void main() {
+	vec4 wheel = uWheelAt[ int( aWheel + 0.5 ) ], run = uWheelRun[ int( aWheel + 0.5 ) ];
+	float speed = length( run.xyz ), life = 0.16 + 0.30 * aDrop.x;
+	float turn = uNow / life + aDrop.y * 7.0, age = fract( turn ) * life;
+	// Thrown afresh every time round.
+	vec4 r = fract( aDrop.yzwx + floor( turn ) * vec4( 0.6180, 0.3820, 0.7549, 0.5698 ) );
+	vAlong = position.y; vAlpha = 0.0; vRange = 1.0;
+	gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
+	if ( r.w > wheel.w || speed < 4.0 ) return;
+	vec3 fwd = run.xyz / speed, out3 = vec3( - fwd.z, 0.0, fwd.x ) * run.w;
+	float a = mix( 0.10, 1.05, r.x * r.x );
+	vec3 from = wheel.xyz - run.xyz * age - fwd * 0.36 * sin( a ) + vec3( 0.0, 0.36 * ( 1.0 - cos( a ) ) + 0.01, 0.0 ) + out3 * ( r.y - 0.5 ) * 0.27;
+	vec3 fly = fwd * speed * ( 1.0 - cos( a ) ) + vec3( 0.0, speed * sin( a ) * 0.62, 0.0 ) + out3 * speed * mix( -0.05, 0.16, r.z );
+	const float DRAG = 0.085;
+	vec3 p = from + fly * DRAG * ( 1.0 - exp( - age / DRAG ) ) - vec3( 0.0, 3.2 * age * age, 0.0 );
+	float was = max( age - uMoment, 0.0 );
+	vec3 q = from + fly * DRAG * ( 1.0 - exp( - was / DRAG ) ) - vec3( 0.0, 3.2 * was * was, 0.0 );
+	vec4 head = uAfter * vec4( p, 1.0 ), tail = uBefore * vec4( q, 1.0 );
+	if ( head.w < 0.7 || tail.w < 0.7 || head.w > 60.0 || p.y < 0.0 ) return;
+	// A far shorter shutter than the rain's: specks, not needles.
+	vec2 at = head.xy / head.w, back = mix( at, tail.xy / tail.w, 0.16 ), way = ( at - back ) / uPixel;
+	float len = length( way ), real = ( 0.0016 + 0.0034 * r.y ) / head.w * 1.7 / uPixel.y, wide = max( real, 1.1 );
+	vec2 dir = len > 0.01 ? way / len : vec2( 0.0, 1.0 );
+	float reach = 0.5 * max( len, wide );
+	vec2 mid = 0.5 * ( at + back ) + dir * ( position.y * 2.0 - 1.0 ) * reach * uPixel + vec2( - dir.y, dir.x ) * position.x * wide * uPixel;
+	gl_Position = vec4( mid * head.w, head.z, head.w );
+	vRange = head.w;
+	float t = age / life;
+	vAlpha = min( real / wide * 1.6, 1.0 ) * clamp( 7.0 / ( len + 5.0 ), 0.15, 1.0 ) * smoothstep( 0.0, 0.06, t ) * ( 1.0 - t * t ) * smoothstep( 60.0, 25.0, head.w ) * 2.4;
 }
 `;
 const FRAGMENT = /* glsl */`
@@ -91,14 +137,43 @@ export function createRainfall(soft) {
   const streaks = new THREE.Mesh(geometry, overFrame);
   streaks.frustumCulled = false;
 
+  const thrownDrops = new THREE.InstancedBufferGeometry();
+  thrownDrops.setAttribute('position', geometry.getAttribute('position').clone());
+  thrownDrops.setIndex([0, 1, 2, 0, 2, 3]);
+  const thrownCount = WHEELS * PER_WHEEL;
+  thrownDrops.setAttribute('aDrop', new THREE.InstancedBufferAttribute(Float32Array.from({ length: thrownCount * 4 }, random), 4));
+  thrownDrops.setAttribute('aWheel', new THREE.InstancedBufferAttribute(Float32Array.from({ length: thrownCount }, (_, i) => i % WHEELS), 1));
+  thrownDrops.instanceCount = 0;
+  const list = () => ({ value: Array.from({ length: WHEELS }, () => new THREE.Vector4()) });
+  const thrownUniforms = { ...uniforms, uWheelAt: list(), uWheelRun: list(), uStrength: { value: 0.75 } };
+  const thrownOver = new THREE.ShaderMaterial({ ...common, uniforms: thrownUniforms, vertexShader: THROWN, name: 'thrown-drops', defines: { SOFT: '' }, depthTest: false });
+  const thrownDirect = new THREE.ShaderMaterial({ ...common, uniforms: thrownUniforms, vertexShader: THROWN, name: 'thrown-drops-direct' });
+  const thrown = new THREE.Mesh(thrownDrops, thrownOver);
+  thrown.frustumCulled = false;
+
   // The camera as it was last frame, one per camera for split screen.
   const before = new WeakMap();
   const ahead = new THREE.Vector3(), then = new THREE.Vector3(), turned = new THREE.Quaternion(), rebuilt = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1);
   const SHUTTER = 1 / 60;
 
   return {
-    streaks,
-    useDirect(on) { streaks.material = on ? direct : overFrame; },
+    streaks, thrown,
+    useDirect(on) { streaks.material = on ? direct : overFrame; thrown.material = on ? thrownDirect : thrownOver; },
+    /** Where the wheels are this frame, and how much water each throws. `amountOf(car)` is 0 to 1. */
+    follow(cars, amountOf) {
+      let any = 0;
+      for (let i = 0; i < WHEELS; i++) {
+        const car = cars[i >> 2], w = i & 3, at = thrownUniforms.uWheelAt.value[i], run = thrownUniforms.uWheelRun.value[i];
+        const amount = car ? amountOf(car) * (w < 2 ? 0.55 : 1) : 0;
+        at.set(0, 0, 0, amount);
+        if (!amount) continue;
+        any = i + 1;
+        const v = car.body.velocity, p = car.visual.wheels[w].position, side = (p.x - car.pose.position.x) * -v.z + (p.z - car.pose.position.z) * v.x;
+        at.x = p.x; at.z = p.z;
+        run.set(v.x, 0, v.z, side < 0 ? -1 : 1);
+      }
+      thrownDrops.instanceCount = any ? thrownCount : 0;
+    },
     /** Aim the box at a camera, and work out where that camera was a shutter ago. */
     aim(camera, now, width, height) {
       camera.getWorldDirection(ahead);
@@ -119,6 +194,6 @@ export function createRainfall(soft) {
       uniforms.uMoment.value = SHUTTER;
       if (!old || dt > 1e-4) before.set(camera, { now, position: camera.position.clone(), quaternion: camera.quaternion.clone() });
     },
-    dispose() { geometry.dispose(); overFrame.dispose(); direct.dispose(); },
+    dispose() { for (const part of [geometry, overFrame, direct, thrownDrops, thrownOver, thrownDirect]) part.dispose(); },
   };
 }

@@ -114,7 +114,7 @@ export function createLamps(soft) {
             const facing = (dx * aim.x + dy * aim.y + dz * aim.z) / d;
             if (facing > 0 && cars.some((other) => other !== car && hidden(other, at, eye))) continue;
             const strength = kind === 'head' ? 1 : flash * (single ? 1 : 0.55 + 0.9 * brake);
-            found.push({ kind, x: at.x, y: at.y, z: at.z, radius: lamp.radius, ax: aim.x, ay: aim.y, az: aim.z, d, facing, strength });
+            found.push({ kind, single, x: at.x, y: at.y, z: at.z, radius: lamp.radius, ax: aim.x, ay: aim.y, az: aim.z, d, facing, strength });
           }
         }
       }
@@ -128,7 +128,7 @@ export function createLamps(soft) {
         const streak = (l.kind === 'head' ? 9 : 3.2) * seen;
         uniforms.uLampGlow.value[i].set(c.r * streak, c.g * streak, c.b * streak, seen);
         uniforms.uLampTint.value[i].set(c.r, c.g, c.b, 1);
-        uniforms.uLampAim.value[i].set(l.ax, l.ay, l.az, (l.kind === 'head' ? 0.55 : 0.62) * l.strength);
+        uniforms.uLampAim.value[i].set(l.ax, l.ay, l.az, (l.kind === 'head' ? 0.55 : l.single ? 0.62 : 0.22) * l.strength);
         aLamp.array.set([l.x, l.y, l.z, (l.kind === 'head' ? 0.55 : 0.5) * (0.6 + 0.4 * seen)], i * 4);
         aTint.array.set([c.r, c.g, c.b, (l.kind === 'head' ? 0.42 : 0.42) * seen], i * 4);
       }

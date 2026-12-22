@@ -77,7 +77,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     const rainfall = createRainfall(over);
     spray.scene.add(lamps.glows);
     const drops = new THREE.Scene();
-    drops.add(rainfall.streaks);
+    drops.add(rainfall.thrown, rainfall.streaks);
     fx = { lamps, spray, mirror, rainfall, drops };
     // Spray is lit by the cloud from every side, and by its own neighbours.
     spray.uniforms.uSky.value.copy(storm.uStormLow.value).lerp(storm.uStormHigh.value, 0.10).multiplyScalar(1.75);
@@ -169,6 +169,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
       storm.uStormTime.value = now;
       field = cars;
       fx.spray.update(dt, now, cars, sprayScale);
+      fx.rainfall.follow(cars, (car) => fx.spray.amount(car, sprayScale(car)));
     },
     /** The field has been put back on the grid: nothing hangs in the air. */
     clear() { field = []; fx?.spray.clear(); fx?.lamps.clear(); },

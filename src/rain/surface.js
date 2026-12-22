@@ -48,11 +48,12 @@ vec2 wetRings( const in vec2 p, const in float t ) {
 }
 `;
 
-// Earth and grass soak the water up: deeper in colour, with no mirror.
+// Earth and grass soak the water up, with no mirror. What was pale and dry
+// darkens most, so the ground gets more even as well as deeper.
 const SOAK = /* glsl */`
 if ( uWet > 0.0 ) {
 	float grey = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
-	diffuseColor.rgb = max( mix( vec3( grey ), diffuseColor.rgb, 1.18 ), 0.0 ) * 0.80;
+	diffuseColor.rgb *= 0.86 * pow( max( grey, 0.02 ) / 0.11, - 0.38 );
 	roughnessFactor = min( roughnessFactor, 0.72 );
 }
 `;

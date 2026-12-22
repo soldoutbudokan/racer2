@@ -11,7 +11,7 @@ import { storm, lampUniforms, MAX_LAMPS } from './shared.js';
  * a plume has no gaps at speed and no clumps when a frame runs long. Three
  * kinds make one plume:
  *
- *   jet    small and bright, thrown up right behind the contact patch
+ *   jet    thin bright streaks, flung low from the contact patch
  *   sheet  the torn fan each tyre leaves hanging behind it
  *   wake   the big slow cloud the car's own air lifts off the road
  *
@@ -37,6 +37,7 @@ varying vec2 vAt;
 varying vec4 vPuff;       // thickness, size, distance, random number
 varying vec3 vLight;
 varying float vAge;
+varying float vFine;      // 1: a streak from the tyre, 0: a cloud
 varying vec2 vUp;
 void main() {
 	float age = uNow - aFrom.w, t = age / aSpeed.w;
@@ -55,31 +56,38 @@ void main() {
 	float young = 1.0 - t;
 	float thick = aForm.z * pow( aForm.x / size, 1.05 );
 	thick *= smoothstep( 0.0, 0.06, t ) * pow( young, 1.3 );
-	thick *= smoothstep( 1.4, 6.5, away );        // never a wall right at the lens
+	// Never a wall right at the lens, nor between the chase camera and its car.
+	thick *= smoothstep( 1.4, 7.0 + 2.5 * step( 1.6, aForm.y ), away );
 	if ( thick < 0.004 ) { gl_Position = nowhere; return; }
 
 	// Young puffs are drawn out along the way they are flying.
 	vec2 flight = ( viewMatrix * vec4( aSpeed.xyz, 0.0 ) ).xy;
 	float pace = length( flight );
 	vec2 axis = pace > 0.5 ? flight / pace : vec2( 1.0, 0.0 );
-	float stretch = 1.0 + min( pace * 0.035, 1.8 ) * young * young;
+	float fine = 1.0 - smoothstep( 0.55, 1.5, size );
+	float stretch = 1.0 + min( pace * ( 0.035 + 0.055 * fine ), 1.8 + 1.6 * fine ) * young * young;
 	mv.xy += ( axis * vAt.x * stretch + vec2( - axis.y, axis.x ) * vAt.y ) * size;
 	gl_Position = projectionMatrix * mv;
 
 	vPuff = vec4( thick, size, away, aForm.w );
 	vAge = t;
+	// Looking along the way the water flies there are no streaks to see.
+	vFine = fine * smoothstep( 6.0, 26.0, pace );
 	// Where the picture's up is on this puff, for light from above and for
 	// threads that hang straight whichever way it was flung.
 	vUp = vec2( axis.y, axis.x );
 
-	vec3 light = uSky * ( 0.78 + 0.30 * smoothstep( 0.0, 2.6, at.y ) ) * ( 0.92 + 0.16 * aForm.w );
+	// The cloud lights a plume from above. Low down, the car and the rest of the
+	// plume stand in the way of most of it.
+	vec3 light = uSky * ( 0.44 + 0.62 * smoothstep( 0.0, 2.4, at.y ) ) * ( 0.92 + 0.16 * aForm.w );
 	for ( int i = 0; i < ${MAX_LAMPS}; i ++ ) {
 		if ( i >= uLampCount ) break;
 		vec3 off = at - uLampAt[ i ].xyz;
 		float d2 = dot( off, off );
-		if ( d2 > 90.0 ) continue;
+		if ( d2 > 60.0 ) continue;
 		float lit = 0.25 + 0.75 * max( dot( off / sqrt( d2 + 1e-3 ), uLampAim[ i ].xyz ), 0.0 );
-		light += uLampTint[ i ].rgb * uLampAim[ i ].w * lit / ( d2 + 0.45 * size * size + 0.30 );
+		// The mist itself soaks a lamp's light up within a metre or two.
+		light += uLampTint[ i ].rgb * uLampAim[ i ].w * lit * exp( - 0.42 * d2 ) / ( d2 + 0.45 * size * size + 0.30 );
 	}
 	vLight = light;
 }
@@ -97,26 +105,29 @@ varying vec2 vAt;
 varying vec4 vPuff;
 varying vec3 vLight;
 varying float vAge;
+varying float vFine;
 varying vec2 vUp;
 void main() {
 	float d2 = dot( vAt, vAt );
 	if ( d2 > 1.0 ) discard;
 	float body = exp( - 3.0 * d2 ) - 0.0498;
-	// Torn by the air: billows, with threads pulled upward through them. An old
-	// puff is eaten away from its thin parts first, it does not just fade.
+	// Torn by the air into billows, and close to the tyre into streaks that lie
+	// along the way the water flies. An old puff is eaten away from its thin
+	// parts first, it does not just fade.
 	vec2 up = vec2( dot( vAt, vec2( vUp.y, - vUp.x ) ), dot( vAt, vUp ) );
-	vec2 q = up * ( 0.085 + 0.040 * vPuff.y ) + vec2( vPuff.w * 7.3, vPuff.w * 3.1 );
-	float billow = texture2D( tStormNoise, q + vec2( 0.0, - uNow * 0.03 ) ).r;
-	float thread = texture2D( tStormNoise, q * vec2( 2.9, 0.9 ) + vec2( 0.31, - uNow * 0.05 ) ).b;
-	float torn = smoothstep( 0.24 + 0.22 * vAge, 0.74 + 0.10 * vAge, billow * 0.60 + thread * 0.40 );
-	float thick = vPuff.x * body * mix( 0.18, 2.1, torn );
+	vec2 own = vec2( vPuff.w * 7.3, vPuff.w * 3.1 );
+	vec2 q = up * ( 0.075 + 0.034 * vPuff.y ) + own + vec2( 0.0, - uNow * 0.03 );
+	float billow = texture2D( tStormNoise, q ).r * 0.72 + texture2D( tStormNoise, q * 2.7 + 0.31 ).g * 0.28;
+	float streak = texture2D( tStormNoise, vAt * vec2( 0.035, 0.30 ) + own ).b;
+	float torn = smoothstep( 0.26 + 0.20 * vAge, 0.76 + 0.08 * vAge, mix( billow, streak, vFine * 0.8 ) );
+	float thick = vPuff.x * body * mix( mix( 0.34, 0.06, vFine ), mix( 1.7, 2.3, vFine ), torn );
 	#ifdef SOFT
 		// Only the part of the ball in front of whatever is behind it counts.
 		float z = texture2D( tDepth, gl_FragCoord.xy * uTexel ).x;
 		float behind = uNearFar.x * uNearFar.y / ( uNearFar.y - z * ( uNearFar.y - uNearFar.x ) );
 		thick *= clamp( ( behind - vPuff.z ) / ( vPuff.y * 1.1 ) + 0.5, 0.0, 1.0 );
 	#endif
-	vec3 light = vLight * ( 1.0 + 0.16 * up.y );
+	vec3 light = vLight * ( 1.0 + 0.20 * up.y );
 	#ifdef SOFT
 		gl_FragColor = vec4( light * thick, thick );
 	#else
@@ -223,16 +234,18 @@ export function createSpray(soft) {
   }
 
   // Metres of road between puffs, per tyre and per car.
-  const JET_GAP = 0.42, SHEET_GAP = 0.85, WAKE_GAP = 1.05;
+  const JET_GAP = 0.42, SHEET_GAP = 0.80, WAKE_GAP = 0.80;
   const trails = new Map();     // car -> metres driven since its last puffs
   const right = new THREE.Vector3(), ahead = new THREE.Vector3();
 
+  // How much water a car throws: none at a walk, all of it on the straights.
+  const amountOf = (car, share) => THREE.MathUtils.smoothstep(Math.hypot(car.body.velocity.x, car.body.velocity.z), 5, 52) * share * (car.spec?.spray?.water ?? 1);
   function emit(car, dt, now, share) {
     const v = car.body.velocity, speed = Math.hypot(v.x, v.z);
     let trail = trails.get(car);
     if (!trail) trails.set(car, trail = { jet: 0, sheet: 0, wake: 0, side: 1, far: random() * 100 });
-    const { lift = 1, water = 1 } = car.spec?.spray ?? {};
-    const amount = THREE.MathUtils.smoothstep(speed, 5, 52) * share * water;
+    const { lift = 1 } = car.spec?.spray ?? {};
+    const amount = amountOf(car, share);
     if (speed < 4 || amount <= 0) { trail.jet = trail.sheet = trail.wake = 0; return; }
     const { position } = car.pose, wheels = car.visual.wheels;
     ahead.set(v.x / speed, 0, v.z / speed);
@@ -240,7 +253,7 @@ export function createSpray(soft) {
     const driven = speed * dt;
     trail.far += driven;
     // The road is never evenly wet, so a plume comes in surges.
-    const surge = 0.72 + 0.34 * Math.sin(trail.far * 0.23) + 0.24 * Math.sin(trail.far * 0.61 + 1.7);
+    const surge = 0.88 + 0.16 * Math.sin(trail.far * 0.13) + 0.12 * Math.sin(trail.far * 0.37 + 1.7);
 
     for (trail.jet += driven; trail.jet >= JET_GAP;) {
       trail.jet -= JET_GAP;
@@ -253,8 +266,8 @@ export function createSpray(soft) {
         puff(
           p.x - v.x * ago - ahead.x * 0.28 + right.x * between(-0.12, 0.12), between(0.04, 0.14),
           p.z - v.z * ago - ahead.z * 0.28 + right.z * between(-0.12, 0.12), now - ago,
-          v.x * keep + right.x * push, between(0.4, 2.6) * (0.4 + amount * 0.6), v.z * keep + right.z * push,
-          between(0.26, 0.50), between(0.07, 0.13), between(0.34, 0.62), (w < 2 ? 0.8 : 1.5) * amount * surge);
+          v.x * keep + right.x * push, between(0.2, 1.9) * (0.4 + amount * 0.6), v.z * keep + right.z * push,
+          between(0.22, 0.42), between(0.07, 0.12), between(0.34, 0.60), (w < 2 ? 0.55 : 0.95) * amount * surge);
       }
     }
     for (trail.sheet += driven; trail.sheet >= SHEET_GAP;) {
@@ -268,7 +281,7 @@ export function createSpray(soft) {
         puff(
           p.x - v.x * ago - ahead.x * 0.45, between(0.12, 0.35), p.z - v.z * ago - ahead.z * 0.45, now - ago,
           v.x * keep + right.x * push, between(0.8, 3.4) * (0.35 + amount * 0.65), v.z * keep + right.z * push,
-          between(0.8, 1.5), between(0.20, 0.34), between(0.9, 1.6), (w < 2 ? 0.45 : 0.95) * amount * surge);
+          between(0.8, 1.5), between(0.20, 0.34), between(0.9, 1.6), (w < 2 ? 0.36 : 0.80) * amount * surge);
       }
     }
     for (trail.wake += driven; trail.wake >= WAKE_GAP;) {
@@ -281,7 +294,7 @@ export function createSpray(soft) {
         position.x - v.x * ago - ahead.x * back + right.x * across, between(0.25, 0.8),
         position.z - v.z * ago - ahead.z * back + right.z * across, now - ago,
         v.x * keep + right.x * across * 1.1, between(1.2, 5.4) * (0.3 + amount * 0.7) * lift, v.z * keep + right.z * across * 1.1,
-        between(2.2, 4.4), between(0.5, 0.95), between(2.0, 3.8), 0.85 * amount * surge);
+        between(2.0, 3.7), between(0.55, 0.95), between(2.1, 3.9), 0.56 * amount * surge);
     }
   }
 
@@ -303,7 +316,7 @@ export function createSpray(soft) {
   }
 
   return {
-    uniforms, scene,
+    uniforms, scene, amount: amountOf,
     target: thick,
     update(dt, now, cars, scaleFor) {
       uniforms.uNow.value = now;
