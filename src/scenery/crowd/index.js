@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { wet } from '../../rain/shared.js';
 import { VERTEX_SHADE_GLSL } from '../../standingShade.js';
 import { crownLights, forest, KEEP_COVERAGE_GLSL } from '../forest/crownLight.js';
+import { hideFromOverridePasses } from '../noise.js';
 import { makeRandom } from '../rng.js';
 import { CLAPS, FIGURES, makeFigure, SEATED } from './figures.js';
 
@@ -200,18 +201,42 @@ void main() {`)
   };
   material.customProgramCacheKey = () => 'crowd';
 
-  const shadow = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaTest: 0.5 });
-  shadow.onBeforeCompile = (shader) => {
+  // Everyone's shadow on the ground, drawn at once: the picture of them that the
+  // sun sees, laid down away from it. The moving shadow map reaches fifty
+  // metres; people stand about far beyond that. Under cloud it is only the dark
+  // round their feet.
+  const cast = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.MultiplyBlending, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, fog: false, toneMapped: false });
+  cast.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, forest, uniforms);
-    shader.vertexShader = shader.vertexShader.replace('void main() {', `uniform vec3 uSunWorld;\nvarying vec2 vPicture;\n${PLACE}\nvoid main() {`)
-      .replace('#include <project_vertex>', /* glsl */`
-Someone s = stand( modelMatrix * instanceMatrix, uSunWorld, position.xy, instanceColor, 0.0 );
-vPicture = s.part < 0.5 ? s.frames.xy : s.frames.zw;
-vec4 mvPosition = viewMatrix * vec4( s.world, 1.0 );
-gl_Position = projectionMatrix * mvPosition;`);
-    shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform sampler2D uWhat;\nvarying vec2 vPicture;\nvoid main() {').replace('#include <map_fragment>', 'diffuseColor.a = texture2D( uWhat, vPicture ).a;');
+    shader.vertexShader = /* glsl */`
+#include <common>
+#include <shadowmap_pars_vertex>
+attribute float ground; uniform vec3 uSunWorld;
+varying vec2 vPicture, vRound; varying float vLift, vSunlit, vFar;
+${PLACE}${VERTEX_SHADE_GLSL}
+void main() {
+	mat4 at = modelMatrix * instanceMatrix; Someone s = stand( at, uSunWorld, position.xy, instanceColor, 0.0 );
+	vec3 foot = vec3( at[ 3 ].x, ground, at[ 3 ].z );
+	vLift = max( 0.0, s.world.y - ground ); vRound = vec2( position.x, position.y * 2.0 - 1.0 ); vPicture = s.part < 0.5 ? s.frames.xy : s.frames.zw;
+	vec3 world = vec3( s.world.x, ground, s.world.z ) - vec3( uSunWorld.x, 0.0, uSunWorld.z ) / max( uSunWorld.y, 0.2 ) * ( s.world.y - ground );
+	if ( uPrint < 0.5 ) world = foot + vec3( vRound.x, 0.0, vRound.y ) * 0.5;
+	vSunlit = shadeAt( foot + vec3( 0.0, 0.4, 0.0 ) );
+	vec4 mvPosition = viewMatrix * vec4( world + vec3( 0.0, 0.02, 0.0 ), 1.0 ); vFar = - mvPosition.z; gl_Position = projectionMatrix * mvPosition;
+}`;
+    shader.fragmentShader = /* glsl */`
+uniform sampler2D uWhat; uniform float uPrint;
+varying vec2 vPicture, vRound; varying float vLift, vSunlit, vFar;
+${KEEP_COVERAGE_GLSL}
+void main() {
+	float dark = 0.5 * smoothstep( 1.0, 0.1, length( vRound ) );
+	if ( uPrint > 0.5 ) dark = vSunlit * smoothstep( 0.22, 0.78, textureLod( uWhat, vPicture, clamp( max( mipOf( vPicture * ${SHEET}.0 ), vLift * 0.9 ), 0.0, 4.0 ) ).a );
+	dark *= exp( - vFar * vFar / 160000.0 ); if ( dark < 0.004 ) discard;
+	gl_FragColor = vec4( mix( vec3( 1.0 ), uPrint > 0.5 ? vec3( 0.27, 0.29, 0.34 ) : vec3( 0.4 ), dark ), 1.0 );
+	#include <colorspace_fragment>
+}`;
   };
-  shadow.customProgramCacheKey = () => 'crowd-shadow';
+  cast.customProgramCacheKey = () => 'crowd-shadow';
+  const grounded = [];
 
   function add({ x, y, z, yaw, standing = false, marshal = false, shade = 1, figure = null, shirt = null, size = null }) {
     figure ??= marshal ? (r() < 0.75 ? 14 : 12) : standing ? SEATED + Math.floor(r() * (FIGURES.length - SEATED)) : Math.floor(r() * SEATED);
@@ -226,7 +251,9 @@ gl_Position = projectionMatrix * mvPosition;`);
       const [hx, hz, tip] = standing ? [flip ? 0.1 : -0.1, 0.29, 2.08] : [0.1, 0, 1.26], c = Math.cos(yaw), s = Math.sin(yaw); held = standing ? 16 : 0;
       umbrellas.push({ x: x + hx * c + hz * s, y: y + tip + (standing ? 0 : q() * 0.08), z: z - hx * s + hz * c, turn: q() * 6.28, lean: standing ? 0.03 + q() * 0.1 : 0.05 + q() * 0.24, towards: q() * 6.28, size: 0.86 + q() * 0.36, look: [a, b, 0.94 + q() * 0.12] });
     }
-    people[standing ? 1 : 0].push({ x, y, z, yaw, size: size ?? 0.92 + r() * 0.15, look: [figure + held + 32 * flip + 64 * top + 4096 * low, head + 64 * skin + 8192 * Math.floor(own * 63.9), shade] });
+    const one = { x, y, z, yaw, size: size ?? 0.92 + r() * 0.15, look: [figure + held + 32 * flip + 64 * top + 4096 * low, head + 64 * skin + 8192 * Math.floor(own * 63.9), shade] }; people[standing ? 1 : 0].push(one);
+    // On the ground, or on a chair that stands on it, and under the open sky.
+    if (shade > 0.72 && (standing ? y < 0.35 : Math.abs(y - 0.42) < 0.02)) grounded.push({ ...one, ground: standing ? y : 0, low: FRAME[standing ? 1 : 0] });
   }
 
   const canopies = [];
@@ -241,11 +268,15 @@ gl_Position = projectionMatrix * mvPosition;`);
         const mesh = new THREE.InstancedMesh(quad, material, some.length);
         some.forEach((p, i) => { mesh.setMatrixAt(i, m.compose(at.set(p.x, p.y + low * p.size, p.z), turn.setFromAxisAngle(up, p.yaw), scale.set(wide / 2 * p.size, tall * p.size, wide / 2 * p.size))); mesh.setColorAt(i, colour.setRGB(...p.look)); });
         mesh.name = `${name}-${standing ? 'standing' : 'seated'}-${key}`; mesh.computeBoundingSphere();
-        if (standing) { mesh.castShadow = true; mesh.customDepthMaterial = shadow; }
         parent.add(mesh);
       }
       list.length = 0;
     });
+    if (grounded.length) {
+      const flat = quad.clone(), mesh = new THREE.InstancedMesh(flat, cast, grounded.length); flat.setAttribute('ground', new THREE.InstancedBufferAttribute(Float32Array.from(grounded, (p) => p.ground), 1));
+      grounded.forEach(({ x, y, z, yaw, size, look, low: [wide, tall, low] }, i) => { mesh.setMatrixAt(i, m.compose(at.set(x, y + low * size, z), turn.setFromAxisAngle(up, yaw), scale.set(wide / 2 * size, tall * size, wide / 2 * size))); mesh.setColorAt(i, colour.setRGB(...look)); });
+      mesh.name = `${name}-shadows`; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.renderOrder = -1.5; hideFromOverridePasses(mesh); parent.add(mesh); grounded.length = 0;
+    }
     if (!umbrellas.length) return;
     const shapeOf = umbrellaShape(), cloth = umbrellaMaterial(), squares = new Map(), tilt = new THREE.Quaternion(), axis = new THREE.Vector3();
     for (const u of umbrellas) { const key = `${Math.floor(u.x / SQUARE)},${Math.floor(u.z / SQUARE)}`; if (!squares.has(key)) squares.set(key, []); squares.get(key).push(u); }
