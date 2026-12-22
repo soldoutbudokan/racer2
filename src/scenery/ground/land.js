@@ -124,19 +124,20 @@ float landGrown = 1.0, landLit = 1.0, sidelong = 0.0;
 		// Little sky gets in between the clumps, and the side turned to the sun is the bright one.
 		vec3 sun = normalize( uSunWorld );
 		float toward = textureLod( coverMap, q + sun.xz * ${(0.034 / cover.metres).toFixed(5)}, lod ).a;
-		shade = mix( 1.0, mix( 0.56, 1.20, smoothstep( 0.05, 0.85, level ) ), deep );
-		landLit = mix( 1.0, clamp( 1.0 + ( level - toward ) * 1.4, 0.45, 1.5 ), deep * length( sun.xz ) );
+		shade = mix( 1.0, mix( 0.70, 1.12, smoothstep( 0.05, 0.85, level ) ), deep );
+		landLit = mix( 1.0, clamp( 1.0 + ( level - toward ) * 1.0, 0.55, 1.4 ), deep * length( sun.xz ) );
 	}
 	vec3 near = textureGrad( coverMap, q, qx, qy ).rgb * shade;
-	// Through a long lens one sees the lawn from the side: rows of tips, each a
-	// blade wide and standing up out of the dark between them, where the clumps
-	// lie so flat behind one another that they hardly tell.
+	// What one makes out of a lawn is its tips, each a blade wide and standing up
+	// out of the dark between them. Through a long lens one sees them from the
+	// side, and the clumps lie so flat behind one another that they hardly tell.
 	sidelong = smoothstep( 0.0011, 0.0007, uPixel ) * ( 1.0 - smoothstep( 0.12, 0.4, - gaze.y / range ) );
-	if ( sidelong > 0.0 ) {
+	float tips = step( 5.0, uDeep.x ) * max( sidelong, 0.62 * ( 1.0 - smoothstep( 0.5, 0.95, - gaze.y / range ) ) );
+	if ( tips > 0.0 ) {
 		float tip = grain( tipMap, p, normalize( - gaze.xz ), 3.0 * range / max( - gaze.y, 0.004 * range ), 180.0 ) / sqrt( max( uPixel * range / 0.007, 1.0 ) );
 		// Here they stand up straight, there wheels and rain have laid them flat.
 		tip *= 0.30 + 0.75 * smoothstep( 0.30, 0.72, drift.b * 0.5 + grit.a * 0.5 );
-		near = mix( near, uMean * mix( 1.0, 0.92, deep ), 0.42 * sidelong ) * ( 1.0 + sidelong * tip * ( tip > 0.0 ? vec3( 1.05, 0.94, 0.60 ) : vec3( 0.62, 0.60, 0.56 ) ) );
+		near = mix( near, uMean * mix( 1.0, 0.92, deep ), 0.42 * sidelong ) * ( 1.0 + tips * tip * ( tip > 0.0 ? vec3( 1.05, 0.94, 0.60 ) : vec3( 0.62, 0.60, 0.56 ) ) );
 	}`}
 	const vec3 GREY = vec3( 0.3, 0.6, 0.1 );
 	float tall = dot( near, GREY ) / dot( uMean, GREY );     // light blades are the top ones

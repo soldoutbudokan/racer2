@@ -85,7 +85,7 @@ function paintTurf() {
   const G = 256, grid = Array.from({ length: G * G }, (_, i) => stand((i % G + 0.5) / G, (Math.floor(i / G) + 0.5) / G));
   const BINS = 96, bins = Array.from({ length: BINS }, () => []);
   for (let i = 0; i < N; i++) {
-    const x = random(), y = random(), [c, tone] = grid[Math.floor(y * G) * G + Math.floor(x * G)], h = clamp(0.06 + 0.66 * c + 0.28 * random());
+    const x = random(), y = random(), [c, tone] = grid[Math.floor(y * G) * G + Math.floor(x * G)], h = clamp(0.16 + 0.42 * c + 0.42 * random());
     bins[Math.min(BINS - 1, Math.floor(h * BINS))].push(x, y, h, tone);
   }
   for (let i = 0; i < px.length; i += 4) { px[i] = 44; px[i + 1] = 46; px[i + 2] = 25; px[i + 3] = 0.04; }
@@ -93,7 +93,7 @@ function paintTurf() {
   for (const bin of bins) for (let i = 0; i < bin.length; i += 4) {
     const x0 = bin[i], y0 = bin[i + 1], h = bin[i + 2], p = patch(x0, y0), len = rnd(8, 17); n++;
     const colour = random() < 0.04 + 0.2 * smooth(0.5, 0.78, p) ? straws[n % 16] : greens[n % 48];
-    const light = mix(0.42, 0.84, h) * bin[i + 3] * rnd(0.8, 1.2), bend = rnd(-0.05, 0.05);
+    const light = mix(0.5, 0.82, h) * bin[i + 3] * rnd(0.76, 1.24), bend = rnd(-0.05, 0.05);
     let a = lean(x0, y0) * TAU * 1.5 + rnd(-1.1, 1.1), x = x0 * S, y = y0 * S;
     for (let k = 0; k < len; k++) {
       x += Math.cos(a); y += Math.sin(a); a += bend;
