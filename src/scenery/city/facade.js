@@ -16,6 +16,7 @@ import { CLEAR_SKY_GLSL, skyLook } from '../../sky.js';
 import { storm, STORM_SKY_GLSL } from '../../rain/shared.js';
 import { forest } from '../forest/crownLight.js';
 import { makeGritTexture } from '../ground/textures.js';
+import { thin, THIN_GLSL } from '../thin.js';
 
 const WINDOW = 0, LOGGIA = 1, SHOP = 2, SOLID = 3;
 
@@ -305,7 +306,7 @@ export function makeFacadeMaterial() {
   const material = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, envMapIntensity: 0.5 });
   material.gritMap = grit; material.lookMap = looks;      // own properties, so taking the circuit down finds and frees them
   material.userData.means = meanColours;   // its colours are in the paint attribute: how the skyline's plan reads them
-  const uniforms = { tLook: { value: looks }, gritMap: { value: grit }, uSunWorld: forest.uSunWorld, ...storm, ...skyLook, tStreet: town.tStreet, uStreet: town.uStreet, uIndoors: town.uIndoors };
+  const uniforms = { tLook: { value: looks }, gritMap: { value: grit }, uSunWorld: forest.uSunWorld, ...storm, ...skyLook, tStreet: town.tStreet, uStreet: town.uStreet, uIndoors: town.uIndoors, uPixel: thin.uPixel };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -313,10 +314,12 @@ export function makeFacadeMaterial() {
 attribute vec4 face;         // metres along and up the wall, width of a bay, height of a floor
 attribute vec4 paint;        // colour (its root), kind of wall
 attribute float number;      // which building, and after the point the share of the sky it cannot see
-varying vec2 vFace;
+attribute vec4 swell;        // of a bar: the way it may thicken, and half its width (fabric.js)
+${THIN_GLSL}varying vec2 vFace;
 varying vec3 vTown;
 flat varying vec4 vBay;
 flat varying vec4 vPaint;`)
+      .replace('#include <begin_vertex>', 'vec3 transformed = position; if ( swell.w > 0.0 ) transformed += swell.xyz * 2.0 * fatten( ( modelViewMatrix * vec4( position, 1.0 ) ).xyz, swell.w * 0.25 );')
       .replace('#include <project_vertex>', /* glsl */`#include <project_vertex>
 	vFace = face.xy; vBay = vec4( face.zw, floor( number + 1e-3 ), 1.0 - fract( number + 1e-3 ) ); vPaint = paint;
 	vTown = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;`);

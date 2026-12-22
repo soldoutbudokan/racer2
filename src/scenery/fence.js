@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { storm, wet } from '../rain/shared.js';
 import { forest } from './forest/crownLight.js';
+import { keepVisible } from './thin.js';
 
 const PITCH = 0.075, WIRE = 0.0032, CABLE = 0.013, CABLES = 0.55;
 
@@ -114,7 +115,7 @@ export function addRail(group, points, base = 0) {
  */
 export function addFence(group, runs, { base = 0, high = 3.4, every = 4, lean = 0.62 } = {}) {
   const material = veil();
-  const steel = new THREE.MeshStandardMaterial({ color: 0x8f9596, roughness: 0.62, metalness: 0.35, envMapIntensity: 0.6 }), shape = postGeometry(high, lean);
+  const steel = keepVisible(new THREE.MeshStandardMaterial({ color: 0x8f9596, roughness: 0.62, metalness: 0.35, envMapIntensity: 0.6 }), 0.05), shape = postGeometry(high, lean);
   // Mesh from a little above the foot to the bend, and on up the arm.
   const rows = [[0, 0.05, 0.05], [0, high - 0.62, high - 0.62], [Math.sin(lean) * 0.72, high - 0.62 + Math.cos(lean) * 0.72, high + 0.1]], m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
   for (const { points } of runs) {

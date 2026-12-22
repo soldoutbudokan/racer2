@@ -18,6 +18,7 @@ import { dressCircuit } from './scenery/trackside/index.js';
 import { clearVegetation } from './scenery/clearing.js';
 import { laneSites, resample } from './scenery/lanes.js';
 import { makeLap } from './scenery/lap.js';
+import { measurePixel } from './scenery/thin.js';
 import { planFields, addGroundCover } from './scenery/groundcover.js';
 import { addTown } from './scenery/city/index.js';
 import {
@@ -243,8 +244,9 @@ export function createTrack(scene, world, materials, def) {
   const mirrored = scene.userData.skyline;           // skyline.js
   // The trees near a camera are models, and grass stands only near it: both
   // are put in place before each view. What the GPU draws for itself once, it
-  // draws before the first.
-  scene.onBeforeRender = (renderer, _scene, camera) => { country?.show(renderer); forest?.show(renderer, camera); meadow?.show(camera); standing?.show(renderer); mirrored?.show(renderer); trackside?.show(renderer); town?.show(renderer); };
+  // draws before the first. How wide a pixel is comes last: those pictures have
+  // their own.
+  scene.onBeforeRender = (renderer, _scene, camera) => { country?.show(renderer); forest?.show(renderer, camera); meadow?.show(camera); standing?.show(renderer); mirrored?.show(renderer); trackside?.show(renderer); town?.show(renderer); measurePixel(renderer, camera); };
   const town = theme.town ? addTown(group, frames, D, lap, theme) : null;
   if (town) forest = town.forest;
   if (theme.crosswalks) addCrosswalks(group, frames, curvature, ROAD_WIDTH);

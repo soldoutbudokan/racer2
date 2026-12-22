@@ -13,12 +13,12 @@ const SQUARE = 120;            // m, side of the square whose buildings are draw
 const SHARP = Math.cos(0.72);  // corners turning more than this start a new wall
 
 class Heap {
-  constructor() { this.at = []; this.turn = []; this.face = []; this.paint = []; this.number = []; this.index = []; this.count = 0; }
+  constructor() { this.at = []; this.turn = []; this.face = []; this.paint = []; this.number = []; this.swell = []; this.index = []; this.count = 0; }
 
   mesh(material) {
     const g = new THREE.BufferGeometry(), set = (name, array, size, normalized) => g.setAttribute(name, new THREE.BufferAttribute(array, size, normalized));
     set('position', new Float32Array(this.at), 3); set('normal', new Int8Array(this.turn), 4, true); set('face', new Float32Array(this.face), 4);
-    set('paint', new Uint8Array(this.paint), 4, true); set('number', new Float32Array(this.number), 1);
+    set('paint', new Uint8Array(this.paint), 4, true); set('number', new Float32Array(this.number), 1); set('swell', new Int8Array(this.swell), 4, true);
     g.setIndex(new THREE.BufferAttribute(this.count > 65535 ? new Uint32Array(this.index) : new Uint16Array(this.index), 1));
     g.computeBoundingSphere();
     const mesh = new THREE.Mesh(g, material); mesh.castShadow = mesh.receiveShadow = true;
@@ -74,10 +74,26 @@ export function makeFabric(material) {
   function vertex(x, y, z, nx, ny, nz, u, v, bay, floor, kind, colour) {
     heap.at.push(ox + cos * x + sin * z, oy + y, oz - sin * x + cos * z);
     heap.turn.push(Math.round((cos * nx + sin * nz) * 127), Math.round(ny * 127), Math.round((cos * nz - sin * nx) * 127), 0);
-    heap.face.push(u, v, bay, floor); heap.paint.push(colour[0], colour[1], colour[2], kind); heap.number.push(Math.floor(number) + dim);
+    heap.face.push(u, v, bay, floor); heap.paint.push(colour[0], colour[1], colour[2], kind); heap.number.push(Math.floor(number) + dim); heap.swell.push(0, 0, 0, 0);
     return heap.count++;
   }
   const quad = (a, b, c, d) => heap.index.push(a, b, c, a, c, d);
+
+  /**
+   * What was built since vertex `first` is a bar round the line a…b, r from
+   * its middle to its sides: tell the shader which way it may thicken (thin.js).
+   * `across` is the way its width runs if it is not round, `corner` how much
+   * farther out its corners are than its sides.
+   */
+  function bar(first, a, b, r, { across = null, corner = 1 } = {}) {
+    if (r > 0.24) return;
+    const world = (x, y, z) => new THREE.Vector3(cos * x + sin * z, y, cos * z - sin * x), from = world(...a).add(new THREE.Vector3(ox, oy, oz)), line = world(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize(), side = across && world(...across).normalize(), out = new THREE.Vector3(), way = new THREE.Vector3();
+    for (let i = first; i < heap.count; i++) {
+      out.fromArray(heap.at, i * 3).sub(from); out.addScaledVector(line, -out.dot(line));
+      if (side) { const s = out.dot(side); out.addScaledVector(side, -s); way.copy(out).normalize().addScaledVector(side, Math.sign(s)); } else way.copy(out).normalize().multiplyScalar(corner);
+      [way.x, way.y, way.z, r * 8].forEach((v, k) => { heap.swell[i * 4 + k] = Math.round(Math.max(-1, Math.min(1, v / 2)) * 127); });
+    }
+  }
 
   /**
    * Walls round an outline from y0 to y1. Bays and floors are stretched a
@@ -148,9 +164,10 @@ export function makeFabric(material) {
   }
 
   function post(x, z, r, y0, y1, look = 'plaster', { colour = tint, sides = 10, foot = r, cap = false } = {}) {
-    const at = (radius) => outline.oval(x, z, radius, radius, sides);
+    const at = (radius) => outline.oval(x, z, radius, radius, sides), first = heap.count, flat = Math.cos(Math.PI / sides);
     walls(at(foot), y0, y1, look, { colour, to: at(r), bay: 1, floor: y1 - y0 });
     if (cap) lid(at(r), y1, look, { colour });
+    bar(first, [x, y0, z], [x, y1, z], Math.min(r, foot) * flat, { corner: 1 / flat });
   }
 
   /** The wall round the edge of a roof. */
@@ -178,10 +195,11 @@ export function makeFabric(material) {
 
   /** A bar from a to b, w wide, hanging h0 below a and h1 below b. */
   function beam(a, b, w, h0, h1 = h0, look = 'metal', { colour = tint, ends = true } = {}) {
-    const l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1, sx = -(b[2] - a[2]) / l * w / 2, sz = (b[0] - a[0]) / l * w / 2, at = (p, side, down) => [p[0] + sx * side, p[1] - down, p[2] + sz * side], o = { colour };
+    const l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1, sx = -(b[2] - a[2]) / l * w / 2, sz = (b[0] - a[0]) / l * w / 2, at = (p, side, down) => [p[0] + sx * side, p[1] - down, p[2] + sz * side], o = { colour }, first = heap.count;
     sheet(at(a, 1, h0), at(b, 1, h1), at(b, 1, 0), at(a, 1, 0), look, o); sheet(at(b, -1, h1), at(a, -1, h0), at(a, -1, 0), at(b, -1, 0), look, o);
     sheet(at(a, 1, 0), at(b, 1, 0), at(b, -1, 0), at(a, -1, 0), look, o); sheet(at(a, -1, h0), at(b, -1, h1), at(b, 1, h1), at(a, 1, h0), look, o);
     if (ends) { sheet(at(b, 1, h1), at(b, -1, h1), at(b, -1, 0), at(b, 1, 0), look, o); sheet(at(a, -1, h0), at(a, 1, h0), at(a, 1, 0), at(a, -1, 0), look, o); }
+    bar(first, [a[0], a[1] - h0 / 2, a[2]], [b[0], b[1] - h1 / 2, b[2]], Math.min(w, h0, h1) / 2, { across: [sx, 0, sz] });
   }
 
   /**
@@ -223,13 +241,14 @@ export function makeFabric(material) {
   /** A round bar from a to b, whichever way it leans; r0 thick at a and r1 at b. */
   function rod(a, b, r0, r1 = r0, look = 'metal', { colour = tint, sides = 6 } = {}) {
     const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), l = d.length() || 1; d.divideScalar(l);
-    const u = new THREE.Vector3(Math.abs(d.y) > 0.9 ? 1 : 0, Math.abs(d.y) > 0.9 ? 0 : 1, 0).cross(d).normalize(), v = new THREE.Vector3().crossVectors(d, u), kind = lookIndex[look], paint = rootOf(colour), round = sides > 4; let last = null;
+    const u = new THREE.Vector3(Math.abs(d.y) > 0.9 ? 1 : 0, Math.abs(d.y) > 0.9 ? 0 : 1, 0).cross(d).normalize(), v = new THREE.Vector3().crossVectors(d, u), kind = lookIndex[look], paint = rootOf(colour), round = sides > 4, first = heap.count, flat = Math.cos(Math.PI / sides); let last = null;
     for (let k = 0; k <= sides; k++) {
       const t = k / sides * Math.PI * 2 + Math.PI / 4, c = Math.cos(t), q = Math.sin(t), n = [u.x * c + v.x * q, u.y * c + v.y * q, u.z * c + v.z * q];
       const pair = (m) => [[a, r0, 0], [b, r1, l]].map(([p, r, along]) => vertex(p[0] + n[0] * r, p[1] + n[1] * r, p[2] + n[2] * r, m[0], m[1], m[2], k * r0, along, 3, 3, kind, paint));
       if (round) { const now = pair(n); if (last) quad(last[0], now[0], now[1], last[1]); last = now; }
       else if (k) { const h = (k - 0.5) / sides * Math.PI * 2 + Math.PI / 4, m = [u.x * Math.cos(h) + v.x * Math.sin(h), u.y * Math.cos(h) + v.y * Math.sin(h), u.z * Math.cos(h) + v.z * Math.sin(h)], t0 = (k - 1) / sides * Math.PI * 2 + Math.PI / 4, n0 = [u.x * Math.cos(t0) + v.x * Math.sin(t0), u.y * Math.cos(t0) + v.y * Math.sin(t0), u.z * Math.cos(t0) + v.z * Math.sin(t0)]; const at = (w, p, r, along, x) => vertex(p[0] + w[0] * r, p[1] + w[1] * r, p[2] + w[2] * r, m[0], m[1], m[2], x, along, 3, 3, kind, paint); quad(at(n0, a, r0, 0, 0), at(n, a, r0, 0, r0), at(n, b, r1, l, r0), at(n0, b, r1, l, 0)); }
     }
+    bar(first, a, b, Math.min(r0, r1) * flat, { corner: 1 / flat });
   }
 
   /** A disc on its edge, w thick, facing along x: a wheel, a clock. */
