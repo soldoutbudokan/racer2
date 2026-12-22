@@ -126,7 +126,7 @@ export const FIGURES = [
   { ...KNEES, lean: 0.4, twist: 0.12, nod: -0.22, look: 0.6, hair: 'short', shorts: true, stout: true, glasses: true },
   { ...FOLDED, lean: -0.04, look: -0.45, hair: 'long', slim: true, shorts: true, sleeves: 'none' },
   { ...PHONE, lean: 0.02, hair: 'cap', shorts: true },
-  { elbows: [[-0.245, 0.24, 0.08], [0.4, 0.5, 0.2]], hands: [[-0.115, 0.185, 0.32], [0.55, 0.62, 0.42]], lean: 0.12, twist: -0.2, look: 0.7, hair: 'short', glasses: true, sleeves: 'long' },
+  { elbows: [[-0.245, 0.24, 0.08], [0.36, 0.5, 0.18]], hands: [[-0.115, 0.185, 0.32], [0.46, 0.64, 0.36]], lean: 0.12, twist: -0.2, look: 0.7, hair: 'short', glasses: true, sleeves: 'long' },
   { ...CLAP, hands: [[-0.16, 0.42, 0.3], [0.16, 0.42, 0.3]], lean: 0.1, look: 0.2, hair: 'tail', slim: true },
   { ...CLAP, hands: [[-0.035, 0.44, 0.32], [0.035, 0.44, 0.32]], lean: 0.1, look: 0.2, hair: 'tail', slim: true },
   { elbows: [[-0.27, 0.68, 0.06], [0.28, 0.66, 0.06]], hands: [[-0.23, 0.93, 0.12], [0.26, 0.9, 0.1]], lean: 0.02, nod: -0.1, look: 0.3, hair: 'short', beard: true, shorts: true },

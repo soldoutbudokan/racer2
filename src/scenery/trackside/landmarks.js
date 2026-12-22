@@ -214,7 +214,7 @@ export function camper({ f, out, r, cars }, { tent = false } = {}) {
 
 /** A folding chair, its sitter facing the front. */
 export function chair(f, r, c, d) {
-  const hue = [0x2c5a4a, 0x7b2a26, 0x27405e, 0x3a3c3f][Math.floor(r() * 4)]; f.box(c - 0.27, 0.4, d - 0.25, c + 0.27, 0.44, d + 0.25, 'plaster', { colour: hue, under: true }); f.sheet([c - 0.27, 0.44, d - 0.25], [c + 0.27, 0.44, d - 0.25], [c + 0.27, 0.92, d - 0.38], [c - 0.27, 0.92, d - 0.38], 'plaster', { colour: hue, both: true }); for (const e of [-0.25, 0.25]) { f.rod([c + e, 0, d + 0.24], [c + e, 0.62, d - 0.2], 0.014, 0.014, 'metal', { colour: 0xb9bcbc, sides: 4 }); f.rod([c + e, 0, d - 0.26], [c + e, 0.62, d + 0.22], 0.014, 0.014, 'metal', { colour: 0xb9bcbc, sides: 4 }); }
+  const hue = [0x2c5a4a, 0x7b2a26, 0x27405e, 0x3a3c3f][Math.floor(r() * 4)]; f.box(c - 0.25, 0.4, d - 0.26, c + 0.25, 0.43, d + 0.15, 'plaster', { colour: hue, under: true }); f.sheet([c - 0.25, 0.44, d - 0.26], [c + 0.25, 0.44, d - 0.26], [c + 0.25, 0.92, d - 0.39], [c - 0.25, 0.92, d - 0.39], 'plaster', { colour: hue, both: true }); for (const e of [-0.25, 0.25]) { f.rod([c + e, 0, d + 0.24], [c + e, 0.62, d - 0.2], 0.014, 0.014, 'metal', { colour: 0xb9bcbc, sides: 4 }); f.rod([c + e, 0, d - 0.26], [c + e, 0.62, d + 0.16], 0.014, 0.014, 'metal', { colour: 0xb9bcbc, sides: 4 }); }
 }
 
 /** Chairs in a loose row, most of them taken, and a cool box. */

@@ -83,23 +83,23 @@ const models = {};           // by weather, kept for the next circuit; what they
 function photograph(renderer, what, shape, rain) {
   const people = models[rain] ??= FIGURES.map((_, i) => makeFigure(i, rain));
   const material = new THREE.ShaderMaterial({
-    side: THREE.DoubleSide, uniforms: { uShape: { value: false }, uFigure: { value: 0 }, uFrame: { value: new THREE.Vector3() } },
+    side: THREE.DoubleSide, uniforms: { uShape: { value: false }, uFigure: { value: 0 }, uFrame: { value: new THREE.Vector4() } },
     vertexShader: /* glsl */`
-      attribute vec2 what; uniform float uFigure; uniform vec3 uFrame; varying vec4 vWhat; varying vec3 vFacing;
+      attribute vec2 what; uniform float uFigure; uniform vec4 uFrame; varying vec4 vWhat; varying vec3 vFacing; varying vec2 vAt;
       void main() {
         float view = float( gl_InstanceID ), a = ( view - 2.0 ) * ${STEP.toFixed(6)}; vec3 eye = vec3( sin( a ), 0.0, cos( a ) ), right = vec3( cos( a ), 0.0, - sin( a ) );
         vWhat = vec4( equal( vec3( what.x ), vec3( 0.0, 1.0, 2.0 ) ), what.y ); vFacing = vec3( dot( normal, right ), normal.y, dot( normal, eye ) );
-        vec2 at = vec2( dot( position, right ) / uFrame.x + 0.5, ( position.y - uFrame.z ) / uFrame.y ), cell = vec2( mod( uFigure, 2.0 ) * ${VIEWS}.0 + view, floor( uFigure * 0.5 ) );
-        gl_Position = vec4( ( cell + at ) * vec2( ${CELL.map((v) => (v * 2 / SHEET).toFixed(6))} ) - 1.0, - dot( position, eye ) * 0.5, 1.0 );
+        vec2 at = vec2( ( dot( position, right ) - uFrame.w * right.z ) / uFrame.x + 0.5, ( position.y - uFrame.z ) / uFrame.y ), cell = vec2( mod( uFigure, 2.0 ) * ${VIEWS}.0 + view, floor( uFigure * 0.5 ) );
+        gl_Position = vec4( ( cell + at ) * vec2( ${CELL.map((v) => (v * 2 / SHEET).toFixed(6))} ) - 1.0, - dot( position, eye ) * 0.5, 1.0 ); vAt = at;
       }`,
     fragmentShader: /* glsl */`
-      uniform bool uShape; varying vec4 vWhat; varying vec3 vFacing;
-      void main() { gl_FragColor = vec4( uShape ? vec3( normalize( vFacing ).xy * 0.5 + 0.5, min( vWhat.w, 1.0 ) ) : vWhat.xyz, 1.0 ); }`,
+      uniform bool uShape; varying vec4 vWhat; varying vec3 vFacing; varying vec2 vAt;
+      void main() { if ( max( abs( vAt.x - 0.5 ), abs( vAt.y - 0.5 ) ) > 0.495 ) discard; gl_FragColor = vec4( uShape ? vec3( normalize( vFacing ).xy * 0.5 + 0.5, min( vWhat.w, 1.0 ) ) : vWhat.xyz, 1.0 ); }`,
   });
   const scene = new THREE.Scene(), camera = new THREE.Camera();
   people.forEach((g, i) => {
     const mesh = new THREE.InstancedMesh(g, material, VIEWS); mesh.frustumCulled = false; scene.add(mesh);
-    mesh.onBeforeRender = () => { material.uniforms.uFigure.value = i; material.uniforms.uFrame.value.set(...FRAME[i < SEATED ? 0 : 1]); material.uniformsNeedUpdate = true; };
+    mesh.onBeforeRender = () => { material.uniforms.uFigure.value = i; material.uniforms.uFrame.value.set(...FRAME[i < SEATED ? 0 : 1], i < SEATED ? AHEAD : 0); material.uniformsNeedUpdate = true; };
   });
   const was = { target: renderer.getRenderTarget(), auto: renderer.autoClear, colour: renderer.getClearColor(new THREE.Color()), alpha: renderer.getClearAlpha(), shadows: renderer.shadowMap.autoUpdate };
   renderer.autoClear = true; renderer.setClearColor(0x000000, 0); renderer.shadowMap.autoUpdate = false;
@@ -108,6 +108,7 @@ function photograph(renderer, what, shape, rain) {
   for (const mesh of scene.children) mesh.dispose(); for (const g of people) g.dispose(); material.dispose();
 }
 
+const AHEAD = 0.1;           // m: the seated reach further forward than back, so their picture is taken round a spot in front of them
 const HOLDER = 13;           // whoever holds the umbrella, once it rains (figures.js)
 const PLACE = /* glsl */`
 uniform float uPrint;        // 1 in the dry, 0 in the rain
@@ -124,7 +125,10 @@ Someone stand( mat4 m, vec3 eye, vec2 corner, vec3 look, float time ) {
 	vec2 at = vec2( corner.x * s.flip * 0.5 + 0.5, corner.y ), cell = vec2( mod( s.figure, 2.0 ) * ${VIEWS}.0 + first, floor( s.figure * 0.5 ) );
 	s.frames = vec4( cell + at, cell + vec2( 1.0, 0.0 ) + at ) * vec4( ${[...CELL, ...CELL].map((v) => (v / SHEET).toFixed(6))} );
 	float sway = 0.022 * sin( time * ( 0.6 + s.own ) + s.own * 50.0 ) * corner.y;
-	s.world = m[ 3 ].xyz + s.right * ( corner.x * length( m[ 0 ].xyz ) + sway ) + vec3( 0.0, corner.y * length( m[ 1 ].xyz ), 0.0 );
+	// A card through the middle of somebody seated would cut the seat in two: it
+	// stands at the edge nearest the eye instead.
+	float sits = step( s.figure, ${SEATED - 0.5} );
+	s.world = m[ 3 ].xyz + sits * ( s.toEye * 0.27 + m[ 2 ].xyz * ${(AHEAD * 2 / FRAME[0][0]).toFixed(4)} ) + s.right * ( corner.x * length( m[ 0 ].xyz ) + sway ) + vec3( 0.0, corner.y * length( m[ 1 ].xyz ), 0.0 );
 	return s;
 }
 `;

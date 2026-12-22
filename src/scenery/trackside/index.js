@@ -23,7 +23,7 @@ import { hospitality, pagoda } from './tents.js';
 import { addTyreWalls } from './tyres.js';
 import { makeCars } from './vehicles.js';
 import { makeRandom } from '../rng.js';
-import { countSign, makeSigns, signSheet, wordSign } from '../signs.js';
+import { countSign, makeSigns, SHEET_COUNT, sheetSign, signSheet, wordSign } from '../signs.js';
 import { buildStands } from '../stands/index.js';
 import { STANDS } from '../stands/plan.js';
 
@@ -39,6 +39,13 @@ function joined(list, length, gap = 45) {
   const out = []; let from = null; for (let s = 0; s <= cells.length; s++) { if (s < cells.length && cells[s]) from ??= s; else if (from !== null) { out.push([from, s - 1]); from = null; } }
   if (out.length > 1 && out[0][0] === 0 && out[out.length - 1][1] >= cells.length - 2) { const last = out.pop(); out[0][0] = last[0] - cells.length; }
   return out;
+}
+
+/** A bed sheet with something painted on it, tied to the fence at its corners and in the middle. */
+function bedSheet(here, r, k) {
+  const half = 1.5 + r() * 0.6, high = half / 2, y = 1.0 + r() * 0.5, N = 8, phase = r() * 6.28, down = 0.05 + r() * 0.05;
+  const x = (t) => (t * 2 - 1) * half, hem = (t) => y - down * Math.abs(Math.sin(t * Math.PI * 2)), out = (t, up) => 0.02 + (up ? 0.018 : 0.045) * (1 + Math.sin(t * 11 + phase));
+  for (let i = 0; i < N; i++) { const a = i / N, b = (i + 1) / N; here.sign([x(a), hem(a), out(a, 0)], [x(b), hem(b), out(b, 0)], [x(b), hem(b) + high, out(b, 1)], [x(a), hem(a) + high, out(a, 1)], sheetSign(k, a, b), { both: true }); }
 }
 
 /** The corners worth a warning: where each begins, how tight it gets, and its outside. */
@@ -174,11 +181,13 @@ export function addTrackside(group, lap, theme, id, { fabric: f, signs, crowd },
   });
 
   // ---- people on the grass behind the fence ----
+  const hung = makeRandom(`sheets ${id}`); let sheets = Math.floor(hung() * SHEET_COUNT);
   if (theme.grandstands) for (let tries = 0, groups = 0; tries < 90 && groups < 26; tries++) {
     const s = r() * lap.length, side = r() < 0.7 ? -Math.sign(lap.bend(s) || 1) : 1, off = between(5.2, 9); if (!free(side, s - 14, s + 14)) continue;
     const { to, at } = site(s, side, off); if (lap.clear(...to(0, -4)) < armco + 4) continue;
     groups++; busy[side].push([s - 12, s + 12]); fences[side].push([s - 24, s + 24]);
     const n = 5 + Math.floor(r() * 13); for (let k = 0; k < n; k++) { const x = (r() + r() - 1) * 11, z = -r() * r() * 5, [wx, wz] = to(x, z), sits = r() < 0.3, yaw = at[2] + (r() - 0.5) * (sits ? 0.4 : 0.9); if (sits) { f.begin(wx, wz, yaw, 14); chair(f, r, 0, 0); } crowd.add({ x: wx, z: wz, y: sits ? 0.42 : 0, yaw, standing: !sits }); }
+    if (hung() < 0.62) bedSheet(site(s + (hung() - 0.5) * 9, side, 0.6).open(14), hung, sheets++);
   }
 
   if (!town && (theme.catchFence || theme.grandstands)) { const STEP = 2.5; for (const side of [1, -1]) addFence(group, joined(fences[side], lap.length).map(([a, b]) => { const n = Math.max(2, Math.round((b - a) / STEP)); return { points: Array.from({ length: n + 1 }, (_, i) => { const p = lap.beside(a + (b - a) * i / n, side, 0.5); return { x: p.x, z: p.z, nx: -p.ox, nz: -p.oz }; }) }; }), { high: 3.3 }); }
