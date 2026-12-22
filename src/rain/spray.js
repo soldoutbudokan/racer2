@@ -191,6 +191,10 @@ void main() {
  * holds anything that fine, so each pixel of the frame looks a little to one
  * side of where it should: that gives the plume a grain. It is another by the
  * next frame, as it would be.
+ *
+ * Where a long lens leaves the picture soft, or a pan sweeps it along, the mist
+ * goes with it (longLens.js, whose GLSL has to stand before this). Laid on
+ * sharp, it would show the outline of everyone who stands in front of it.
  */
 export const MIST_GLSL = /* glsl */`
 uniform float uMist;
@@ -204,12 +208,33 @@ float mistRange( const in vec2 uv ) {
 	float z = texture2D( tDepth, uv ).x;
 	return uNearFar.x * uNearFar.y / ( uNearFar.y - z * ( uNearFar.y - uNearFar.x ) );
 }
+// A lamp's glow is light without any water in it.
+float watery( const in vec4 mist ) { return 1.0 - smoothstep( 1.1, 2.6, max( mist.r, mist.g ) / max( mist.a, 1e-3 ) ); }
+// Spread and swept like the picture. What is on a car and what is not are kept apart.
+vec4 looseMist( const in vec2 uv ) {
+	float total = 0.0, first = fract( dot( floor( gl_FragCoord.xy ), vec2( 0.5, 0.25 ) ) ); vec4 sum = vec4( 0.0 );
+	for ( int i = 0; i < 8; i ++ ) {
+		float k = float( i ), turn = 2.39996 * k;
+		vec2 p = uv + looseWay * ( ( mod( 3.0 * k, 8.0 ) + first + 0.125 ) / 8.0 - 0.5 )
+			+ ( vec2( cos( turn ), sin( turn ) ) * sqrt( ( k + 0.5 ) / 8.0 ) * looseSpread / 3.0 + 0.5 - vec2( mod( k, 2.0 ), step( 1.5, mod( k, 4.0 ) ) ) ) / uThickSize;
+		float w = 1.002 - looseEdge * abs( texture2D( tMarks, p ).r - looseCar );
+		sum += texture2D( tThick, p ) * w; total += w;
+	}
+	return sum / total;
+}
+vec3 seenThrough( const in vec4 mist, const in vec3 color ) {
+	// Light added along the way, dimmed by the mist in front of it: with no
+	// mist at all (a lamp's glow in clear air) it is simply added.
+	return color * exp( - mist.a ) + mist.rgb * ( mist.a > 1e-3 ? ( 1.0 - exp( - mist.a ) ) / mist.a : 1.0 );
+}
 vec3 throughMist( const in vec3 color, const in vec2 uv ) {
-	vec4 plain = texture2D( tThick, uv );
-	if ( plain.r + plain.g + plain.a < 1e-4 ) return color;
-	float here = mistRange( uv );
-	// Only where there is mist: a lamp's glow is light without any water in it.
-	float much = smoothstep( 0.02, 0.30, plain.a ) * ( 1.0 - smoothstep( 1.1, 2.6, max( plain.r, plain.g ) / max( plain.a, 1e-3 ) ) );
+	vec4 plain = texture2D( tThick, uv ), loose = vec4( 0.0 ); float share = 0.0;
+	if ( looseness > 0.0 ) {
+		loose = looseMist( uv ); share = looseness * watery( loose );
+		if ( share > 0.99 ) return seenThrough( loose, color );
+	}
+	if ( share <= 0.0 && plain.r + plain.g + plain.a < 1e-4 ) return color;
+	float here = mistRange( uv ), much = smoothstep( 0.02, 0.30, plain.a ) * watery( plain );
 	vec2 own = gl_FragCoord.xy / 256.0 + uSpeck, one = vec2( 0.0 );
 	if ( much > 0.0 ) {
 		one = much * ( vec2( texture2D( tStormNoise, own ).a, texture2D( tStormNoise, own.yx + 0.37 ).a ) - 0.5 );
@@ -233,9 +258,7 @@ vec3 throughMist( const in vec3 color, const in vec2 uv ) {
 		total += weight;
 	}
 	sum *= ( 1.0 + 0.24 * one.x ) / total;
-	// Light added along the way, dimmed by the mist in front of it: with no
-	// mist at all (a lamp's glow in clear air) it is simply added.
-	return color * exp( - sum.a ) + sum.rgb * ( sum.a > 1e-3 ? ( 1.0 - exp( - sum.a ) ) / sum.a : 1.0 );
+	return seenThrough( mix( sum, loose, share ), color );
 }
 `;
 

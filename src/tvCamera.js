@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { makeRandom } from './scenery/rng.js';
 import { SUN_DIR } from './sun.js';
 import { placeOnLap } from './surfaces.js';
+import { keepsUp } from './longLens.js';
 
 const FAR = 235, OVERLAP = 30;        // m: the longest a post watches, and what two posts share
 const WIDTH = [9.6, 12.5];            // m of the scene across the picture where the car is: seen from its nose or tail, and from its side
@@ -109,9 +110,10 @@ export function planPosts(track) {
  * Moves `camera` for a car, frame by frame. What the lens and the shutter need
  * to know (longLens.js) it leaves in the camera's userData: `focus`, metres to
  * the car; `pan`, how far what stands still slides across the picture while
- * the shutter is open; and `held`, the poses of the cars in it.
+ * the shutter is open; and `held`, where the cars are and how well each keeps
+ * up with the picture.
  */
-export function createTvCamera(camera, poses = null) {
+export function createTvCamera(camera, cars = null) {
   let plan = null, planned = null, post = null, clock = 0;
   const look = new THREE.Vector3(), aim = new THREE.Vector3(), before = new THREE.Vector3(), moved = new THREE.Vector3();
   const pan = new THREE.Vector3(), turned = new THREE.Quaternion(), lens = new THREE.Vector2();
@@ -160,7 +162,14 @@ export function createTvCamera(camera, poses = null) {
       pan.set(0.5 * lens.x * was.x / was.z, 0.5 * lens.y * was.y / was.z, P[0] / lens.x - 1).multiplyScalar(SHUTTER / dt);
     }
     turned.copy(camera.quaternion); lens.set(P[0], P[5]);
-    camera.userData.pan = pan; camera.userData.held = poses?.() ?? null;
+    // How far each car slides across it meanwhile: the way it drives makes up for the pan, or not.
+    const whole = Math.max(0.0015, Math.hypot(pan.x, pan.y));
+    camera.userData.pan = pan;
+    camera.userData.held = cars?.().map(({ pose, body: { velocity: v } }) => {
+      const now = moved.copy(pose.position).project(camera), x = now.x, y = now.y;
+      now.copy(pose.position).addScaledVector(v, -SHUTTER).project(camera);
+      return { position: pose.position, quaternion: pose.quaternion, keeps: keepsUp(Math.hypot((x - now.x) / 2 + pan.x, (y - now.y) / 2 + pan.y), whole) };
+    }) ?? null;
   }
   return { update, cut, lane: () => post?.lane ?? null };
 }

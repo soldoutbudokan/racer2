@@ -36,8 +36,8 @@ const MOST_CARS = 4, SWEPT = 8;
  * uLens: near and far planes, the distance in focus, and how many pixels a far
  * point spreads. uPan: how far what stands still slides across the picture
  * while the shutter is open and how much it grows, as shares of the picture,
- * and whether that shows, 0 to 1. uCars: from the camera's space to each car's.
- * uUp: how high above the road a point in the camera's space is, as a dot product.
+ * and whether that shows, 0 to 1. uCars: from the camera's space to each car's,
+ * and in the last corner how well it keeps up with the camera, 0 to 1. uUp: how high above the road a point in the camera's space is, as a dot product.
  */
 export const DISTANCE_GLSL = /* glsl */`
 uniform vec4 uLens;
@@ -52,14 +52,15 @@ const HELD_GLSL = /* glsl */`
 uniform mat4 uCars[ ${MOST_CARS} ];
 uniform vec2 uView;
 uniform vec4 uUp;
-// 1 on a car. The road under it goes by like any other.
+// 1 on a car that travels along. The road under it goes by like any other.
 float held( const in vec2 uv, const in float z ) {
 	vec4 at = vec4( ( uv * 2.0 - 1.0 ) * uView * z, - z, 1.0 );
 	float most = 0.0;
 	if ( dot( uUp, at ) < 0.045 ) return most;
 	for ( int i = 0; i < ${MOST_CARS}; i ++ ) {
-		vec3 past = abs( ( uCars[ i ] * at ).xyz - vec3( 0.0, 0.30, 0.0 ) ) - vec3( 1.02, 1.05, 2.65 );
-		most = max( most, 1.0 - smoothstep( 0.0, 0.35, max( past.x, max( past.y, past.z ) ) ) );
+		vec4 on = uCars[ i ] * at;
+		vec3 past = abs( on.xyz - vec3( 0.0, 0.30, 0.0 ) ) - vec3( 1.02, 1.05, 2.65 );
+		most = max( most, on.w * ( 1.0 - smoothstep( 0.0, 0.35, max( past.x, max( past.y, past.z ) ) ) ) );
 	}
 	return most;
 }
@@ -153,22 +154,41 @@ void main() {
 /** Lays the soft picture, and the swept one, over the sharp one. For the final pass, which is GLSL ES 1.0. */
 export const FOCUS_GLSL = /* glsl */`
 ${LENS_GLSL}${HELD_GLSL}
-uniform sampler2D tSoft, tSwept;
+uniform sampler2D tSoft, tSwept, tMarks;
 uniform highp sampler2D tFocusDepth;
 uniform vec4 uPan;
 uniform vec2 uSquare;       // half a pixel of the soft picture
+// For what hangs in the air before all this (rain/spray.js): how little is left
+// here of the sharp picture, along what it is swept, how many pixels it spreads,
+// whether this is a car, and whether that has an edge to keep.
+float looseness = 0.0, looseSpread = 0.0, looseCar = 0.0, looseEdge = 1.0;
+vec2 looseWay = vec2( 0.0 );
 vec3 inFocus( const in vec3 sharp, const in vec2 uv ) {
 	vec4 soft = 0.25 * ( texture2D( tSoft, uv + uSquare ) + texture2D( tSoft, uv - uSquare ) + texture2D( tSoft, uv + vec2( uSquare.x, - uSquare.y ) ) + texture2D( tSoft, uv + vec2( - uSquare.x, uSquare.y ) ) );
 	float z = metresOff( texture2D( tFocusDepth, uv ).x );
-	vec3 c = mix( sharp, soft.rgb, max( smoothstep( 0.3, 3.2, abs( softness( z ) ) ), soft.a ) );
-	return uPan.w > 0.0 ? mix( c, texture2D( tSwept, uv ).rgb, uPan.w * ( 1.0 - held( uv, z ) ) ) : c;
+	looseSpread = abs( softness( z ) ); looseCar = held( uv, z ); looseEdge = 1.0 - smoothstep( 0.0, 0.3, soft.a );
+	float unsharp = max( smoothstep( 0.3, 3.2, looseSpread ), soft.a ), swept = uPan.w * ( 1.0 - looseCar );
+	looseness = 1.0 - ( 1.0 - unsharp ) * ( 1.0 - swept ); looseWay = swept * ( uPan.xy + ( uv - 0.5 ) * uPan.z );
+	vec3 c = mix( sharp, soft.rgb, unsharp );
+	return swept > 0.0 ? mix( c, texture2D( tSwept, uv ).rgb, swept ) : c;
 }
 `;
+/** How much of a car is held sharp, whose own streak would be `own` where that of the scenery is `whole`. */
+export const keepsUp = (own, whole) => 1 - THREE.MathUtils.smoothstep(own, 0.25 * whole, 0.6 * whole);
+const car = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1);
+/** Fills uCars. @param held  { position, quaternion, keeps } of each car */
+export function placeCars(uCars, held, camera) {
+  uCars.value.forEach((m, i) => {
+    if (!held?.[i]) { m.makeTranslation(1e6, 0, 0); return; }
+    m.copy(car.compose(held[i].position, held[i].quaternion, one).invert()).multiply(camera.matrixWorld);
+    m.elements[15] = held[i].keeps;
+  });
+}
 /** What it reads, all off. */
 export const focusUniforms = () => ({
   uLens: { value: new THREE.Vector4(1, 2, 1, 0) }, uPan: { value: new THREE.Vector4() }, uSquare: { value: new THREE.Vector2() }, uView: { value: new THREE.Vector2(1, 1) }, uUp: { value: new THREE.Vector4() },
   uCars: { value: Array.from({ length: MOST_CARS }, () => new THREE.Matrix4()) },
-  tSoft: { value: null }, tSwept: { value: null }, tFocusDepth: { value: null },
+  tSoft: { value: null }, tSwept: { value: null }, tMarks: { value: null }, tFocusDepth: { value: null },
 });
 
 export class LongLens {
@@ -181,11 +201,11 @@ export class LongLens {
     this.take = make(TAKE, { tScene: { value: null } });
     this.spread = make(SPREAD, { tTaken: { value: this.taken.texture }, uReach: { value: 1 } });
     this.mark = make(MARK);
+    uniforms.tMarks.value = this.marks.texture;
     this.sweep = make(SWEEP, { tSoft: { value: this.soft.texture }, tMarks: { value: this.marks.texture } });
     this.sweepOn = make(SWEEP_ON, { tSoft: { value: this.soft.texture }, tTaken: { value: this.taken.texture } });
     this.quad = new FullScreenQuad();
     this.width = this.height = 1;
-    this.car = new THREE.Matrix4(); this.one = new THREE.Vector3(1, 1, 1);
   }
 
   setSize(width, height) {
@@ -199,7 +219,7 @@ export class LongLens {
    * Works out the soft picture and the swept one.
    * @param focus  metres from the camera
    * @param pan    what uPan holds, for this frame: { x, y, z }
-   * @param cars   where the cars are: { position, quaternion } each
+   * @param cars   where the cars are: { position, quaternion, keeps } each
    */
   render(renderer, camera, focus, from, pan, cars) {
     const { uLens, uPan, uView, uUp, uCars, tSoft, tSwept, tFocusDepth } = this.uniforms, W = camera.matrixWorld.elements;
@@ -220,13 +240,11 @@ export class LongLens {
     const draw = (material, into) => { renderer.setRenderTarget(into); this.quad.material = material; this.quad.render(renderer); };
     draw(this.take, this.taken); draw(this.spread, this.soft);
     tSoft.value = tSwept.value = this.soft.texture;
-    if (!swept) return;
     uView.value.set(1 / P[0], 1 / P[5]); uUp.value.set(W[1], W[5], W[9], W[13]);
-    uCars.value.forEach((m, i) => {
-      if (cars[i]) m.copy(this.car.compose(cars[i].position, cars[i].quaternion, this.one).invert()).multiply(camera.matrixWorld);
-      else m.makeTranslation(1e6, 0, 0);
-    });
-    draw(this.mark, this.marks); draw(this.sweep, this.taken); draw(this.sweepOn, this.swept);
+    placeCars(uCars, cars, camera);
+    draw(this.mark, this.marks);
+    if (!swept) return;
+    draw(this.sweep, this.taken); draw(this.sweepOn, this.swept);
     tSwept.value = this.swept.texture;
   }
 

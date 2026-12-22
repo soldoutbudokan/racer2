@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createTvCamera } from './tvCamera.js';
 import { OPEN, TURNING } from './shutter.js';
+import { keepsUp } from './longLens.js';
 
 /**
  * A player's camera. Four modes, in the order the key goes through them:
@@ -26,11 +27,11 @@ export const TV = 3;
 /**
  * @param {number[]} onboard      where the car carries its own camera: metres above the road, and ahead of its origin
  * @param {() => object} track    the circuit being driven, for the cameras beside it
- * @param {() => object[]} poses  where every car is drawn, likewise
+ * @param {() => object[]} cars  every car in the race, likewise
  */
-export function createChaseCamera(camera, { onboard = [1.32, 0.35], chassisHeight = CAMERA_DATUM, track = null, poses = null } = {}) {
+export function createChaseCamera(camera, { onboard = [1.32, 0.35], chassisHeight = CAMERA_DATUM, track = null, cars = null } = {}) {
   let mode = 0;
-  const tv = createTvCamera(camera, poses);
+  const tv = createTvCamera(camera, cars);
   const targetPos = new THREE.Vector3();
   const targetLook = new THREE.Vector3();
   const currentPos = new THREE.Vector3();
@@ -87,7 +88,11 @@ export function createChaseCamera(camera, { onboard = [1.32, 0.35], chassisHeigh
       const share = OPEN / dt;
       tmpV.lerpVectors(camera.position, lastPos, share); tmpQ.copy(camera.quaternion).slerp(lastTurn, Math.min(1, share * TURNING));
       then.compose(tmpV, tmpQ, one).invert().multiply(camera.matrixWorld);
-      camera.userData.then = then; camera.userData.held = poses?.() ?? null;
+      camera.userData.then = then;
+      // Cars that travel along stay sharp. One that has stopped goes by like the scenery.
+      tmpV.subVectors(camera.position, lastPos).divideScalar(dt);
+      const pace = tmpV.length();
+      camera.userData.held = cars?.().map(({ pose, body: { velocity: v } }) => ({ position: pose.position, quaternion: pose.quaternion, keeps: keepsUp(Math.hypot(tmpV.x - v.x, tmpV.y - v.y, tmpV.z - v.z), pace) })) ?? null;
     } else camera.userData.then = null;
     lastPos.copy(camera.position); lastTurn.copy(camera.quaternion);
     initialised = true;

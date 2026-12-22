@@ -80,7 +80,7 @@ export class FinishPass extends Pass {
     const { material } = this.output;
     Object.assign(material.uniforms, this.mist, this.focus, this.air);
     material.fragmentShader = patch(patch(material.fragmentShader,
-      'void main() {', `${MIST_GLSL}\n${FOCUS_GLSL}\n${SHUTTER_GLSL}\nuniform vec4 uAir;\nvoid main() {`),
+      'void main() {', `${FOCUS_GLSL}\n${MIST_GLSL}\n${SHUTTER_GLSL}\nuniform vec4 uAir;\nvoid main() {`),
       'gl_FragColor = texture2D( tDiffuse, vUv );', `gl_FragColor = texture2D( tDiffuse, vUv );
       if ( uLens.w > 0.0 ) gl_FragColor.rgb = inFocus( gl_FragColor.rgb, vUv );
       if ( uStreaks > 0.5 ) gl_FragColor.rgb = throughShutter( gl_FragColor.rgb, vUv );

@@ -725,7 +725,7 @@ function addPlayerCar(ctx, bindings, color, gridIdx, archetype = 'gt') {
     onboard: car.spec.onboard,
     chassisHeight: car.stance.chassisHeight,
     track: () => ctx.track,
-    poses: () => ctx.cars.map((c) => c.car.pose),
+    cars: () => ctx.cars.map((c) => c.car),
   });
   ctx.cars.push({
     car, color, gridIdx,

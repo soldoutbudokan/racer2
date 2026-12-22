@@ -15,7 +15,7 @@
  */
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { DISTANCE_GLSL } from './longLens.js';
+import { DISTANCE_GLSL, placeCars } from './longLens.js';
 
 /** Seconds the shutter is open, and how much of a turn of the camera shows. */
 export const OPEN = 1 / 100, TURNING = 0.4;
@@ -25,20 +25,22 @@ const MOST_CARS = 4, TAPS = 13, TILE = 8;
 /**
  * uThen: from this camera's space to its space when the shutter opened. uUp:
  * how high above the road a point in the camera's space is, as a dot product.
- * uCars: from the camera's space to each car's.
+ * uCars: from the camera's space to each car's, and in the last corner how
+ * well it keeps up with the camera, 0 to 1.
  */
 const CARRIED_GLSL = /* glsl */`
 uniform mat4 uCars[ ${MOST_CARS} ];
 uniform vec2 uView;
 uniform vec4 uUp;
-// 1 on a car. The road under it goes by like any other.
+// 1 on a car that travels along. The road under it goes by like any other.
 float carried( const in vec2 uv, const in float z ) {
 	vec4 at = vec4( ( uv * 2.0 - 1.0 ) * uView * z, - z, 1.0 );
 	float most = 0.0;
 	if ( dot( uUp, at ) < 0.045 ) return most;
 	for ( int i = 0; i < ${MOST_CARS}; i ++ ) {
-		vec3 past = abs( ( uCars[ i ] * at ).xyz - vec3( 0.0, 0.30, 0.0 ) ) - vec3( 1.06, 1.05, 2.75 );
-		most = max( most, 1.0 - smoothstep( 0.0, 0.25, max( past.x, max( past.y, past.z ) ) ) );
+		vec4 on = uCars[ i ] * at;
+		vec3 past = abs( on.xyz - vec3( 0.0, 0.30, 0.0 ) ) - vec3( 1.06, 1.05, 2.75 );
+		most = max( most, on.w * ( 1.0 - smoothstep( 0.0, 0.25, max( past.x, max( past.y, past.z ) ) ) ) );
 	}
 	return most;
 }
@@ -128,7 +130,6 @@ export class Shutter {
     this.find = make(NEAREST, { tTaken: { value: this.taken.texture } });
     this.sweep = make(SWEEP, { tTaken: { value: this.taken.texture }, tNearest: { value: this.nearest.texture }, uThen: { value: new THREE.Matrix4() }, uSize: { value: new THREE.Vector2(1, 1) }, uMost: { value: 1 } });
     this.quad = new FullScreenQuad();
-    this.car = new THREE.Matrix4(); this.one = new THREE.Vector3(1, 1, 1);
   }
 
   setSize(width, height) {
@@ -146,10 +147,7 @@ export class Shutter {
     const P = camera.projectionMatrix.elements, W = camera.matrixWorld.elements;
     uLens.value.x = camera.near; uLens.value.y = camera.far;
     uView.value.set(1 / P[0], 1 / P[5]); uUp.value.set(W[1], W[5], W[9], W[13]);
-    uCars.value.forEach((m, i) => {
-      if (held?.[i]) m.copy(this.car.compose(held[i].position, held[i].quaternion, this.one).invert()).multiply(camera.matrixWorld);
-      else m.makeTranslation(1e6, 0, 0);
-    });
+    placeCars(uCars, held, camera);
     this.sweep.uniforms.uThen.value.copy(then);
     this.take.uniforms.tScene.value = from.texture; tFocusDepth.value = from.depthTexture;
     const draw = (material, into) => { renderer.setRenderTarget(into); this.quad.material = material; this.quad.render(renderer); };
