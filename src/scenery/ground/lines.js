@@ -38,7 +38,7 @@ attribute vec4 axis;         // the way across, what is painted, and how much ru
 uniform float uPixel;
 varying vec2 vLay;
 varying vec2 vOn;
-varying float vRubbed;
+varying float vRubbed, vFaced;
 flat varying vec3 vShape;`)
       .replace('#include <begin_vertex>', /* glsl */`vec3 transformed = position;
 {
@@ -50,13 +50,16 @@ flat varying vec3 vShape;`)
 	transformed.xz += axis.xy * more.x + vec2( axis.y, - axis.x ) * more.y;
 	vLay = lay.xy + more; vShape = vec3( lay.zw, axis.z ); vRubbed = axis.w;
 	vOn = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;
+	// Seen edge on over the crown of the road, a line would show wherever the
+	// road happens to be a millimetre lower: a row of dashes.
+	vFaced = smoothstep( 0.002, 0.012, dot( normal, normalize( cameraPosition - ( modelMatrix * vec4( position, 1.0 ) ).xyz ) ) );
 }`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', /* glsl */`#include <common>
 uniform sampler2D stoneMap, wearMap;
 varying vec2 vLay;
 varying vec2 vOn;
-varying float vRubbed;
+varying float vRubbed, vFaced;
 flat varying vec3 vShape;`)
       .replace('#include <map_fragment>', /* glsl */`
 	vec4 stone = texture2D( stoneMap, vOn );
@@ -67,7 +70,7 @@ flat varying vec3 vShape;`)
 	vec2 w = max( vec2( length( vec2( dFdx( vLay.x ), dFdy( vLay.x ) ) ), length( vec2( dFdx( vLay.y ), dFdy( vLay.y ) ) ) ), 1e-4 );
 	vec2 q = vLay + ( stone.xy - 0.5 ) * 0.018 * ( 1.0 - apart );
 	vec2 cover = clamp( ( min( q + 0.5 * w, vShape.xy ) - max( q - 0.5 * w, - vShape.xy ) ) / w, 0.0, 1.0 );
-	float shape = cover.x * cover.y, black = 0.0;
+	float shape = cover.x * cover.y * vFaced, black = 0.0;
 	if ( vShape.z > 1.5 ) {
 		// Stripes half a period wide.
 		vec2 s = ( vec2( q.x - 0.5 * w.x, q.x + 0.5 * w.x ) + vShape.x ) / ${STRIPE_M.toFixed(1)}, full = floor( s ) * 0.5 + min( fract( s ), 0.5 );

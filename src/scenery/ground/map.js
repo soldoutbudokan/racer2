@@ -47,10 +47,13 @@ export function makeGroundMap(frames, { half, beside, armco, line, traps = [] })
     return raw.map((_, k) => { let s = 0; for (let j = -4; j <= 4; j++) s += raw[(k + j + n) % n]; return s / 9; });
   });
   // Inner edge of the gravel: it swings out to meet the barrier at both ends.
-  const inner = [1, -1].map(() => new Float32Array(n).fill(1e3)), outer = armco - 0.45;
+  // A bed too narrow for ragged edges runs whole from the paving to under the
+  // barrier.
+  const inner = [1, -1].map(() => new Float32Array(n).fill(1e3)), outer = [1, -1].map(() => new Float32Array(n).fill(armco - 0.45));
   for (const { from, to, side } of traps) for (let k = from; k <= to; k++) {
-    const i = ((k % n) + n) % n, open = smoothstep(0, 9, Math.min(k - from, to - k)), start = half + beside(i, side) + 0.55;
-    inner[side > 0 ? 0 : 1][i] = mix(outer + 1.5, start, open);
+    const i = ((k % n) + n) % n, open = smoothstep(0, 9, Math.min(k - from, to - k)), paved = half + beside(i, side), tight = armco - paved < 5, s = side > 0 ? 0 : 1;
+    if (tight) outer[s][i] = armco + 0.9;
+    inner[s][i] = mix(armco + 1.05, paved + (tight ? -0.35 : 0.55), open);
   }
 
   const nearest = new Int32Array(W * H).fill(-1), least = new Float32Array(W * H).fill(Infinity), r = Math.ceil((half + 6 + REACH) / cell);
@@ -77,7 +80,7 @@ export function makeGroundMap(frames, { half, beside, armco, line, traps = [] })
     if (k < 0) { put(o * 4, REACH, -8, 0, 8); continue; }
     const f = frames[k], dx = x0 + (i + 0.5) * cell - f.pos.x, dz = z0 + (j + 0.5) * cell - f.pos.z;
     const lat = dx * f.left.x + dz * f.left.z, s = lat >= 0 ? 0 : 1, d = Math.abs(lat), beyond = d - half - beside(k, s ? -1 : 1);
-    put(o * 4, beyond, Math.min(d - inner[s][k], outer - d), worn[s][k] * (1 - smoothstep(0.2, 3.4, beyond)), d - armco);
+    put(o * 4, beyond, Math.min(d - inner[s][k], outer[s][k] - d), worn[s][k] * (1 - smoothstep(0.2, 3.4, beyond)), d - armco);
   }
 
   const texture = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.UnsignedByteType);

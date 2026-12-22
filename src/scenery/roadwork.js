@@ -212,7 +212,9 @@ export function buildEdgeLineGeometry(frames, offset, width) {
       // From the driver's right to the left, or the faces look down.
       const across = (k ? -0.5 : 0.5) * width, lat = sign * mid + across, v = i * 2 + k;
       positions.set([f.pos.x + f.left.x * lat, roadCrownY(lat), f.pos.z + f.left.z * lat], v * 3);
-      normals[v * 3 + 1] = 1;
+      // It leans with the road, so the paint can tell when the crown hides it.
+      const fall = (roadCrownY(lat + 0.1) - roadCrownY(lat - 0.1)) / 0.2;
+      normals.set([-f.left.x * fall, 1, -f.left.z * fall], v * 3);
       lay.set([across, along, width / 2, 1e6], v * 4);
       axis.set([f.left.x, f.left.z, 0, 0.18], v * 4);
       colors.set(LINE_WHITE, v * 3);
@@ -354,17 +356,15 @@ export function buildKerb3DGeometry(frames, offsetIn, width, sideSign, active, a
       const arc = start + k * KERB_STEP;
       const fr = S.at(arc);
       // Kerbs ramp out of the asphalt at both ends; a kerb that starts at full
-      // height mid-corner looks like a dropped brick.
-      const taper = Math.min(
-        smoothstep(0, 1.4, arc - s0),
-        smoothstep(0, 1.4, s1 - arc)
-      );
+      // height mid-corner looks like a dropped brick. They come in from the
+      // edge of the road as well, or the end would be a square slab.
+      const inFrom = Math.min(arc - s0, s1 - arc), taper = smoothstep(0, 1.4, inFrom), broad = 0.42 + 0.58 * smoothstep(-0.4, 2.8, inFrom);
       const ribH = prof.rib * (0.5 - 0.5 * Math.cos((arc / RIB_PITCH) * Math.PI * 2));
       const grime = 0.86 + 0.20 * fractalNoise(arc * 0.7, sideSign * 3.1, 3);
 
       for (let p = 0; p < P; p++) {
         const pt = prof.pts[p];
-        const lat = sideSign * (hw + pt.lat);
+        const lat = sideSign * (hw + pt.lat * broad);
         let y;
         if (pt.y === null) {
           y = ROAD_LIFT + roadCrownY(lat, hw) + 0.004;
