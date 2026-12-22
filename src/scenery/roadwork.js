@@ -696,10 +696,12 @@ export function makeKerbMaterial(width = 2, earth = 0x5d4b34) {
 	// Cars ride the near side and leave rubber in long streaks; the paint under
 	// it chalks and flakes back to the concrete.
 	float rubber = smoothstep( 0.36, 0.72, streak.r * 0.5 + fine.g * 0.5 ) * ( 1.0 - smoothstep( 0.42, 0.86, across ) );
-	float flaked = smoothstep( 0.7, 0.82, texture2D( wearMap, at * vec2( 1.6, 1.9 ) ).b ) * smoothstep( 0.5, 0.68, pitted.r ) * smoothstep( 0.28, 0.34, across );
+	// Single tyres drag thin scuffs along it, and the edges chip in small bites.
+	float scuffed = smoothstep( 0.60, 0.72, texture2D( wearMap, vec2( at.x * 3.7 + at.y * 0.03, at.y * 0.14 ) ).b ) * smoothstep( 0.40, 0.62, fine.r ) * ( 1.0 - smoothstep( 0.6, 0.9, across ) );
+	float flaked = smoothstep( 0.60, 0.66, 0.4 * pores.b + 0.35 * texture2D( wearMap, at * 6.7 + 0.3 ).r + 0.25 * texture2D( wearMap, at.yx * 15.0 ).g ) * smoothstep( 0.50, 0.66, pitted.r ) * smoothstep( 0.28, 0.34, across );
 	diffuseColor.rgb *= 0.86 + 0.28 * pitted.g;
 	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.26, 0.25, 0.225 ), flaked * 0.55 );
-	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.03, 0.028, 0.028 ), rubber * 0.62 );
+	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.03, 0.028, 0.028 ), max( rubber * 0.62, scuffed * 0.5 ) );
 	// The concrete it was cast in: trowelled, open-pored, cut every three
 	// metres, rubbered where cars drop off the back, with earth over its edge.
 	float foot = smoothstep( 0.855, 0.865, across ), px = fwidth( at.y );
