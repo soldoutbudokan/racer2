@@ -277,9 +277,12 @@ export function createSpray(soft) {
         if (w < 2 && random() > 0.35) continue;
         const p = wheels[w].position;
         const out = Math.sign((p.x - position.x) * right.x + (p.z - position.z) * right.z) || 1;
-        const push = between(0.1, 1.9) * out, keep = between(0.36, 0.70);
+        // Half of what the rear tyres lift is drawn in behind the floor, so the
+        // two fans close into one curtain as wide as the car.
+        const drawn = w > 1 && random() < 0.55 ? between(0.25, 1.65) * out : 0;
+        const push = drawn ? between(-0.5, 0.9) * out : between(0.1, 1.9) * out, keep = between(0.36, 0.70);
         puff(
-          p.x - v.x * ago - ahead.x * 0.45, between(0.12, 0.35), p.z - v.z * ago - ahead.z * 0.45, now - ago,
+          p.x - v.x * ago - ahead.x * 0.45 - right.x * drawn, between(0.12, 0.35), p.z - v.z * ago - ahead.z * 0.45 - right.z * drawn, now - ago,
           v.x * keep + right.x * push, between(0.8, 3.4) * (0.35 + amount * 0.65), v.z * keep + right.z * push,
           between(0.8, 1.5), between(0.20, 0.34), between(0.9, 1.6), (w < 2 ? 0.36 : 0.80) * amount * surge);
       }
