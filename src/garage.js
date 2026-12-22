@@ -203,7 +203,9 @@ export function createGarage(renderer, environment) {
     const oldTarget = renderer.getRenderTarget();
     const oldCubeFace = renderer.getActiveCubeFace();
     const oldMipmapLevel = renderer.getActiveMipmapLevel();
+    const oldExposure = renderer.toneMappingExposure;
     try {
+      renderer.toneMappingExposure = 1;      // indoors, whatever the weather
       renderer.setRenderTarget(null);
       renderer.setPixelRatio(ratio);
       renderer.setSize(width, height, false);
@@ -213,6 +215,7 @@ export function createGarage(renderer, environment) {
       renderer.render(scene, camera);
       canvas.getContext('2d').drawImage(renderer.domElement, 0, 0, canvas.width, canvas.height);
     } finally {
+      renderer.toneMappingExposure = oldExposure;
       renderer.setPixelRatio(oldPixelRatio);
       renderer.setSize(oldSize.x, oldSize.y, false);
       renderer.setRenderTarget(oldTarget, oldCubeFace, oldMipmapLevel);

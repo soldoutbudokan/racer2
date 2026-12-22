@@ -37,14 +37,16 @@ const RAIN = {
   hemiSky: 0xc2ccd3, hemiGround: 0x34372f, hemi: 0.95,
   ground: 0x2b2e2c,
   // Metres of falling rain that hide 63 % of what is behind them.
-  visibility: 760,
+  visibility: 1050,
+  // How far the lens is opened. The grade gets steeper with it (scene.js).
+  exposure: 1.3,
 };
 
 export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, aimSun, dryEnv, captureEnv, sceneTarget, finish, cloudWidth, onChange }) {
   const dry = {
     sunDir: aimSun().clone(), sun: sun.color.clone(), sunIntensity: sun.intensity,
     hemiSky: hemi.color.clone(), hemiGround: hemi.groundColor.clone(), hemi: hemi.intensity,
-    fill: fill.intensity,
+    fill: fill.intensity, exposure: renderer.toneMappingExposure,
   };
   const rainFog = new THREE.Fog(0x000000, -RAIN.visibility, 1e6);
   const soft = { tDepth: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) }, uNearFar: { value: new THREE.Vector2(1, 2) } };
@@ -81,7 +83,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     drops.add(rainfall.thrown, rainfall.streaks);
     fx = { lamps, spray, mirror, rainfall, drops };
     // Spray is lit by the cloud from every side, and by its own neighbours.
-    spray.uniforms.uSky.value.copy(storm.uStormLow.value).lerp(storm.uStormHigh.value, 0.10).multiplyScalar(1.75);
+    spray.uniforms.uSky.value.copy(storm.uStormLow.value).lerp(storm.uStormHigh.value, 0.10).multiplyScalar(1.45);
     if (!wetEnv) {
       const ground = sky.uniforms.uGround.value, was = ground.getHex();
       ground.setHex(RAIN.ground);
@@ -135,6 +137,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     const bounce = rain ? null : track?.bounce;
     hemi.color.set(bounce?.sky ?? look.hemiSky); hemi.groundColor.set(bounce?.ground ?? look.hemiGround); hemi.intensity = bounce?.strength ?? look.hemi;
     fill.intensity = rain ? 0 : dry.fill;
+    renderer.toneMappingExposure = look.exposure;
     lightForest(look.sunDir, kind);
     lightTown(kind);
     lightCars(kind);
