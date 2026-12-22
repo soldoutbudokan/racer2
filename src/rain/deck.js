@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import { cloudVolume } from '../scenery/clouds.js';
-import { brush, canvasFor, paint } from '../scenery/paint.js';
+import { brush, canvasFor, paint, SKY_PICTURE } from '../scenery/paint.js';
 
 const fragmentShader = /* glsl */`
 precision highp float;
@@ -81,7 +81,7 @@ void main() {
 
 /** @returns {THREE.Texture} dispose() of it frees everything */
 export function paintDeck(renderer, width) {
-  const target = canvasFor(width, width * 3 / 16);
-  target.texture.name = 'rain-deck'; target.texture.wrapS = THREE.RepeatWrapping;
+  const target = canvasFor(width, width * 3 / 16, SKY_PICTURE);
+  target.texture.name = 'rain-deck';
   return paint(renderer, target, brush(fragmentShader, { tVolume: { value: cloudVolume() }, uSize: { value: new THREE.Vector2(target.width, target.height) } }), 8);
 }

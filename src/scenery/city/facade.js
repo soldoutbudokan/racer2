@@ -127,7 +127,7 @@ uniform float uStreet, uStorm;
 ${STORM_SKY_GLSL}
 ${CLEAR_SKY_GLSL}
 vec3 townMirror( const in vec3 dir, const in float blur ) {
-	vec3 sky = uStorm > 0.5 ? stormSky( dir, 0.6 ) : clearSky( dir );
+	float wide = 0.003 * exp2( blur ); vec3 sky = uStorm > 0.5 ? stormSky( dir, 0.6, wide ) : clearSky( dir, wide );
 	if ( uStreet < 0.5 ) return mix( sky, uHorizon * 0.3, 1.0 - smoothstep( - 0.02, 0.10, dir.y ) );
 	// It was drawn from one place. Lower the gaze a little and the houses stand
 	// as high in the glass as they do from across a street.

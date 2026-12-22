@@ -34,7 +34,7 @@ const vertexShader = /* glsl */`
   }
 `;
 
-/** The clear sky along a world direction, without the sun's disc. Car paint and glass mirror it too. */
+/** The clear sky along a world direction, without the sun's disc. Car paint and glass mirror it too, blurred over the angle `wide`. */
 export const CLEAR_SKY_GLSL = /* glsl */`
   uniform vec3 uZenith;
   uniform vec3 uMid;
@@ -44,7 +44,7 @@ export const CLEAR_SKY_GLSL = /* glsl */`
   uniform sampler2D tClouds;
   uniform float uClouds;
   ${CLOUD_LOOKUP_GLSL}
-  vec3 clearSky(const in vec3 dir) {
+  vec3 clearSky(const in vec3 dir, const in float wide) {
     float t = max(dir.y, 0.0);
     vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.26, t));
     col = mix(col, uZenith, smoothstep(0.10, 0.95, t));
@@ -65,11 +65,12 @@ export const CLEAR_SKY_GLSL = /* glsl */`
     col += uSunColor * (pow(c, 7.0) * 0.16 + pow(c, 60.0) * 0.42 + pow(c, 900.0) * 1.6);
 
     if (uClouds > 0.0) {
-      vec4 cloud = cloudsAt(tClouds, dir);
+      vec4 cloud = cloudsAt(tClouds, dir, wide);
       col = col * (1.0 - cloud.a) + cloud.rgb * uClouds;
     }
     return col;
   }
+  vec3 clearSky(const in vec3 dir) { return clearSky(dir, 0.0); }
 `;
 
 const fragmentShader = /* glsl */`
@@ -95,7 +96,7 @@ const fragmentShader = /* glsl */`
     // clouds. The former 3° disc read as an oversized white spotlight in the
     // driving view.
     if (uStorm < 0.5) {
-      float veil = uClouds > 0.0 ? cloudsAt(tClouds, dir).a : 0.0;
+      float veil = uClouds > 0.0 ? cloudsAt(tClouds, dir, 0.0).a : 0.0;
       col += uSunColor * smoothstep(0.999975, 0.999989, dot(dir, uSunDir)) * uDisc * (1.0 - veil);
     }
 

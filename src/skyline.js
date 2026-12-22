@@ -148,7 +148,7 @@ export function createSkyline() {
       spots[i * 4] = a.x + (b.x - a.x) * k; spots[i * 4 + 1] = a.z + (b.z - a.z) * k;
     }
     const lineMap = new THREE.DataTexture(spots, LAP, 1, THREE.RGBAFormat, THREE.FloatType); lineMap.needsUpdate = true;
-    const seen = canvasFor(ROUND, LAP, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
+    const seen = canvasFor(ROUND, LAP, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true });
     paint(renderer, seen, brush(LOOK_ROUND, {
       tPlan: { value: plan.texture }, tLine: { value: lineMap }, uArea: { value: area }, tHills: { value: hills?.high ?? null },
       uHillRing: { value: hills?.ring ?? new THREE.Vector2() }, uHillGrid: { value: hills?.grid ?? new THREE.Vector2(1, 1) }, uMiddle: { value: hills?.middle ?? new THREE.Vector2() },

@@ -13,13 +13,13 @@
  */
 import * as THREE from 'three';
 import { SUN_DIR } from '../sun.js';
-import { brush, canvasFor, paint } from './paint.js';
+import { brush, canvasFor, paint, SKY_BLUR_GLSL, SKY_PICTURE } from './paint.js';
 import { makeRandom } from './rng.js';
 
 /** Where a direction falls in the picture, and how its colours are packed. */
-export const CLOUD_LOOKUP_GLSL = /* glsl */`
-vec4 cloudsAt( const in sampler2D picture, const in vec3 dir ) {
-	vec4 c = texture2D( picture, vec2( atan( dir.x, dir.z ) * 0.15915494, sqrt( max( dir.y, 0.0 ) ) ) );
+export const CLOUD_LOOKUP_GLSL = /* glsl */`${SKY_BLUR_GLSL}
+vec4 cloudsAt( const in sampler2D picture, const in vec3 dir, const in float wide ) {
+	vec4 c = textureLod( picture, vec2( atan( dir.x, dir.z ) * 0.15915494, sqrt( max( dir.y, 0.0 ) ) ), skyBlur( picture, wide ) );
 	return vec4( c.rgb * c.rgb * 4.0, c.a );
 }
 `;
@@ -242,9 +242,8 @@ void main() {
 
 /** @returns {THREE.Texture} dispose() of it frees everything */
 export function paintClouds(renderer, spec, width) {
-  const target = canvasFor(width, width * 3 / 16);
+  const target = canvasFor(width, width * 3 / 16, SKY_PICTURE);
   target.texture.name = 'clouds';
-  target.texture.wrapS = THREE.RepeatWrapping;
   return paint(renderer, target, brush(fragmentShader, {
     tVolume: { value: cloudVolume() }, uSize: { value: new THREE.Vector2(target.width, target.height) }, uSunDir: { value: SUN_DIR },
     uSunLight: { value: new THREE.Vector3(1.0, 0.94, 0.85).multiplyScalar(1.6) }, uSkyLight: { value: new THREE.Vector3(0.36, 0.44, 0.55) }, uGroundLight: { value: new THREE.Vector3(0.33, 0.35, 0.385) },

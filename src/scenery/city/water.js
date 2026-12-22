@@ -64,10 +64,10 @@ void wavelets( const in vec2 p, const in float metres, const in vec2 turn, const
 	vec3 s = texture2D( tRipple, q ).rgb; vec2 a = s.xy * 2.0 - 1.0;
 	tilt += vec2( a.x * turn.x - a.y * turn.y, a.x * turn.y + a.y * turn.x ) * steep; lost += max( s.z - dot( a, a ), 0.0 ) * steep * steep;
 }
-vec3 skyAt( const in vec3 d ) { return uStorm > 0.5 ? stormSky( d, 0.4 ) : clearSky( d ); }
+vec3 skyAt( const in vec3 d, const in float wide ) { return uStorm > 0.5 ? stormSky( d, 0.4, wide ) : clearSky( d, wide ); }
 // The shores, as if the bay were a room with them painted on its walls.
 vec3 seen( const in vec3 p, const in vec3 d, const in float blur ) {
-	vec3 sky = skyAt( d ); if ( uBay < 0.5 ) return sky;
+	vec3 sky = skyAt( d, 0.003 * exp2( blur ) ); if ( uBay < 0.5 ) return sky;
 	vec2 way = vec2( abs( d.x ) < 1e-4 ? 1e-4 : d.x, abs( d.z ) < 1e-4 ? 1e-4 : d.z ), t = max( ( uRoom.xy - p.xz ) / way, ( uRoom.zw - p.xz ) / way );
 	vec4 shore = textureLod( tBay, p + d * max( min( t.x, t.y ), 1.0 ) - uMiddle, blur );
 	return sky * ( 1.0 - shore.a ) + shore.rgb;

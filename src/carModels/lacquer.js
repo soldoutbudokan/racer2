@@ -45,22 +45,26 @@ ${CLEAR_SKY_GLSL}
 
 float footprint( const in vec2 p ) { vec2 d = abs( p ) - uFoot; return length( max( d, 0.0 ) ) + min( max( d.x, d.y ), 0.0 ); }
 
-// The world along a reflected ray, seen from this spot on the car.
+// The world along a reflected ray, seen from this spot on the car. Where the
+// body turns quickly one pixel takes in a wide sweep of it, blurred together,
+// and lacquer is never quite flat.
 vec3 carSees( const in vec3 dir ) {
-	vec3 seen = uStorm > 0.5 ? stormSky( dir, 1.0 ) : clearSky( dir );
-	float reach = max( length( dir.xz ), 1e-3 ), climb = dir.y / reach;
-	vec4 stands = textureLod( tSkyline, vec2( atan( dir.z, dir.x ) * 0.15915494, uPlace ), 0.0 );
+	float wide = clamp( max( length( dFdx( dir ) ), length( dFdy( dir ) ) ), 0.009, 0.5 );
+	vec3 seen = uStorm > 0.5 ? stormSky( dir, 1.0, wide ) : clearSky( dir, wide );
+	float reach = max( length( dir.xz ), 1e-3 ), climb = dir.y / reach, soft = 0.5 * wide * ( 1.0 + climb * climb );
+	vec4 stands = textureLod( tSkyline, vec2( atan( dir.z, dir.x ) * 0.15915494, uPlace ), skyBlur( tSkyline, wide ) );
 	float top = stands.a * ${STEEPEST.toFixed(1)}, facing = 0.5 - 0.5 * dot( dir.xz, uSunDir.xz ) / reach / max( length( uSunDir.xz ), 1e-3 );
 	vec3 stand = stands.rgb * stands.rgb * ( uStandLight.y + uStandLight.x * facing * facing );
-	seen = mix( stand, seen, smoothstep( top - 0.05, top + 0.035, climb ) );
-	if ( dir.y < 0.01 ) {
+	seen = mix( stand, seen, smoothstep( top - 0.05 - soft, top + 0.035 + soft, climb ) );
+	soft = 0.5 * wide;
+	if ( dir.y < 0.01 + soft ) {
 		vec2 ahead = normalize( vAhead.xz ), side = vec2( ahead.y, - ahead.x );
 		vec2 run = vec2( dot( dir.xz, side ), dot( dir.xz, ahead ) ), sun = vec2( dot( uSunDir.xz, side ), dot( uSunDir.xz, ahead ) ) / max( uSunDir.y, 0.1 );
 		vec2 hit = vCarAt.xz + run * ( vCarAt.y + 0.36 ) / max( - dir.y, 0.012 );
 		float under = footprint( hit );
 		float lit = smoothstep( 0.0, 0.22, min( under, min( footprint( hit + sun * 0.45 ), footprint( hit + sun * 0.95 ) ) ) );
 		vec3 road = uRoadSky * mix( 0.12, 1.0, smoothstep( - 0.05, 0.9, under ) ) + uRoadSun * lit;
-		seen = mix( seen, road, smoothstep( 0.01, - 0.02, dir.y ) );
+		seen = mix( seen, road, smoothstep( 0.01 + soft, - 0.02 - soft, dir.y ) );
 	}
 	return seen;
 }

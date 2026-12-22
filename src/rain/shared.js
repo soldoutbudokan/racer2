@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SKY_BLUR_GLSL } from '../scenery/paint.js';
 
 /**
  * Ground that can be wet is drawn after every other solid thing, because it
@@ -49,7 +50,8 @@ export const lampUniforms = {
  * The rain cloud, as radiance along a world direction. The dome draws it, the
  * environment capture lights the scene with it, and the wet road falls back on
  * it wherever its reflected ray leaves the screen, so the three always agree.
- * STORM_LIGHT_GLSL is the smooth sky alone; STORM_SKY_GLSL has the cloud in it.
+ * STORM_LIGHT_GLSL is the smooth sky alone; STORM_SKY_GLSL has the cloud in it,
+ * blurred over the angle `wide`, in radians, for what mirrors it.
  */
 export const STORM_FALLOFF = '3.4';    // how soon the horizon's light gives way to the dark overhead
 export const STORM_LIGHT_GLSL = /* glsl */`
@@ -60,10 +62,11 @@ vec3 stormLight( const in vec3 dir ) { return mix( uStormLow, uStormHigh, 1.0 - 
 export const STORM_SKY_GLSL = /* glsl */`
 uniform sampler2D tDeck;
 uniform float uDeckTurn;
-${STORM_LIGHT_GLSL}
-vec3 stormSky( const in vec3 dir, const in float detail ) {
-	float lit = texture2D( tDeck, vec2( atan( dir.x, dir.z ) * 0.15915494 + uDeckTurn, sqrt( max( dir.y, 0.0 ) ) ) ).r * 2.0;
+${STORM_LIGHT_GLSL}${SKY_BLUR_GLSL}
+vec3 stormSky( const in vec3 dir, const in float detail, const in float wide ) {
+	float lit = textureLod( tDeck, vec2( atan( dir.x, dir.z ) * 0.15915494 + uDeckTurn, sqrt( max( dir.y, 0.0 ) ) ), skyBlur( tDeck, wide ) ).r * 2.0;
 	// Bluer where it is thick, as rain clouds are.
 	return stormLight( dir ) * mix( vec3( 1.0 ), lit * mix( vec3( 0.975, 0.995, 1.025 ), vec3( 1.015, 1.0, 0.98 ), smoothstep( 0.6, 1.5, lit ) ), detail );
 }
+vec3 stormSky( const in vec3 dir, const in float detail ) { return stormSky( dir, detail, 0.0 ); }
 `;

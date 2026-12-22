@@ -13,6 +13,16 @@ export function canvasFor(width, height, options = {}) {
   return target;
 }
 
+/** For a picture of the sky: once round it, and it blurs as a pixel takes in more of it (SKY_BLUR_GLSL). */
+export const SKY_PICTURE = { wrapS: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true };
+/** `wide`: how much sky one pixel takes in, in radians. */
+export const SKY_BLUR_GLSL = /* glsl */`
+#ifndef SKY_BLUR
+#define SKY_BLUR
+float skyBlur( const in sampler2D picture, const in float wide ) { return log2( max( wide * float( textureSize( picture, 0 ).x ) * 0.15915494, 1.0 ) ); }
+#endif
+`;
+
 export function brush(fragmentShader, uniforms) {
   return new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms, fragmentShader,
