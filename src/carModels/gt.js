@@ -153,7 +153,7 @@ export function livery(ink, { second, third, dark }) {
   ink.sides((pen) => {
     pen.fill([[2.5, -0.42], [-2.5, -0.42], [-2.5, -0.02], [-1.8, -0.10], [-1.6, -0.20], [0.95, -0.185], [2.5, -0.20]], dark);
     pen.fill([[0.40, -0.12], [-0.06, -0.12], [-0.06, 0.225], [0.40, 0.225]], '#f4f3ee').text('17', [0.17, 0.055], 0.215, '#101014', { squeeze: 0.86 });
-    pen.text('VELOCE', [-0.70, 0.02], 0.070, '#b5121b', { italic: true }).text('APEX', [1.99, 0.02], 0.055, '#f4f3ee', { italic: true });
+    pen.text('VELOCE', [-0.615, -0.01], 0.060, '#b5121b', { italic: true }).text('APEX', [1.99, 0.02], 0.055, '#f4f3ee', { italic: true });
     pen.text('NITRO', [0.17, 0.275], 0.036, '#f4f3ee', { italic: true }).text('TORQUE', [1.33, 0.448], 0.034, '#f4f3ee', { italic: true });
     for (const o of [SIDE.door, SIDE.quarter]) pen.line([...o.path, o.path[0]], 0.05, dark, true);
     pen.fill([[-0.33, 0.49], [-0.33, 0.77], [-0.43, 0.77], [-0.43, 0.49]], dark);
