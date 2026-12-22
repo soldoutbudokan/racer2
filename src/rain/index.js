@@ -7,6 +7,7 @@ import { createLamps } from './lamps.js';
 import { createRainfall } from './rainfall.js';
 import { lightCars } from '../carModels/lacquer.js';
 import { forest, lightForest } from '../scenery/forest/crownLight.js';
+import { lightTown } from '../scenery/city/facade.js';
 import { paintClouds } from '../scenery/clouds.js';
 import { SKY_BEFORE_ROAD, SKY_LAST } from '../sky.js';
 
@@ -131,6 +132,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     hemi.color.set(look.hemiSky); hemi.groundColor.set(look.hemiGround); hemi.intensity = look.hemi;
     fill.intensity = rain ? 0 : dry.fill;
     lightForest(look.sunDir, kind);
+    lightTown(kind);
     lightCars(kind);
     scene.environment = (rain ? wetEnv : dryEnv).texture;
     rainFog.color.copy(storm.uStormLow.value);

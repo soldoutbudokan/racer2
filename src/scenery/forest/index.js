@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { makeFoliageAtlas, WOODLAND } from './foliageAtlas.js';
 import { DESERT } from './desertFoliage.js';
+import { TOWN } from './townFoliage.js';
 import { buildSpecies } from './species.js';
 import { makePictures } from './pictures.js';
 import { forest, handoverShare, makeTreeMaterial, packTint } from './crownLight.js';
@@ -23,12 +24,12 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 /**
  * @param {THREE.Object3D} parent
- * @param {'broadleaf'|'pine'|'desert'} type
+ * @param {'broadleaf'|'pine'|'desert'|'town'} type
  * @returns `species` to choose from, `plant(sites)` to stand them up, and
  *   `show(renderer, camera)` to call before each view of the scene is drawn
  */
 export function makeForest(parent, type) {
-  const atlas = makeFoliageAtlas(type === 'desert' ? DESERT : WOODLAND), species = buildSpecies(type), pictures = makePictures(species, atlas);
+  const atlas = makeFoliageAtlas({ desert: DESERT, town: TOWN }[type] ?? WOODLAND), species = buildSpecies(type), pictures = makePictures(species, atlas);
   const batches = [];
 
   // A site is { x, y, z, kind, size, slim, yaw, up, tint, crowd }.

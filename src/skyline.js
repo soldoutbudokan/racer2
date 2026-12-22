@@ -29,6 +29,9 @@ varying float vHigh; varying vec2 vPatch; varying vec2 vMap; varying vec3 vTint;
 	#ifdef TINTED
 		attribute vec3 color;
 	#endif
+	#ifdef PAINTED
+		attribute vec4 paint; uniform vec3 uMeans[ PAINTED ];
+	#endif
 #endif
 void main() {
 	vMap = vec2( 0.0 ); vTint = vec3( 1.0 );
@@ -45,6 +48,9 @@ void main() {
 		#endif
 		#ifdef TINTED
 			vTint *= color;
+		#endif
+		#ifdef PAINTED
+			vTint *= paint.rgb * paint.rgb * uMeans[ int( paint.a * 255.0 + 0.5 ) ];
 		#endif
 		vec4 world = at * vec4( position, 1.0 );
 		// A wall seen from straight above is only a line: give it some width.
@@ -117,11 +123,11 @@ export function createSkyline() {
     };
     const crown = dress({ uColour: { value: leaf } }, { PATCH: 1 }), known = new Map();
     const from = (m, geometry) => {
-      const tinted = m.vertexColors && geometry.hasAttribute('color'), mapped = !!m.map, key = `${m.uuid}${tinted}`;
+      const tinted = m.vertexColors && geometry.hasAttribute('color'), mapped = !!m.map, means = m.userData.means, key = `${m.uuid}${tinted}`;
       if (!known.has(key)) {
         if (mapped) m.map.updateMatrix();
-        known.set(key, dress({ uColour: { value: m.color ?? new THREE.Color(0.3, 0.3, 0.3) }, tMap: { value: m.map ?? null }, uMapTurn: { value: mapped ? m.map.matrix : new THREE.Matrix3() } },
-          { ...(tinted ? { TINTED: 1 } : {}), ...(mapped ? { MAPPED: 1 } : {}) }));
+        known.set(key, dress({ uColour: { value: m.color ?? new THREE.Color(0.3, 0.3, 0.3) }, tMap: { value: m.map ?? null }, uMapTurn: { value: mapped ? m.map.matrix : new THREE.Matrix3() }, ...(means ? { uMeans: { value: means } } : {}) },
+          { ...(tinted ? { TINTED: 1 } : {}), ...(means ? { PAINTED: means.length } : {}), ...(mapped ? { MAPPED: 1 } : {}) }));
       }
       return known.get(key);
     };

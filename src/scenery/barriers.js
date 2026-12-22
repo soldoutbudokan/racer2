@@ -1,6 +1,6 @@
 /**
- * Trackside barrier furniture: W-beam Armco, rural mountain guardrail, tyre
- * walls and modular concrete blocks.
+ * Trackside barrier furniture: W-beam Armco, rural mountain guardrail and tyre
+ * walls. (Downtown's concrete wall is scenery/city/wall.js.)
  *
  * WHY THIS FILE EXISTS. The old barrier in track.js was a two-vertex-tall
  * double-sided strip with a *hand-faked constant normal* — every fragment of it
@@ -216,9 +216,8 @@ function makeZoneLookup(zones, total) {
 // Cross-section machinery.
 //
 // A profile is a polyline in (d, y). Its outward normal is (dy, -dd) — which
-// works for both an open sheet (the W-beam) and a closed solid (the concrete
-// block) as long as the points are listed so the material stays on the same
-// hand. Points whose two edge normals differ by more than `smoothDeg` are
+// works for both an open sheet (the W-beam) and a closed solid as long as the
+// points are listed so the material stays on the same hand. Points whose two edge normals differ by more than `smoothDeg` are
 // SPLIT into two vertices, so the folded lips of a stamped sheet stay crisp
 // while the pressed crest radii still shade smoothly. That mix is what makes it
 // read as bent steel rather than as a chamfered extrusion.
@@ -308,43 +307,6 @@ function extrudeStrip(acc, prof, stations, sign, colourFn, vScale = 1) {
     }
   }
   return base;
-}
-
-/**
- * Flat end cap for a solid extrusion (the concrete blocks butt-joint every few
- * metres, so their ends are genuinely visible through the gap).
- * In (d, y) space a CCW triangle has world normal +sign * tangent.
- */
-function capPolygon(acc, poly, tris, st, sign, facing, colourFn) {
-  const nv = poly.length;
-  const base = acc.count;
-  const col = [0, 0, 0];
-  const nx = st.tx * facing, nz = st.tz * facing;
-  for (let v = 0; v < nv; v++) {
-    const d = poly[v][0] + (st.dOff || 0);
-    colourFn(st, -1, poly[v][0], poly[v][1], col);
-    acc.vert(st.px + st.ix * d, st.gy + poly[v][1], st.pz + st.iz * d,
-      nx, 0, nz, 0.5, st.s, col[0], col[1], col[2]);
-  }
-  // CCW gives +tangent when sign > 0; we want `facing` x tangent.
-  const ccw = (sign > 0) === (facing > 0);
-  for (const t of tris) {
-    if (ccw) acc.tri(base + t[0], base + t[1], base + t[2]);
-    else acc.tri(base + t[2], base + t[1], base + t[0]);
-  }
-}
-
-function triangulateProfile(pts) {
-  // Normalise to CCW (positive signed area) so capPolygon's winding rule holds.
-  let A = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[i], b = pts[(i + 1) % pts.length];
-    A += a[0] * b[1] - b[0] * a[1];
-  }
-  const poly = A < 0 ? pts.slice().reverse() : pts.slice();
-  const contour = poly.map((p) => new THREE.Vector2(p[0], p[1]));
-  const tris = THREE.ShapeUtils.triangulateShape(contour, []);
-  return { poly, tris };
 }
 
 /**
@@ -440,24 +402,6 @@ function steelTexture() {
     return [r + rust * 0.20, gg + rust * 0.07, b - rust * 0.04];
   }, 0.18);
   const tex = makeNoiseTexture(128, fn, 'galvanised-steel');
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 8;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function concreteTexture() {
-  const fn = makeTileable((u, v) => {
-    const agg = fractalNoise(u * 30, v * 30, 3);
-    const blotch = fractalNoise(u * 4.4 + 7, v * 4.4 - 2, 4);
-    const pour = fractalNoise(u * 2.1 - 5, v * 11 + 3, 2);   // form-board lines
-    let g = 0.74 + (agg - 0.5) * 0.13 + (blotch - 0.5) * 0.14 + (pour - 0.5) * 0.05;
-    // Pinhole voids from the shutter.
-    const hole = Math.max(0, fractalNoise(u * 46 + 13, v * 46 - 6, 2) - 0.76) * 3.0;
-    g -= hole * 0.22;
-    return [g * 1.005, g * 0.995, g * 0.965];
-  }, 0.16);
-  const tex = makeNoiseTexture(128, fn, 'concrete');
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = 8;
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1132,244 +1076,4 @@ function buildCoverStrap(acc, pts, rOut) {
       acc.tri(r0 + k + 1, r1 + k, r1 + k + 1);
     }
   }
-}
-
-// ---------------------------------------------------------------------------
-// CONCRETE BARRIER WALL (street circuits)
-// ---------------------------------------------------------------------------
-
-// F-shape barrier section. d = 0 is the vertical upper face — the part cars
-// actually touch — with the toe standing 115 mm proud toward the road, still
-// well behind the physics wall at d = +0.25.
-const BLOCK_PROFILE = [
-  [0.115, 0.000],
-  [0.115, 0.080],
-  [0.030, 0.330],
-  [0.000, 0.560],
-  [0.000, 0.980],
-  [-0.030, 1.030],
-  [-0.110, 1.062],
-  [-0.320, 1.048],
-  [-0.380, 0.990],
-  [-0.400, 0.400],
-  [-0.400, 0.000],
-];
-
-export function addConcreteWall(scene, frames, offset) {
-  const path = makePath(frames);
-  const corners = findCorners(path, 0.0090);
-  const prof = prepareProfile(BLOCK_PROFILE, 52);
-  const cap = triangulateProfile(BLOCK_PROFILE);
-
-  const acc = new GeoAcc();
-  const plates = [];
-  const p = { px: 0, pz: 0, tx: 0, tz: 0, lx: 0, lz: 0 };
-
-  // Rubber transfer: on a street circuit everybody kisses the wall, so scuffs
-  // are common — but still clustered at the corners, not sprayed round the lap.
-  const scuffs = [];
-  for (const cn of corners) {
-    const n = 1 + Math.floor(rand() * 3);
-    for (let i = 0; i < n; i++) {
-      scuffs.push({
-        sign: cn.outSign,
-        s: cn.sEntry + rand() * Math.max(4, cn.sExit - cn.sEntry),
-        half: 0.7 + rand() * 1.8,
-        depth: 0.3 + rand() * 0.5,
-      });
-    }
-  }
-  const scuffAt = (sign, s) => {
-    let m = 0;
-    for (const k of scuffs) {
-      if (k.sign !== sign) continue;
-      const dd = arcDist(k.centre, s, path.total);
-      if (dd < k.half) m = Math.max(m, k.depth * (1 - smoothstep(0, 1, dd / k.half)));
-    }
-    return m;
-  };
-
-  // Paint. A street circuit's walls are mostly bare or whitewashed concrete;
-  // the alternating red/white (or blue/yellow) panels only appear where the
-  // wall matters — the braking zones and the outside of the corners. Because
-  // each block is its own run of vertices, the panel change is crisp with no
-  // extra geometry.
-  const paintZones = [];
-  for (let c = 0; c < corners.length; c++) {
-    const cn = corners[c];
-    const before = 16 + rand() * 14;
-    const after = cn.len + 4 + rand() * 8;
-    paintZones.push({
-      sign: cn.outSign,
-      centre: wrapS(cn.sEntry + (after - before) * 0.5, path.total),
-      half: (before + after) * 0.5,
-      scheme: PAINT_SCHEMES[c % PAINT_SCHEMES.length],
-    });
-  }
-  const zoneAt = makeZoneLookup(paintZones, path.total);
-
-  const GAP = 0.045;
-  const stationOf = (s, sign, jitter, dOff) => {
-    path.at(s, p);
-    const bx = p.px + p.lx * (offset + jitter) * sign;
-    const bz = p.pz + p.lz * (offset + jitter) * sign;
-    return {
-      px: bx, pz: bz,
-      ix: -sign * p.lx, iz: -sign * p.lz,
-      tx: p.tx, tz: p.tz,
-      gy: 0, s, dOff: dOff || 0,
-    };
-  };
-
-  for (const sign of [+1, -1]) {
-    // Blocks are craned into place one at a time: lengths vary, joints never
-    // land at the same arc on both sides, and one block in ~15 is pulled back
-    // to leave a marshal access gap.
-    let s = rand() * 3;
-    let bi = 0;
-    let sinceGap = 0;
-    const guard = Math.ceil(path.total / 3.0) + 8;
-    let steps = 0;
-    while (s < path.total && steps++ < guard) {
-      const len = 3.10 + rand() * 0.85;
-      const s1 = Math.min(s + len, path.total);
-      if (s1 - s < 0.9) break;
-      // Every 40-70 m one block is pulled back to leave a marshal access gap.
-      const access = sinceGap > 11 && rand() < 0.22;
-      sinceGap = access ? 0 : sinceGap + 1;
-      const setBack = access ? -0.42 : 0;
-      const jitA = setBack + (rand() - 0.5) * 0.035;
-      const jitB = setBack + (rand() - 0.5) * 0.035;
-
-      const tone = 0.86 + fractalNoise(s * 0.21 + (sign > 0 ? 0 : 33.7), 5.5, 3) * 0.28;
-      const zone = zoneAt(sign, (s + s1) * 0.5);
-      const faceCol = zone ? zone.scheme[bi & 1] : null;
-      const sc = scuffAt(sign, (s + s1) * 0.5);
-      const stA = stationOf(s, sign, jitA);
-      const stB = stationOf(s1 - GAP, sign, jitB);
-      stA.tone = stB.tone = tone;
-      stA.face = stB.face = faceCol;
-      stA.sc = stB.sc = sc;
-
-      const nMid = Math.abs(path.kappaAt((s + s1) * 0.5)) > 0.022 ? 1 : 0;
-      const stations = [stA];
-      for (let q = 1; q <= nMid; q++) {
-        const sm = s + (s1 - GAP - s) * (q / (nMid + 1));
-        const st = stationOf(sm, sign, (jitA + jitB) * 0.5);
-        st.tone = tone; st.face = faceCol; st.sc = sc;
-        stations.push(st);
-      }
-      stations.push(stB);
-
-      const colourFn = (st, row, d, y, out) => {
-        let r, g, b;
-        // The road-facing flank (the battered toe and the vertical face above
-        // it) is what gets painted; the crown and the outboard back stay bare
-        // concrete, which is what stops a painted wall reading as a solid
-        // coloured extrusion.
-        if (st.face && d >= -0.031 && y < 1.02) {
-          r = st.face[0]; g = st.face[1]; b = st.face[2];
-        } else if (d >= -0.031 && y < 1.02) {
-          r = 0.86; g = 0.855; b = 0.835;      // whitewash
-        } else {
-          r = 0.78; g = 0.775; b = 0.755;      // bare concrete
-        }
-        const f = st.tone;
-        r *= f; g *= f; b *= f;
-        // Road film wicks up the battered toe; the top slab bleaches.
-        const grime = smoothstep(0.55, 0.02, y);
-        r = r * (1 - grime * 0.42) + grime * 0.10;
-        g = g * (1 - grime * 0.44) + grime * 0.095;
-        b = b * (1 - grime * 0.45) + grime * 0.085;
-        if (y > 1.02) { r *= 1.05; g *= 1.05; b *= 1.04; }
-        if (st.sc > 0 && d > -0.05 && y > 0.30 && y < 1.00) {
-          const t = st.sc * smoothstep(0.25, 0.55, y);
-          r *= 1 - t * 0.72; g *= 1 - t * 0.74; b *= 1 - t * 0.72;
-        }
-        out[0] = r; out[1] = g; out[2] = b;
-      };
-
-      extrudeStrip(acc, prof, stations, sign, colourFn, 1 / 1.4);
-      capPolygon(acc, cap.poly, cap.tris, stA, sign, -1, colourFn);
-      capPolygon(acc, cap.poly, cap.tris, stB, sign, +1, colourFn);
-
-      // Tie-down / lifting pocket in the top slab, mid-block.
-      const mid = stationOf((s + s1 - GAP) * 0.5, sign, (jitA + jitB) * 0.5);
-      const pd = -0.215;
-      domeInto(acc,
-        mid.px + mid.ix * pd, mid.gy + 1.053, mid.pz + mid.iz * pd,
-        0.072, -0.058, 6,
-        [0.14, 0.135, 0.13], [0.52 * tone, 0.51 * tone, 0.50 * tone]);
-
-      // Debris-fence base plates sit on every third or fourth block joint.
-      if (bi % 3 === (sign > 0 ? 0 : 2) && !access) {
-        plates.push({ st: stB, sign });
-      }
-
-      s = s1;
-      bi++;
-    }
-  }
-
-  const tex = concreteTexture();
-  tex.repeat.set(1, 1);
-  const wallMat = new THREE.MeshStandardMaterial({
-    map: tex,
-    vertexColors: true,
-    roughness: 0.92,
-    metalness: 0.02,
-    envMapIntensity: 0.35,
-  });
-  const wall = new THREE.Mesh(acc.build(), wallMat);
-  wall.castShadow = true;
-  wall.receiveShadow = true;
-  wall.name = 'concrete-wall';
-  scene.add(wall);
-
-  if (plates.length) {
-    const plateGeo = buildFenceBaseGeometry();
-    const plateMat = new THREE.MeshStandardMaterial({
-      vertexColors: true, roughness: 0.66, metalness: 0.55, envMapIntensity: 0.7,
-    });
-    const inst = new THREE.InstancedMesh(plateGeo, plateMat, plates.length);
-    inst.castShadow = true;
-    inst.name = 'wall-fence-bases';
-    const m4 = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const pos = new THREE.Vector3();
-    const scl = new THREE.Vector3(1, 1, 1);
-    const up = new THREE.Vector3(0, 1, 0);
-    const c = new THREE.Color();
-    for (let i = 0; i < plates.length; i++) {
-      const { st } = plates[i];
-      const pd = -0.215;
-      pos.set(st.px + st.ix * pd, st.gy + 1.046, st.pz + st.iz * pd);
-      q.setFromAxisAngle(up, Math.atan2(st.ix, st.iz));
-      scl.set(1, 0.94 + rand() * 0.14, 1);
-      m4.compose(pos, q, scl);
-      inst.setMatrixAt(i, m4);
-      const v = 0.78 + rand() * 0.3;
-      c.setRGB(v, v, v * 1.02);
-      inst.setColorAt(i, c);
-    }
-    inst.instanceMatrix.needsUpdate = true;
-    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-    scene.add(inst);
-  }
-}
-
-/** Bolted base plate + stub upright for the debris fence. */
-function buildFenceBaseGeometry() {
-  const acc = new GeoAcc();
-  const steel = [0.52, 0.53, 0.55];
-  prismInto(acc, [
-    [-0.17, -0.11], [0.17, -0.11], [0.17, 0.11], [-0.17, 0.11],
-  ], 0, 0.026, steel, [0.60, 0.61, 0.63]);
-  prismInto(acc, [
-    [-0.045, -0.045], [0.045, -0.045], [0.045, 0.045], [-0.045, 0.045],
-  ], 0.026, 0.42, [0.44, 0.45, 0.47], [0.50, 0.51, 0.53]);
-  for (const bx of [-0.125, 0.125]) {
-    domeInto(acc, bx, 0.026, 0, 0.022, 0.012, 5, [0.68, 0.68, 0.70], [0.44, 0.45, 0.46]);
-  }
-  return acc.build();
 }

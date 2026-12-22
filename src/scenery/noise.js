@@ -102,50 +102,36 @@ export function makeTileable(fn, band = 0.15) {
  * disposes every texture it finds when the circuit changes, and a shared
  * texture would come back disposed. A caller passes a key only when its
  * colour function draws nothing from rand() and depends on nothing but what
- * the key names. An entry can be part painted (prepaintNoiseTexture); the
- * first build to need it paints the rest.
+ * the key names.
  */
 const painted = new Map();
 
 // A tile is square (`size`) or `[width, height]`: a strip that is stretched
 // along one axis of its mesh can spend its texels where they are seen.
-function paintJob(size, fn) {
+function paintCanvas(size, fn) {
   const [w, h] = Array.isArray(size) ? size : [size, size];
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   const ctx = canvas.getContext('2d');
   const img = ctx.createImageData(w, h);
-  let y = 0;
-  let done = false;
-  return {
-    canvas,
-    // Paints rows while `more()` allows; true once the canvas is finished.
-    run(more = () => true) {
-      for (; y < h && more(); y++) {
-        for (let x = 0; x < w; x++) {
-          const [r, g, b] = fn(x / w, y / h);
-          const i = (y * w + x) * 4;
-          img.data[i] = Math.min(255, Math.max(0, r * 255));
-          img.data[i + 1] = Math.min(255, Math.max(0, g * 255));
-          img.data[i + 2] = Math.min(255, Math.max(0, b * 255));
-          img.data[i + 3] = 255;
-        }
-      }
-      if (y < h) return false;
-      if (!done) { ctx.putImageData(img, 0, 0); done = true; }
-      return true;
-    },
-  };
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const [r, g, b] = fn(x / w, y / h);
+      const i = (y * w + x) * 4;
+      img.data[i] = Math.min(255, Math.max(0, r * 255));
+      img.data[i + 1] = Math.min(255, Math.max(0, g * 255));
+      img.data[i + 2] = Math.min(255, Math.max(0, b * 255));
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
 }
 
-function texture(id, makeJob) {
-  let job = id && painted.get(id);
-  if (!job) {
-    job = makeJob();
-    if (id) painted.set(id, job);
-  }
-  job.run();
-  const tex = new THREE.CanvasTexture(job.canvas);
+function texture(id, make) {
+  const canvas = (id && painted.get(id)) || make();
+  if (id) painted.set(id, canvas);
+  const tex = new THREE.CanvasTexture(canvas);
   tex.needsUpdate = true;
   return tex;
 }
@@ -153,32 +139,11 @@ function texture(id, makeJob) {
 const sizeKey = (size) => (Array.isArray(size) ? size.join('x') : `${size}`);
 
 export function makeNoiseTexture(size, fn, key) {
-  return texture(key === undefined ? null : `${key}@${sizeKey(size)}`, () => paintJob(size, fn));
-}
-
-/**
- * Paint a keyed tile ahead of need, a few rows per idle slice (or 8 ms per
- * timer tick where the browser has no requestIdleCallback), so the first
- * circuit to use it does not stop for it.
- */
-export function prepaintNoiseTexture(size, fn, key) {
-  const id = `${key}@${sizeKey(size)}`;
-  let job = painted.get(id);
-  if (!job) painted.set(id, job = paintJob(size, fn));
-  const idle = typeof requestIdleCallback === 'function';
-  const step = (deadline) => {
-    const start = performance.now();
-    const more = idle ? () => deadline.timeRemaining() > 2 : () => performance.now() - start < 8;
-    if (!job.run(more)) idle ? requestIdleCallback(step) : setTimeout(step, 50);
-  };
-  idle ? requestIdleCallback(step) : setTimeout(step, 50);
+  return texture(key === undefined ? null : `${key}@${sizeKey(size)}`, () => paintCanvas(size, fn));
 }
 
 export function makeNormalTexture(size, strength) {
-  return texture(`normal-${strength}@${size}`, () => {
-    const canvas = paintNormalCanvas(size, strength);
-    return { canvas, run: () => true };
-  });
+  return texture(`normal-${strength}@${size}`, () => paintNormalCanvas(size, strength));
 }
 
 function paintNormalCanvas(size, strength) {

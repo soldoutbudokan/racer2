@@ -129,6 +129,29 @@ function paintGrit() {
 }
 
 /**
+ * Pavement, 4.8 m of it: r concrete flags with their joints and stains, g the
+ * joints between granite setts, b how dark years of feet and rain have left it.
+ */
+export const PAVING_M = 4.8;
+function paintPaving() {
+  const S = 512, data = new Uint8Array(S * S * 4), random = makeRandom('paving'), stain = tiledNoise('paving stain', 4, 4), pores = tiledNoise('paving pores', 90, 2), N = 8, M = 40;
+  const flags = Array.from({ length: N * N }, () => random()), setts = Array.from({ length: M * M }, () => random());
+  const gum = Array.from({ length: 70 }, () => [random() * S, random() * S, 1 + random() * 2.2, 0.5 + random() * 0.4]);
+  // Distance to the nearest joint of a stretcher bond, in cells.
+  const bond = (x, y, n) => { const row = Math.floor(y * n), u = (x * n + (row % 2) * 0.5) % n, col = Math.floor(u), fx = u - col, fy = y * n - row; return [Math.min(fx, 1 - fx), Math.min(fy, 1 - fy), row * n + col]; };
+  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+    const x = i / S, y = j / S, o = (j * S + i) * 4, [fx, fy, f] = bond(x, y, N), [gx, gy, g] = bond(x, y, M), w = stain(x, y), joint = 1 - smooth(0.008, 0.022, Math.min(fx, fy)), worn = 1 - smooth(0.02, 0.16, Math.min(fx, fy));
+    let v = 0.62 + (flags[f] - 0.5) * 0.16 + (pores(x, y) - 0.5) * 0.2 + (w - 0.5) * 0.24 - worn * 0.05;
+    v = mix(v, 0.26, joint * 0.85);
+    data[o] = 255 * clamp(v);
+    data[o + 1] = 255 * clamp((0.6 + (setts[g] - 0.5) * 0.34 + (pores(y, x) - 0.5) * 0.2) * mix(1, 0.42, 1 - smooth(0.06, 0.17, Math.min(gx, gy))));
+    data[o + 2] = 255 * clamp((stain(y, x) - 0.5) * 1.7 + 0.5); data[o + 3] = 255;
+  }
+  for (const [x, y, r, k] of gum) for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) if (a * a + b * b < r * r) data[(((y + b) & 511) * S + ((x + a) & 511)) * 4] *= k;
+  return { data, width: S, height: S };
+}
+
+/**
  * Tufts from the side, four across: cut turf at the foot of a kerb, grass a
  * few weeks after the mower, long grass gone to seed, and the weeds that come
  * up in it. Root at the bottom.
@@ -179,6 +202,7 @@ export function makeCover(kind) {
   return { texture: texture(tile, { colour: true, anisotropy: 16 }), metres, mean: tile.mean };
 }
 export const makeGritTexture = () => texture(keep('grit', paintGrit));
+export const makePavingTexture = () => texture(keep('paving', paintPaving), { anisotropy: 16 });
 
 // The tufts, and what brings their colour to that of the turf they grow in.
 export function makeTuftTexture(turfMean) {
@@ -189,7 +213,7 @@ export function makeTuftTexture(turfMean) {
 
 /** Paint ahead of need, one tile per idle slice. */
 export function prepaintGround() {
-  const jobs = [['turf', paintTurf], ['grit', paintGrit], ['tufts', paintTufts], ['sand', paintSand]];
+  const jobs = [['turf', paintTurf], ['grit', paintGrit], ['tufts', paintTufts], ['sand', paintSand], ['paving', paintPaving]];
   const next = () => { const job = jobs.shift(); if (!job) return; keep(...job); idle(next); };
   const idle = (fn) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 4000 }) : setTimeout(fn, 80));
   idle(next);

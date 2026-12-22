@@ -214,13 +214,13 @@ async function auditWorlds() {
           for (const building of object.userData.cityBuildings || []) {
             result.cityBuildings++;
             finite(Object.values(building).filter(value => typeof value === 'number'), 'city footprint');
-            const gap = clearance(building.x, building.z, building.halfWidth, building.halfDepth);
+            const gap = clearance(building.x, building.z, building.halfWidth, building.halfDepth, building.yaw);
             result.minBuildingClearance = Math.min(result.minBuildingClearance ?? Infinity, gap);
             if (gap < 0.5) failure.push(`city building intrudes into barrier clearance: ${gap.toFixed(2)}m at ${building.x},${building.z}`);
           }
           for (const space of object.userData.cityPublicSpaces || []) {
             result.publicSpaces++;
-            const gap = clearance(space.x, space.z, space.halfWidth, space.halfDepth);
+            const gap = clearance(space.x, space.z, space.halfWidth, space.halfDepth, space.yaw);
             if (gap < 0.5) failure.push(`city public space intrudes into barrier clearance: ${gap.toFixed(2)}m`);
           }
           for (const site of object.userData.venueFootprints || []) {

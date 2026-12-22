@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  smoothstep, fractalNoise, makeTileable, makeNoiseTexture, makeNormalTexture, prepaintNoiseTexture,
+  smoothstep, fractalNoise, makeNoiseTexture,
   hideFromOverridePasses,
 } from './scenery/noise.js';
 import { makeTerrain } from './scenery/terrain.js';
@@ -15,14 +15,11 @@ import { addDistantMountains, countryStart } from './scenery/mountains.js';
 import { CLOUDS } from './scenery/clouds.js';
 import { scatterTrees } from './scenery/trees.js';
 import { addDesert } from './scenery/desert.js';
-import { addArmco, addTireStacks, addConcreteWall } from './scenery/barriers.js';
+import { addArmco, addTireStacks } from './scenery/barriers.js';
 import { addGrandstands, addPitComplex } from './scenery/stands.js';
 import { planFields, addGroundCover } from './scenery/groundcover.js';
-import { addGroundDetail } from './scenery/groundDetail.js';
 import { addMesas } from './scenery/mesas.js';
-import { addCityDistrict } from './scenery/city.js';
-import { addMarina } from './scenery/marina.js';
-import { createCityArchitecture, cityBuildingStyle } from './scenery/cityArchitecture.js';
+import { addTown } from './scenery/city/index.js';
 import {
   roadCrownY, buildRoadGeometry, buildEdgeLineGeometry, buildKerb3DGeometry,
   buildKerbCollision,
@@ -96,18 +93,16 @@ export function createTrack(scene, world, materials, def) {
   // Rolling displaced terrain, dead flat inside the circuit corridor (see
   // scenery/terrain.js). `terrain.height(x, z)` is the seat every scenery
   // builder must use so nothing floats over a hollow or sinks into a rise.
-  // A street circuit stands on concrete; the others on land.
-  const land = theme.ground === 'city' ? null : makeLand(theme.ground || 'grass');
-  const groundMat = land ? land.material : makeCityGroundMaterial();
+  // A town lays its own ground (scenery/city/ground.js); the others stand on land.
+  const land = theme.town ? null : makeLand(theme.ground || 'grass');
   const terrain = makeTerrain(frames, {
     ground: theme.ground || 'grass',
     armco: ARMCO_OFFSET,
     seed: strSeed(def.id),
-    material: groundMat,
+    material: land?.material,
     under: theme.mountains ? countryStart(theme.mountains) : null,
   });
-  terrain.mesh.userData.wet = 'soil';
-  group.add(terrain.mesh);
+  if (terrain.mesh) { terrain.mesh.userData.wet = 'soil'; group.add(terrain.mesh); }
   D.terrain = terrain;
 
   const groundBody = new CANNON.Body({
@@ -230,8 +225,8 @@ export function createTrack(scene, world, materials, def) {
 
   // ---- Outer barrier (visual) — style varies by circuit ----
   beginStream('barrier');
-  if (theme.barrier === 'wall') addConcreteWall(group, frames, ARMCO_OFFSET);
-  else addArmco(group, frames, ARMCO_OFFSET, { style: theme.barrier || 'armco', terrain });
+  // A town brings walls of its own.
+  if (!theme.town) addArmco(group, frames, ARMCO_OFFSET, { style: theme.barrier || 'armco', terrain });
 
   // Tire stacks at high-curvature corner exits
   if (theme.tireStacks) {
@@ -266,21 +261,9 @@ export function createTrack(scene, world, materials, def) {
   // The trees near a camera are models, and grass stands only near it: both
   // are put in place before each view. What the GPU draws for itself once, it
   // draws before the first.
-  scene.onBeforeRender = (renderer, _scene, camera) => { country?.show(renderer); forest?.show(renderer, camera); meadow?.show(camera); standing?.show(renderer); mirrored?.show(renderer); };
-  if (theme.sidewalks) addSidewalks(group, frames, D);
-  if (theme.buildings) {
-    beginStream('buildings');
-    const city = addCityBuildings(group, frames, D);
-    // The districts behind the raced blocks: see scenery/city.js.
-    beginStream('district');
-    addCityDistrict(group, frames, D, {
-      ...city,
-      clearOfTrack: (px, pz, hw, hd, margin) => rectClearOfTrack(frames, px, pz, hw, hd, margin),
-    });
-  }
-  if (theme.skyline) { beginStream('skyline'); addCitySkyline(group, frames); }
-  if (theme.marina) { beginStream('marina'); addMarina(group, frames, D); }
-  if (theme.streetlights) addStreetlights(group, frames, D);
+  scene.onBeforeRender = (renderer, _scene, camera) => { country?.show(renderer); forest?.show(renderer, camera); meadow?.show(camera); standing?.show(renderer); mirrored?.show(renderer); town?.show(renderer); };
+  const town = theme.town ? addTown(group, frames, D) : null;
+  if (town) forest = town.forest;
   if (theme.crosswalks) addCrosswalks(group, frames, curvature, ROAD_WIDTH);
   if (theme.mountains) { beginStream('mountains'); country = addDistantMountains(group, theme.mountains, terrain); }
   if (theme.grandstands) { beginStream('grandstands'); addGrandstands(group, frames, D); }
@@ -500,17 +483,9 @@ function addStrip(group, frames, arcLens, active, offset, width, material) {
 
 // ---------- Materials ----------
 
-// The street circuit's ground: broad, light urban concrete.
-const cityTile = makeTileable((x, y) => {
-  const grain = fractalNoise(x * 30, y * 30, 4), patch = fractalNoise(x * 5 + 2, y * 5 + 9, 3), stain = fractalNoise(x * 2 + 7, y * 2 + 1, 3);
-  const v = 0.315 + grain * 0.07 + patch * 0.06 - stain * 0.06;
-  return [v * 0.99, v, v * 1.03];
-});
-
 /** Paint the ground of the circuits not yet visited in idle time. */
 export function prepaintGroundTiles() {
   prepaintGround();
-  prepaintNoiseTexture(1024, cityTile, 'city-ground');
 }
 
 function makeStartFinishTexture() {
@@ -655,40 +630,6 @@ function makeBoardBackTexture() {
   return tex;
 }
 
-// Ribbed roller-shutter door for the pit garages — light industrial steel with
-// horizontal slats, a soft left-to-right sheen, and a small handle band.
-function makeRollerDoorTexture() {
-  const w = 96, h = 128;
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const ctx = c.getContext('2d');
-  // A mid steel grey, clearly darker than the pale concrete wall, with a
-  // left-to-right sheen so the door reads as curved sheet metal.
-  const grad = ctx.createLinearGradient(0, 0, w, 0);
-  grad.addColorStop(0.0, '#2b2e34');
-  grad.addColorStop(0.5, '#565b62');
-  grad.addColorStop(1.0, '#33363c');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, w, h);
-  // Horizontal slats with a strong groove shadow and a catch-light beneath, so
-  // the ribbing still reads from across the track.
-  const slats = 15;
-  for (let i = 1; i < slats; i++) {
-    const y = Math.round((i * h) / slats);
-    ctx.fillStyle = 'rgba(0,0,0,0.5)';
-    ctx.fillRect(0, y - 1, w, 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.16)';
-    ctx.fillRect(0, y + 1, w, 1);
-  }
-  // Pull handle band near the bottom.
-  ctx.fillStyle = '#2c2e33';
-  ctx.fillRect(0, h - 18, w, 6);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
-}
-
 // ---------- Scenery ----------
 
 // Ground height at a world point, or 0 when the circuit has no terrain object
@@ -732,133 +673,6 @@ function distToTrack(frames, x, z) {
   }
   return Math.sqrt(min);
 }
-
-// ---------- City environment (street circuit) ----------
-
-// One facade tile = 6 window bays × 8 floors. Buildings scale their UVs so a
-// repeat spans ~13 m × 24 m (3 m floors) — the old mapping tiled a repeat
-// every 4 m of height, which gave every tower doll's-house 0.5 m windows.
-//   curtain — dark curtain wall, glass grid, a few lit rooms
-//   masonry — warm plaster, punched window rows, string courses
-//   glass   — full-height mirrored glazing strips, no lit rooms
-function makeFacadeTexture(kind, base, litFrac = 0.10) {
-  const w = 128, h = 256;
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = base;
-  ctx.fillRect(0, 0, w, h);
-  if (kind === 'glass') {
-    // Reflective glazing keeps the material's supplied tint. Match both
-    // vertical ends of the tile and keep the reflection subtle: the former
-    // bright-to-dark ramp restarted every 24 m, painting a false wide stripe
-    // through every tower. Real floor lines below still repeat every 3 m.
-    const hex = parseInt(base.slice(1), 16);
-    const tint = [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
-    const sky = [181, 197, 207];
-    const paneColour = (mix, shift) => `rgb(${tint.map((c, i) => Math.round(c * (1 - mix) + sky[i] * mix + shift)).join(',')})`;
-    for (let q = 0; q < 8; q++) {
-      const x0 = q * 16;
-      const shift = Math.sin(q * 2.17) * 3;
-      const g = ctx.createLinearGradient(0, 0, 0, h);
-      g.addColorStop(0, paneColour(0.40, shift));
-      g.addColorStop(0.42, paneColour(0.33, shift));
-      g.addColorStop(0.68, paneColour(0.44, shift));
-      g.addColorStop(1, paneColour(0.40, shift));
-      ctx.fillStyle = g;
-      ctx.fillRect(x0 + 2, 0, 12, h);
-    }
-    // floor shadow lines through the glazing
-    ctx.fillStyle = 'rgba(20,26,32,0.5)';
-    for (let r = 0; r < 8; r++) ctx.fillRect(0, r * 32, w, 2);
-  } else {
-    const mx = w / 6, my = h / 8;
-    for (let r = 0; r < 8; r++) {
-      for (let q = 0; q < 6; q++) {
-        // Daylight glazing: most panes carry a reflection of the sky, paler
-        // at the top of the pane; the rest look into unlit rooms, which by
-        // day are a dark slate rather than black. Lit rooms barely register
-        // against the afternoon sun, so only a few show at all. (Near-black
-        // panes with warm lit ones read as a city at night.)
-        const roll = rand();
-        const x0 = kind === 'masonry' ? q * mx + mx * 0.20 : q * mx + mx * 0.12;
-        const y0 = kind === 'masonry' ? r * my + my * 0.22 : r * my + my * 0.14;
-        const pw = kind === 'masonry' ? mx * 0.60 : mx * 0.76;
-        const ph = kind === 'masonry' ? my * 0.52 : my * 0.64;
-        if (roll < litFrac * 0.35) {
-          ctx.fillStyle = `rgb(${(222 + rand() * 20) | 0},${(198 + rand() * 24) | 0},${(150 + rand() * 30) | 0})`;
-        } else if (roll < 0.62) {
-          const k = rand();
-          const g = ctx.createLinearGradient(0, y0, 0, y0 + ph);
-          g.addColorStop(0, `rgb(${(128 + k * 30) | 0},${(146 + k * 28) | 0},${(166 + k * 26) | 0})`);
-          g.addColorStop(1, `rgb(${(66 + k * 22) | 0},${(80 + k * 22) | 0},${(98 + k * 22) | 0})`);
-          ctx.fillStyle = g;
-        } else {
-          ctx.fillStyle = `rgb(${(36 + rand() * 14) | 0},${(44 + rand() * 14) | 0},${(54 + rand() * 14) | 0})`;
-        }
-        ctx.fillRect(x0, y0, pw, ph);
-        if (kind === 'masonry') {
-          // sill under each window
-          ctx.fillStyle = 'rgba(255,255,255,0.16)';
-          ctx.fillRect(q * mx + mx * 0.16, r * my + my * 0.76, mx * 0.68, 2);
-        }
-      }
-      if (kind === 'masonry') {
-        // string course between floors
-        ctx.fillStyle = 'rgba(0,0,0,0.22)';
-        ctx.fillRect(0, r * my, w, 2);
-      }
-    }
-  }
-  // weathering streaks
-  for (let i = 0; i < 40; i++) {
-    const x = rand() * w;
-    ctx.fillStyle = `rgba(10,12,14,${0.02 + rand() * 0.05})`;
-    ctx.fillRect(x, 0, 1 + rand() * 2, h);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 8;
-  return tex;
-}
-
-// Ground-floor retail band: glazed storefronts, doors, coloured awnings.
-function makeStorefrontTexture() {
-  const w = 256, h = 64;
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#3a3d42'; ctx.fillRect(0, 0, w, h);
-  const awnings = ['#8e3232', '#2f5d43', '#31517a', '#8a6a2c', '#54406e'];
-  let x = 0;
-  while (x < w - 8) {
-    const shopW = 34 + (rand() * 30) | 0;
-    // glazing
-    ctx.fillStyle = '#1d2830';
-    ctx.fillRect(x + 3, 16, shopW - 6, h - 22);
-    ctx.fillStyle = 'rgba(150,180,200,0.25)';
-    ctx.fillRect(x + 5, 18, (shopW - 10) * 0.4, h - 26);
-    // door
-    ctx.fillStyle = '#11181d';
-    ctx.fillRect(x + shopW * 0.62, 20, 10, h - 26);
-    // awning / fascia
-    ctx.fillStyle = awnings[(rand() * awnings.length) | 0];
-    ctx.fillRect(x + 1, 6, shopW - 2, 9);
-    ctx.fillStyle = 'rgba(255,255,255,0.35)';
-    ctx.fillRect(x + 4, 8, shopW * 0.4, 3);
-    x += shopW;
-  }
-  // pavement shadow line at the very bottom
-  ctx.fillStyle = 'rgba(0,0,0,0.4)';
-  ctx.fillRect(0, h - 4, w, 4);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 8;
-  return tex;
-}
-
 
 // True if an axis-aligned rectangle (grown by `margin` on every side) holds
 // no sampled centreline point — the honest "does this footprint touch ANY
@@ -1470,267 +1284,6 @@ function buildBarrierPhysics(world, frames, offset, materials, bodies) {
     }
     flush();
   }
-}
-
-// ---------- Ground materials (theme-selected) ----------
-
-// The terrain's uvs are world metres (scenery/terrain.js), so a texture's
-// repeat is one over the size of its tile.
-function makeCityGroundMaterial() {
-  const TILE = 26, map = makeNoiseTexture(1024, cityTile, 'city-ground'), normalMap = makeNormalTexture(256, 1.1);
-  for (const t of [map, normalMap]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; }
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.repeat.setScalar(1 / TILE); normalMap.repeat.setScalar(1 / 5.5);
-  return addGroundDetail(new THREE.MeshStandardMaterial({
-    map, normalMap, normalScale: new THREE.Vector2(0.3, 0.3), vertexColors: true,
-    roughness: 0.9, metalness: 0.0, envMapIntensity: 0.4,
-    polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2,
-  }), TILE, 0.4);
-}
-
-function addCityBuildings(scene, frames, D) {
-  // The street layout is axis-aligned (Baku-style 90° blocks), so buildings
-  // snap to the same axes and to a 6 m grid: real city fabric, no random-yaw
-  // towers clipping through each other, and an occupancy set plus a
-  // whole-circuit footprint test keep every lot off every road section.
-  const GRID = 6;
-  const occupied = new Set();
-  const cellsFor = (px, pz, hw, hd) => {
-    const keys = [];
-    for (let cx = Math.floor((px - hw) / GRID); cx <= Math.floor((px + hw) / GRID); cx++) {
-      for (let cz = Math.floor((pz - hd) / GRID); cz <= Math.floor((pz + hd) / GRID); cz++) {
-        keys.push(cx + ':' + cz);
-      }
-    }
-    return keys;
-  };
-
-  // Shared materials; all building boxes merge into one mesh per material.
-  const facadeMats = [
-    ['curtain', '#262b33', 0.14], ['curtain', '#2d3038', 0.12], ['curtain', '#23282e', 0.16],
-    ['masonry', '#8f8371', 0.06], ['masonry', '#96705a', 0.06], ['masonry', '#7f7f7c', 0.07],
-    ['glass', '#5b6f80', 0], ['glass', '#4e6273', 0],
-  ].map(([kind, base, lit]) => {
-    const tex = makeFacadeTexture(kind, base, lit);
-    if (kind === 'glass') {
-      return new THREE.MeshStandardMaterial({
-        map: tex, roughness: 0.24, metalness: 0.7, envMapIntensity: 1.0,
-      });
-    }
-    return new THREE.MeshStandardMaterial({
-      map: tex, emissive: 0xffe6c4, emissiveMap: tex, emissiveIntensity: 0.06,
-      roughness: 0.62, metalness: 0.12, envMapIntensity: 0.5,
-    });
-  });
-  const storefrontTex = makeStorefrontTexture();
-  const podiumMat = new THREE.MeshStandardMaterial({
-    map: storefrontTex, emissive: 0xd8e6f0,
-    emissiveMap: storefrontTex, emissiveIntensity: 0.10,
-    roughness: 0.6, metalness: 0.15, envMapIntensity: 0.5,
-  });
-  const architecture = createCityArchitecture(scene, { facadeMats, podiumMat }, 'city-frontage');
-  const centreX = D.terrain?.centre?.x ?? 0;
-  const centreZ = D.terrain?.centre?.z ?? 0;
-
-  // Nothing gets built on the water side of the sea-front straight — that
-  // strip belongs to the marina promenade, whose slab starts at the barrier
-  // line (scenery/marina.js), so no lot may reach past it.
-  let seaX = -Infinity;
-  for (const f of frames) seaX = Math.max(seaX, f.pos.x);
-  seaX += D.armco;
-
-  const n = frames.length;
-  const step = 5;
-  for (let i = 0; i < n; i += step) {
-    const f = frames[i];
-    for (const sign of [+1, -1]) {
-      for (const tier of [0, 1]) {
-        if (rand() < 0.18) continue;      // leave some gaps in the fabric
-        const w = GRID * (2 + ((rand() * 3) | 0));   // 12/18/24 m
-        const d = GRID * (2 + ((rand() * 3) | 0));
-        const setback = D.armco + 3.6 + d / 2 + tier * (30 + rand() * 14);
-        let px = f.pos.x + f.left.x * sign * setback;
-        let pz = f.pos.z + f.left.z * sign * setback;
-        px = Math.round(px / GRID) * GRID;
-        pz = Math.round(pz / GRID) * GRID;
-        const hw = w / 2, hd = d / 2;
-        if (px + hw > seaX) continue;
-        if (!rectClearOfTrack(frames, px, pz, hw, hd, D.armco + 2.6)) continue;
-        const keys = cellsFor(px, pz, hw + 2, hd + 2);
-        if (keys.some((k) => occupied.has(k))) continue;
-        keys.forEach((k) => occupied.add(k));
-
-        const identity = cityBuildingStyle(px, pz, centreX, centreZ, true);
-        const height = identity.style === 'masonry' ? 16 + rand() * 16
-          : identity.style === 'residential' ? 24 + rand() * 25
-          : (tier === 0 ? 28 : 40) + rand() * 48;
-        architecture.addBuilding({ x: px, z: pz, width: w, depth: d, height,
-          ...identity, detail: tier === 0, landmark: tier === 1 && height > 75 });
-      }
-    }
-  }
-
-  architecture.finish();
-  // The district fill (scenery/city.js) shares the lot grid and materials so
-  // its blocks never overlap these and the two read as one city.
-  return { occupied, facadeMats, podiumMat, seaX };
-}
-
-// Hazed silhouette towers well beyond the raced blocks, so the skyline
-// continues instead of stopping dead at the first row. Skips the sector the
-// marina opens onto (+x = the sea).
-function addCitySkyline(scene, frames) {
-  const haze = new THREE.Color(0xb7bcc4);
-  const tmp = new THREE.Color();
-  // Ring centre: the circuit's centroid, not the origin — the real layouts
-  // sit hundreds of metres off it.
-  let cx = 0, cz = 0;
-  for (const f of frames) { cx += f.pos.x; cz += f.pos.z; }
-  cx /= frames.length; cz /= frames.length;
-  let ext = 0;
-  for (const f of frames) ext = Math.max(ext, Math.hypot(f.pos.x - cx, f.pos.z - cz));
-  // Bands start past the low-rise fringe (scenery/city.js runs to ext + 780).
-  const bands = [
-    [ext + 800, 300, 34, 60, 150, 0.30],
-    [ext + 1150, 380, 38, 85, 210, 0.48],
-    [ext + 1600, 460, 40, 110, 250, 0.64],
-  ];
-  // Glazed curtain wall so the towers read as buildings, not slabs; the
-  // vertex tint carries the haze so the far band still melts into the sky.
-  const tex = makeFacadeTexture('curtain', '#2a3038', 0.12);
-  const geos = [];
-  for (const [innerR, span, N, hMin, hVar, hazeAmt] of bands) {
-    for (let i = 0; i < N; i++) {
-      const a = (i / N) * Math.PI * 2 + (rand() - 0.5) * 0.18;
-      if (Math.cos(a) > 0.35) continue;          // open water to the east
-      const r = innerR + rand() * span;
-      const kx = cx + Math.cos(a) * r;
-      const kz = cz + Math.sin(a) * r;
-      const clusterN = 2 + ((rand() * 3) | 0);
-      for (let cti = 0; cti < clusterN; cti++) {
-        const w = 24 + rand() * 44;
-        const dd = 24 + rand() * 44;
-        const h = hMin + rand() * hVar;
-        const px = kx + (rand() - 0.5) * 110;
-        const pz = kz + (rand() - 0.5) * 110;
-        const geo = new THREE.BoxGeometry(w, h, dd);
-        const uv = geo.getAttribute('uv');
-        const fx = Math.max(1, Math.round(w / 13)), fy = Math.max(1, Math.round(h / 24));
-        for (let v = 0; v < uv.count; v++) uv.setXY(v, uv.getX(v) * fx, uv.getY(v) * fy);
-        geo.translate(px, h / 2, pz);
-        tmp.setHSL(0.58 + (rand() - 0.5) * 0.04, 0.10 + rand() * 0.08, 0.34 + rand() * 0.12);
-        tmp.lerp(haze, hazeAmt);
-        const count = geo.getAttribute('position').count;
-        const colors = new Float32Array(count * 3);
-        for (let v = 0; v < count; v++) {
-          colors[v * 3] = tmp.r; colors[v * 3 + 1] = tmp.g; colors[v * 3 + 2] = tmp.b;
-        }
-        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-        geos.push(geo);
-        // A setback crown on a third of them breaks the flat-top row.
-        if (rand() < 0.33) {
-          const sw = w * 0.6, sd = dd * 0.6, sh = h * 0.25;
-          const crown = new THREE.BoxGeometry(sw, sh, sd);
-          const cuv = crown.getAttribute('uv');
-          for (let v = 0; v < cuv.count; v++) cuv.setXY(v, cuv.getX(v) * Math.max(1, Math.round(sw / 13)), cuv.getY(v) * Math.max(1, Math.round(sh / 24)));
-          crown.translate(px, h + sh / 2, pz);
-          const cc = new Float32Array(crown.getAttribute('position').count * 3);
-          for (let v = 0; v < cc.length; v += 3) { cc[v] = tmp.r; cc[v + 1] = tmp.g; cc[v + 2] = tmp.b; }
-          crown.setAttribute('color', new THREE.BufferAttribute(cc, 3));
-          geos.push(crown);
-        }
-      }
-    }
-  }
-  if (!geos.length) return;
-  const mesh = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({
-    map: tex, vertexColors: true, emissive: 0xffe6c4, emissiveMap: tex, emissiveIntensity: 0.05,
-    roughness: 0.9, metalness: 0.05, envMapIntensity: 0.18, fog: true,
-  }));
-  mesh.name = 'city-skyline';
-  for (const g of geos) g.dispose();
-  scene.add(mesh);
-}
-
-// Paved sidewalks (with a kerb shadow line) hugging both walls — street
-// level reads as a real city street rather than walls standing in a void.
-function addSidewalks(scene, frames, D) {
-  const paveTex = makeNoiseTexture(256, (x, y) => {
-    const grain = fractalNoise(x * 22, y * 90, 3);
-    // paving-slab joints across the walk
-    const joint = (y * 34) % 1 < 0.06 ? -0.10 : 0;
-    const v = 0.42 + grain * 0.10 + joint;
-    return [v, v * 0.99, v * 0.96];
-  }, 'pavement');
-  paveTex.wrapS = paveTex.wrapT = THREE.RepeatWrapping;
-  paveTex.repeat.set(1, 200);
-  const paveMat = new THREE.MeshStandardMaterial({
-    map: paveTex, roughness: 0.92, metalness: 0,
-    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-  });
-  const kerbMat = new THREE.MeshStandardMaterial({
-    color: 0x3a3d40, roughness: 0.9,
-    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-  });
-  for (const sign of [+1, -1]) {
-    const walk = new THREE.Mesh(
-      buildEdgeLineGeometry(frames, sign * (D.armco + 2.1), 3.4), paveMat);
-    walk.position.y = 0.02;
-    walk.receiveShadow = true;
-    walk.userData.wet = 'paving';
-    scene.add(walk);
-    const kerb = new THREE.Mesh(
-      buildEdgeLineGeometry(frames, sign * (D.armco + 0.28), 0.35), kerbMat);
-    kerb.position.y = 0.022;
-    scene.add(kerb);
-  }
-}
-
-// Instanced street lights leaning over the walls on alternating sides.
-function addStreetlights(scene, frames, D) {
-  const poleGeo = (() => {
-    const pole = new THREE.CylinderGeometry(0.07, 0.10, 6.6, 7);
-    pole.translate(0, 3.3, 0);
-    const arm = new THREE.BoxGeometry(0.09, 0.09, 2.1);
-    arm.translate(0, 6.5, 1.0);
-    return mergeGeometries([pole, arm]);
-  })();
-  const headGeo = new THREE.BoxGeometry(0.5, 0.14, 0.24);
-  headGeo.translate(0, 6.44, 2.0);
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x43474d, roughness: 0.55, metalness: 0.6 });
-  const headMat = new THREE.MeshStandardMaterial({
-    color: 0x30322f, emissive: 0xffd9a0, emissiveIntensity: 1.4, roughness: 0.4,
-  });
-  const n = frames.length;
-  const stride = 11;
-  const cap = Math.ceil(n / stride);
-  const poles = new THREE.InstancedMesh(poleGeo, poleMat, cap);
-  const heads = new THREE.InstancedMesh(headGeo, headMat, cap);
-  poles.castShadow = true;
-  const m4 = new THREE.Matrix4();
-  const q4 = new THREE.Quaternion();
-  const s4 = new THREE.Vector3(1, 1, 1);
-  let count = 0;
-  for (let i = 0, alt = 0; i < n; i += stride, alt++) {
-    const f = frames[i];
-    const sign = alt % 2 ? +1 : -1;
-    const px = f.pos.x + f.left.x * sign * (D.armco + 2.9);
-    const pz = f.pos.z + f.left.z * sign * (D.armco + 2.9);
-    // must not stand inside another street's corridor
-    if (distToTrack(frames, px, pz) < D.armco + 1.6) continue;
-    // arm (local +z) points back at the road
-    const yaw = Math.atan2(-sign * f.left.x, -sign * f.left.z);
-    q4.setFromEuler(new THREE.Euler(0, yaw, 0));
-    m4.compose(new THREE.Vector3(px, 0, pz), q4, s4);
-    poles.setMatrixAt(count, m4);
-    heads.setMatrixAt(count, m4);
-    count++;
-  }
-  poles.count = heads.count = count;
-  poles.instanceMatrix.needsUpdate = true;
-  heads.instanceMatrix.needsUpdate = true;
-  scene.add(poles);
-  scene.add(heads);
 }
 
 // Zebra crossings on the straights into the 90° corners — junction dressing

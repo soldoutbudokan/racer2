@@ -184,6 +184,9 @@ export function makeTerrain(frames, opts = {}) {
     return Math.hypot(dx, dz);
   }
 
+  // Whoever lays ground of its own only wants to know how high it is.
+  if (!opts.material) return { height, slope, shade() {}, mesh: null, flatR, rampR, centre: { x: cx, z: cz } };
+
   // ---- Mesh ----
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (const f of frames) {

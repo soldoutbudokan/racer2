@@ -32,7 +32,7 @@ function profile(points) {
 
 // The outline a crown fills. `radius(t)` runs from its base (0) to its top (1);
 // lobes push the outline in and out so no two sides of a tree match.
-function makeCrown({ base, top, radius, lobes = 0.2 }) {
+function makeCrown({ base, top, radius, lobes = 0.2, box = null }) {
   const waves = Array.from({ length: 5 }, () => ({ n: 2 + Math.floor(rand() * 4), v: rnd(1.5, 4.5), p: rand() * TAU, q: rand() * TAU, a: rnd(0.4, 1) }));
   const total = waves.reduce((s, w) => s + w.a, 0);
   return {
@@ -42,7 +42,8 @@ function makeCrown({ base, top, radius, lobes = 0.2 }) {
       if (t < 0 || t > 1) return 0;
       let k = 0;
       for (const w of waves) k += w.a * Math.sin(w.n * angle + w.p) * Math.cos(w.v * t * TAU * 0.5 + w.q);
-      return radius(t) * (1 + lobes * 1.6 * k / total);
+      const square = box ? Math.min(box[0] / Math.max(1e-3, Math.abs(Math.cos(angle))), box[1] / Math.max(1e-3, Math.abs(Math.sin(angle)))) : 1;
+      return radius(t) * square * (1 + lobes * 1.6 * k / total);
     },
   };
 }
@@ -129,25 +130,28 @@ class Mesh {
 
 const BARK = cellRect(CELLS.solid, 'bark'), MAT = cellRect(CELLS.solid, 'leaves');
 
-// A limb: rings along the points, bark running with the grain.
-function tube(mesh, points, radii, sides, colour, { flare = 0, ao = () => 1 } = {}) {
+// A limb: rings along the points, bark running with the grain. The bark runs
+// back and forth over its cell, about 2.4 m a pass and twice round a thick
+// limb, and always turns at a vertex: a face with the turn in its middle would
+// have one line of texels drawn out right across it.
+function tube(mesh, points, radii, sides, colour, { flare = 0, ao = () => 1, skin = BARK } = {}) {
   const base = mesh.count, dir = new THREE.Vector3(), u = new THREE.Vector3(), v = new THREE.Vector3(), n = new THREE.Vector3(), p = new THREE.Vector3();
-  let side = new THREE.Vector3(1, 0, 0), run = 0;
+  let side = new THREE.Vector3(1, 0, 0), long = 0;
+  for (let i = 1; i < points.length; i++) long += points[i].distanceTo(points[i - 1]);
+  const pass = Math.max(1, Math.round(2.4 * (points.length - 1) / long)), half = Math.floor(sides / 2), twice = radii[0] > 0.15;
   for (let i = 0; i < points.length; i++) {
     dir.subVectors(points[Math.min(points.length - 1, i + 1)], points[Math.max(0, i - 1)]).normalize();
     // Carry the ring's axis along, so a bending limb does not twist shut.
     u.copy(side).addScaledVector(dir, -side.dot(dir));
     if (u.lengthSq() < 1e-6) u.set(0, 0, 1).addScaledVector(dir, -dir.z);
     u.normalize(); v.crossVectors(dir, u); side.copy(u);
-    if (i) run += points[i].distanceTo(points[i - 1]);
-    // Bark tiles by running back and forth over its cell: 2.4 m a pass.
-    const f = (run / 2.4) % 2, along = BARK.v0 + (BARK.v1 - BARK.v0) * (f < 1 ? f : 2 - f);
+    const f = (i / pass) % 2, along = skin.v0 + (skin.v1 - skin.v0) * (f < 1 ? f : 2 - f);
     for (let k = 0; k <= sides; k++) {
       const a = k / sides * TAU, root = flare && i === 0 ? 1 + flare * (0.6 + 0.8 * Math.abs(Math.sin(a * 2.5 + 1))) : 1;
       n.copy(u).multiplyScalar(Math.cos(a)).addScaledVector(v, Math.sin(a));
       p.copy(points[i]).addScaledVector(n, radii[i] * root * (0.94 + 0.12 * Math.sin(a * 3 + i)));
-      const round = k / sides * (radii[0] > 0.15 ? 2 : 1), across = round > 1 ? 2 - round : round;
-      mesh.vertex(p, n, BARK.u0 + (BARK.u1 - BARK.u0) * across, along, colour, 0, ao(points[i]));
+      const across = !twice ? k / sides : k <= half ? k / half : (sides - k) / (sides - half);
+      mesh.vertex(p, n, skin.u0 + (skin.u1 - skin.u0) * across, along, colour, 0, ao(points[i]));
     }
   }
   const row = sides + 1;
@@ -429,6 +433,50 @@ function cactus(o) {
   return { full, body: { y: H * 0.6, rx: 0.05, ry: 0.05, all: 'wood' } };
 }
 
+// A royal palm: a pale column, the green shaft the leaves are wrapped into, and
+// a head of fronds. Each frond is a rib bent by its own weight with two pairs
+// of wings, one nearly level and one hanging, because its leaflets stand off
+// the rib in every plane.
+function palm(o) {
+  const full = new Mesh(), H = o.height, trunk = sway(H, o.lean ?? 0.25, 9), top = trunk[9];
+  tube(full, trunk, trunk.map((_, i) => o.girth * (0.86 + 0.3 * Math.sin(Math.PI * Math.min(1, 0.12 + i / 9 * 0.95)) - 0.28 * smooth(0.6, 1, i / 9))), 10, o.bark, { flare: 0.42, skin: cellRect(CELLS.hanging, 'all'), ao: (p) => 0.62 + 0.38 * smooth(H, H - 3, p.y) });
+  const shaft = [0, 0.35, 0.9, 1.5].map((y) => top.clone().add(new THREE.Vector3(0, y, 0)));
+  tube(full, shaft, [0.98, 1.06, 0.8, 0.42].map((k) => o.girth * 0.74 * k), 8, o.shaft, { skin: cellRect(CELLS.hanging, 'all'), ao: () => 0.7 });
+  const out = new THREE.Vector3(), side = new THREE.Vector3(), at = new THREE.Vector3(), tip = new THREE.Vector3(), rise = new THREE.Vector3(), p = new THREE.Vector3(), n = new THREE.Vector3(), STEPS = 6;
+  for (let i = 0; i < o.fronds; i++) {
+    // Youngest in the middle, standing up; oldest lowest, past the level.
+    const age = (i + 0.5) / o.fronds, a = i * 2.39996 + rnd(-0.2, 0.2), long = o.long * rnd(0.88, 1.08) * (0.74 + 0.36 * smooth(0, 0.4, age)), pitch = 1.32 - 1.42 * age + rnd(-0.08, 0.08), droop = 1.15 + 0.35 * age + rnd(-0.1, 0.16);
+    out.set(Math.cos(a), 0, Math.sin(a)); side.set(-Math.sin(a), 0, Math.cos(a));
+    const tint = rnd(0.84, 1.14) * (1.08 - 0.22 * age), colour = [o.leaf[0] * tint * (1 + 0.16 * age), o.leaf[1] * tint, o.leaf[2] * tint];
+    const rib = [], up = []; at.copy(shaft[2]).addScaledVector(UP, rnd(-0.1, 0.45) - 0.3 * age).addScaledVector(out, 0.08);
+    for (let k = 0; k <= STEPS; k++) {
+      const t = k / STEPS, lean = pitch - droop * t ** 1.25;
+      rib.push(at.clone()); up.push(new THREE.Vector3().copy(UP).multiplyScalar(Math.cos(lean)).addScaledVector(out, -Math.sin(lean)));
+      at.addScaledVector(out, Math.cos(lean) * long / STEPS).addScaledVector(UP, Math.sin(lean) * long / STEPS);
+    }
+    const strip = (cell, fold, width, dark) => {
+      const r = cellRect(cell), whole = cell === CELLS.fan;
+      r.u1 -= whole ? 0 : (r.u1 - r.u0) * 0.07;        // the bark in the next cell shows along the edge otherwise
+      for (const s of [-1, 1]) {
+        const base = full.count;
+        for (let k = 0; k <= STEPS; k++) {
+          const t = k / STEPS, hang = fold - 0.3 * t, v = r.v0 + (r.v1 - r.v0) * t;
+          rise.copy(side).multiplyScalar(s * Math.cos(hang)).addScaledVector(up[k], Math.sin(hang));
+          n.copy(up[k]).multiplyScalar(0.8).addScaledVector(side, s * 0.35).addScaledVector(UP, 0.3).normalize();
+          const ao = dark * (0.42 + 0.58 * smooth(0, 0.45, t)) * (1 - 0.3 * age);
+          full.vertex(rib[k], n, whole ? (r.u0 + r.u1) / 2 : r.u0, v, colour, 1, ao);
+          full.vertex(p.copy(rib[k]).addScaledVector(rise, width), n, whole ? (s < 0 ? r.u0 : r.u1) : r.u1, v, colour, 1, ao);
+        }
+        for (let k = 0; k < STEPS; k++) { const q = base + k * 2; full.idx.push(q, q + 1, q + 3, q, q + 3, q + 2); }
+      }
+    };
+    strip(CELLS.fan, 0.1, o.wide, 1); strip(CELLS.curtain, -0.85, o.wide * 0.96, 0.74);
+  }
+  // The spear: next year's leaf, still furled.
+  spray(full, { at: shaft[3].clone(), dir: new THREE.Vector3(0.05, 1, 0.03).normalize(), side: new THREE.Vector3(1, 0, 0), length: 1.7, width: 0.24, cell: CELLS.curtain, colour: o.leaf, normal: (_, into) => into.copy(UP), ao: () => 0.9 });
+  return { full, body: { y: H + 1.4, rx: 1.3, ry: 0.7 } };
+}
+
 const dome = (r, waist = 0.42, foot = 0.55) => { const f = profile([[0, r * foot], [waist * 0.55, r * 0.9], [waist, r], [0.74, r * 0.8], [0.92, r * 0.44], [1, r * 0.1]]); return f; };
 
 const { spray: SPRAY, loose: LOOSE, fine: FINE, hanging: HANGING, tuft: TUFT } = CELLS;
@@ -454,6 +502,16 @@ const SPECIES = {
     { name: 'snag', share: 0.1, build: () => snag({ height: 10.5, girth: 0.24, bark: [2.2, 2.05, 1.8] }) },
     { name: 'arolla', share: 0.5, build: () => broadleaf({ crown: { base: 2.2, top: 13.2, radius: dome(3.3, 0.3, 0.6), lobes: 0.36 }, trunk: 12, trunkSteps: 9, girth: 0.34, bark: [0.78, 0.62, 0.48], leaf: [0.84, 0.94, 0.8], cells: [TUFT], spray: [0.95, 1.45], sprays: 420, points: 260, kill: 0.85, step: 0.65, lift: 0.18 }) },
     { name: 'mountainPine', share: 1, under: true, build: () => shell({ crown: { base: 0.02, top: 1.9, radius: dome(2.0, 0.4, 0.92), lobes: 0.6 }, bark: [0.6, 0.52, 0.42], leaf: [0.7, 0.8, 0.68], cells: [TUFT], spray: [0.8, 1.5], sprays: 130, outward: 0.6, upward: 1.0, heart: 0.48 }) },
+  ],
+  town: [
+    { name: 'rain', build: () => broadleaf({ crown: { base: 5.0, top: 12.4, radius: profile([[0, 4.6], [0.24, 8.0], [0.5, 8.7], [0.78, 6.4], [0.94, 3.2], [1, 0.8]]), lobes: 0.24 }, trunk: 5.4, trunkSteps: 6, girth: 0.5, bark: [0.82, 0.76, 0.68], leaf: [0.9, 1.0, 0.72], cells: [FINE, SPRAY, FINE, LOOSE], spray: [1.8, 2.6], sprays: 640, points: 430, kill: 1.0, step: 0.85, reach: 9, lift: 0.05, hollow: 0.85, rise: 0.25, lean: 0.35 }) },
+    { name: 'street', build: () => broadleaf({ crown: { base: 3.3, top: 11.2, radius: dome(3.7, 0.42, 0.6), lobes: 0.2 }, trunk: 6.4, girth: 0.24, bark: [1.1, 1.04, 0.92], leaf: [0.92, 1.02, 0.8], cells: [SPRAY, FINE], spray: [1.4, 2.1], sprays: 430, points: 280, kill: 0.85, step: 0.7, lift: 0.22 }) },
+    { name: 'young', build: () => broadleaf({ crown: { base: 2.5, top: 7.2, radius: dome(1.75, 0.42, 0.6), lobes: 0.22 }, trunk: 4.8, trunkSteps: 6, girth: 0.085, bark: [1.2, 1.12, 0.98], leaf: [1.06, 1.12, 0.78], cells: [SPRAY, FINE], spray: [0.95, 1.45], sprays: 230, points: 130, kill: 0.6, step: 0.5, lift: 0.28, lean: 0.12 }) },
+    { name: 'palm', build: () => palm({ height: 9.6, girth: 0.25, bark: [1.12, 1.1, 1.06], shaft: [0.42, 0.62, 0.27], leaf: [0.8, 0.94, 0.78], fronds: 18, long: 4.1, wide: 0.86 }) },
+    { name: 'shrub', build: () => shell({ crown: { base: 0.02, top: 1.35, radius: dome(1.0, 0.42, 0.88), lobes: 0.36 }, bark: [0.6, 0.52, 0.42], leaf: [0.78, 0.92, 0.7], cells: [FINE, SPRAY], spray: [0.45, 0.85], sprays: 110, outward: 0.8, upward: 0.7, heart: 0.66, small: true }) },
+    // Clipped: a metre of it, to be set end to end along x.
+    { name: 'hedge', build: () => shell({ crown: { base: 0.0, top: 0.92, radius: profile([[0, 0.94], [0.1, 1], [0.95, 1], [1, 0.94]]), lobes: 0.03, box: [0.56, 0.36] }, bark: [0.6, 0.52, 0.42], leaf: [0.74, 0.92, 0.7], cells: [FINE], spray: [0.2, 0.32], sprays: 170, outward: 0.7, upward: 0.7, heart: 0.86, small: true }) },
+    { name: 'bougainvillea', build: () => clump({ height: 1.15, width: 1.7, stems: 26, spread: 0.92, wide: 0.95, leaf: [0.86, 0.9, 0.9], cells: [TUFT, TUFT, SPRAY], sag: 0.16, all: 'leaf' }) },
   ],
   desert: [
     { name: 'sage', share: 1, build: () => shell({ crown: { base: 0.04, top: 1.0, radius: dome(0.72, 0.42, 0.8), lobes: 0.5 }, bark: [0.6, 0.52, 0.42], leaf: [0.94, 0.98, 0.9], cells: [CELLS.spray], spray: [0.4, 0.66], sprays: 64, outward: 0.8, upward: 0.62, heart: 0.6, small: true }) },

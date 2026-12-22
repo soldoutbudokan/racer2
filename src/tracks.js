@@ -268,13 +268,11 @@ export const TRACKS = [
       fog: [0xb7bcc4, 650, 3200],
       barrier: 'wall',
       kerbs: true, gravel: false, skid: true,
-      pit: false, catchFence: false, grandstands: false, sponsors: true,
+      pit: false, catchFence: false, grandstands: false, sponsors: false,
       tireStacks: true, brakeMarkers: true,
       trees: false,
-      buildings: true,
-      sidewalks: true, streetlights: true, crosswalks: true,
-      skyline: true,           // hazed towers behind the raced blocks
-      marina: true,            // harbour on the open side of the sea-front run
+      town: true,              // streets, towers and the bay (scenery/city)
+      crosswalks: true,
       mountains: false,
       clouds: true,
     },

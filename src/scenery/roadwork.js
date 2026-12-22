@@ -477,11 +477,11 @@ export function buildEdgeLineGeometry(frames, offset, width) {
   for (let i = 0; i < rows; i++) {
     const f = frames[i % n];
     const t = i / n;
-    // Wear runs at two scales: metre-scale scuffing and long stretches that
-    // are basically gone.
+    // Wear runs at two scales: metre-scale scuffing, and long stretches that
+    // are thinner. Never so thin that the line breaks into dashes up the road.
     const wear = fractalNoise(t * 46 + 3.1, 1.7, 4);
     const gone = smoothstep(0.62, 0.86, fractalNoise(t * 13 + 8.4, 5.2, 3));
-    const w = width * Math.max(0, 1 - paint * (wear * 0.30 + gone * 0.95));
+    const w = width * (1 - paint * (wear * 0.16 + gone * 0.2));
     const inner = mid - w / 2 + (width - w) / 2 * paint;   // paint wears off the road side
     const outer = inner + w;
 

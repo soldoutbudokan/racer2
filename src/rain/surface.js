@@ -93,6 +93,9 @@ if ( uWet > 0.0 ) {
 			+ wetRings( wetAt.zx * 4.3 + 5.2, uStormTime * 2.1 + 0.37 );
 		lean += rings * near * mix( 0.05, 0.16, wetGloss );
 	}
+	#ifdef WET_LAWN
+		wetGloss *= 1.0 - townLawn;
+	#endif
 	wetTilt = lean;
 	// Water fills the pores and stops light getting back out of them.
 	diffuseColor.rgb *= ${kind === 'paint' ? '0.72' : kind === 'asphalt' ? 'mix( 0.27, 0.165, wetGloss )' : 'mix( 0.42, 0.26, wetGloss )'};
@@ -109,6 +112,9 @@ if ( uWet > 0.0 ) {
 	float graze = clamp( toEye.y, 0.012, 1.0 );
 	float facing = clamp( ( graze + along * sqrt( 1.0 - graze * graze ) ) / sqrt( 1.0 + dot( wetTilt, wetTilt ) ), 0.0, 1.0 );
 	float fresnel = 0.025 + 0.975 * pow( 1.0 - facing, 5.0 );
+	#ifdef WET_LAWN
+		fresnel *= 1.0 - 0.94 * townLawn;    // turf in the same mesh soaks it up (city/ground.js)
+	#endif
 	vec3 seen;
 	if ( uWetScreen.z > 0.5 ) {
 		// A lean of the surface swings the reflected ray by twice as much, and
