@@ -269,18 +269,16 @@ async function bootstrap() {
     qualityDescription();
     ctx.renderGarage();
   });
-  const weatherSelect = document.getElementById('weather');
-  const forecast = { dry: 'A dry afternoon.', rain: 'Standing water, spray and lights on.' };
+  const weatherChoices = document.querySelectorAll('input[name="weather"]');
   function chooseWeather(kind) {
     weather.set(kind);
-    weatherSelect.value = weather.kind;
-    document.getElementById('weather-description').textContent = forecast[weather.kind];
+    for (const input of weatherChoices) input.checked = input.value === weather.kind;
   }
   let savedWeather = 'dry';
   try { savedWeather = localStorage.getItem('racer2.weather') || 'dry'; } catch { /* Private browsing. */ }
   chooseWeather(savedWeather);
-  weatherSelect.addEventListener('change', () => {
-    chooseWeather(weatherSelect.value);
+  for (const input of weatherChoices) input.addEventListener('change', () => {
+    chooseWeather(input.value);
     try { localStorage.setItem('racer2.weather', weather.kind); } catch { /* Optional preference. */ }
     ctx.renderGarage();
   });

@@ -67,7 +67,7 @@ of on the page.
 | `S` / `↓`               | Brake / reverse   |
 | `A` `D` / `←` `→`       | Steer             |
 | `Space`                 | Handbrake         |
-| `C`                     | Cycle camera      |
+| `C`                     | Next camera       |
 | `L`                     | Racing-line aid   |
 | `M`                     | Sound on / off    |
 | `R`                     | Reset to start    |
@@ -79,6 +79,9 @@ of on the page.
 `P` holds the whole race: physics, rivals, start lights and the lap clock all
 wait, and the sound goes quiet. The time spent paused is not counted against
 the lap.
+
+`C` goes through four views: behind the car, over its bonnet, a wider one, and
+television cameras that stand beside the track and follow it round the lap.
 
 ## Modes & driving aids
 

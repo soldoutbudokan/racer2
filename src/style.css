@@ -308,8 +308,16 @@ kbd {
 .track-sub i { display: inline-flex; gap: 3px; }
 .track-sub i b { width: 7px; height: 7px; border: 1px solid var(--ink); border-radius: 50%; }
 .track-sub i b.on { background: var(--ink); }
-.selected-circuit { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0; padding: 9px 0 0; min-height: 36px; font-style: italic; font-size: 15px; color: var(--ink-soft); }
+.selected-circuit { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin: 0; padding: 9px 0 0; min-height: 36px; font-style: italic; font-size: 15px; color: var(--ink-soft); }
 .selected-circuit strong { white-space: nowrap; font-family: var(--mono); font-style: normal; font-weight: 600; font-size: 12px; letter-spacing: 0.06em; color: var(--ink); }
+/* Dry or rain, the picked one underlined in the page's red. */
+.weather { display: flex; gap: 14px; margin-left: auto; font-family: var(--mono); font-style: normal; font-weight: 600; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
+.weather label { position: relative; cursor: pointer; }
+.weather input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.weather span { display: block; padding: 2px 1px; color: var(--ink-soft); border-bottom: 2px solid transparent; }
+.weather label:hover span { color: var(--ink); }
+.weather input:checked + span { color: var(--ink); border-color: var(--spot); }
+.weather input:focus-visible + span { outline: 2px solid var(--spot); outline-offset: 3px; }
 
 /* Modes: tickets. The race ticket has a stub, torn along the dashes. */
 .mode-heading { margin-top: 14px; }

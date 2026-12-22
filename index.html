@@ -42,14 +42,20 @@
           <section class="race-setup" aria-label="Race setup">
             <h2 class="rubric">The circuit <small>06 venues</small></h2>
             <div id="track-list" class="track-list"></div>
-            <p class="selected-circuit"><span id="circuit-description"></span><strong id="circuit-length"></strong></p>
+            <div class="selected-circuit">
+              <span id="circuit-description"></span>
+              <strong id="circuit-length"></strong>
+              <div class="weather" role="radiogroup" aria-label="Weather">
+                <label><input type="radio" name="weather" value="dry" checked /><span>Dry</span></label>
+                <label><input type="radio" name="weather" value="rain" /><span>Rain</span></label>
+              </div>
+            </div>
             <h2 class="rubric mode-heading">The session</h2>
             <div class="mode-list">
               <button class="mode featured" data-mode="quick-race"><span class="mode-main"><span class="mode-name">Start a race</span><span class="mode-desc">Three random rivals on the grid</span></span><span class="mode-stub" aria-hidden="true"><b>3</b>laps</span></button>
               <button class="mode" data-mode="time-trial"><span class="mode-main"><span class="mode-name">Time trial</span><span class="mode-desc">One flying lap, empty track</span></span></button>
               <button class="mode" data-mode="two-player"><span class="mode-main"><span class="mode-name">Two player</span><span class="mode-desc">Split screen, WASD vs arrows</span></span></button>
             </div>
-            <div class="graphics-settings weather-settings"><div><label for="weather">Weather</label><p id="weather-description">A dry afternoon.</p></div><select id="weather"><option value="dry">Dry</option><option value="rain">Rain</option></select></div>
             <div class="graphics-settings"><div><label for="graphics-quality">Graphics</label><p id="graphics-description">Adapts to keep your race smooth.</p></div><select id="graphics-quality"><option value="auto">Auto (recommended)</option><option value="performance">Performance</option><option value="balanced">Balanced</option><option value="high">High</option></select></div>
           </section>
         </main>
@@ -114,7 +120,7 @@
         <div class="hint-line"><span><kbd>S</kbd><kbd>↓</kbd></span> Brake / reverse</div>
         <div class="hint-line"><span><kbd>A</kbd><kbd>D</kbd><kbd>←</kbd><kbd>→</kbd></span> Steer</div>
         <div class="hint-line"><span><kbd>Space</kbd></span> Handbrake</div>
-        <div class="hint-line"><span><kbd>C</kbd></span> Camera</div>
+        <div class="hint-line"><span><kbd>C</kbd></span> Camera, 4 views</div>
         <div class="hint-line"><span><kbd>L</kbd></span> Racing line</div>
         <div class="hint-line"><span><kbd>M</kbd></span> Sound</div>
         <div class="hint-line"><span><kbd>R</kbd></span> Restart</div>
