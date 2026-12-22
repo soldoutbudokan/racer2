@@ -49,7 +49,8 @@ float water( const in vec3 p, out float high ) {
 	float curtain = exp( - pow( side / ( uFlow.w + 0.20 + 0.17 * s ), 4.0 ) ) * ( 1.0 - exp( - s / 0.8 ) );
 	high = p.y / mix( low, tall, fan );
 	if ( high > 1.35 || p.z < - 0.4 ) return 0.0;
-	float there = ( fan * 2.6 * pow( 0.12 / wide, 0.72 ) + curtain * 0.30 ) * exp( - s / 7.0 );
+	// Gone by the end of the box: from there on the puffs carry it.
+	float there = ( fan * 2.6 * pow( 0.12 / wide, 0.72 ) + curtain * 0.30 ) * exp( - s / 7.0 ) * smoothstep( ${BACK.toFixed(1)}, ${(BACK - 6).toFixed(1)}, s ) * smoothstep( ${X.toFixed(1)}, ${(X - 1.4).toFixed(1)}, abs( p.x ) );
 	if ( there < 0.012 ) return 0.0;
 	// Where on the road this water left it, and where it was in the fan then.
 	float left = uFlow.y - ${SLOWS.toFixed(2)} * log( ( exp( s / ${SLOWS.toFixed(2)} ) - ${KEPT.toFixed(2)} ) / ${(1 - KEPT).toFixed(2)} );
