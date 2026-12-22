@@ -89,7 +89,7 @@ export function createChaseCamera(camera, { hoodForward = 0.25, chassisHeight = 
   function setMode(to) {
     mode = to;
     initialised = false;
-    tv.cut();
+    tv.cut(); camera.userData.focus = 0;
     // Out of a long lens there is nothing to ease from.
     if (presets[mode]) camera.fov = presets[mode].fov;
   }

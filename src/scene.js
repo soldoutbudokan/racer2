@@ -270,6 +270,7 @@ export function createScene(canvas) {
   const shadowLead = new THREE.Vector3();
   function updateShadowTarget(focus, view, tvLane = null) {
     if (tvLane !== lane) layShadow(tvLane);
+    keepDepth();
     if (lane) {
       sun.target.position.set(lane.x, 0, lane.z);
       sun.position.copy(sun.target.position).addScaledVector(sunDir, 800);
@@ -336,7 +337,7 @@ export function createScene(canvas) {
   // are allocated lazily for High, then released when leaving it.
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  const finish = new FinishPass();
+  const finish = new FinishPass(camera);
   composer.addPass(finish);
   // No pass swaps buffers, so this is where the scene is always drawn.
   const sceneTarget = composer.readBuffer;
@@ -349,11 +350,11 @@ export function createScene(canvas) {
     onChange: keepDepth,
   });
 
-  // The occlusion pass and the rain both read the scene's depth, so while
-  // either is on it has to be a texture. Disposing the target makes three
+  // The occlusion pass, the rain and a long lens read the scene's depth, so
+  // while one of them is on it has to be a texture. Disposing the target makes three
   // rebuild it with, or without, the attachment.
   function keepDepth() {
-    const wanted = activePreset === 'high' || (weather.raining && activePreset !== 'performance');
+    const wanted = activePreset === 'high' || ((weather.raining || camera.userData.focus > 0) && activePreset !== 'performance');
     if (wanted === !!sceneTarget.depthTexture) return;
     sceneTarget.dispose();
     sceneTarget.depthTexture = wanted ? new THREE.DepthTexture(sceneTarget.width, sceneTarget.height) : null;

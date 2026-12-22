@@ -121,6 +121,7 @@ export function createTvCamera(camera) {
     const want = Math.min(WIDEST, Math.max(LONGEST, THREE.MathUtils.radToDeg(2 * Math.atan(WIDTH / (2 * camera.aspect * far)))));
     camera.fov = fresh ? want : camera.fov * (want / camera.fov) ** (1 - Math.exp(-dt / 0.35));
     camera.updateProjectionMatrix();
+    camera.userData.focus = far;       // metres (longLens.js)
     camera.position.set(post.x, post.y, post.z);
     camera.lookAt(look);
     // A hand on the pan bar: always a little on the move, less with a long lens.

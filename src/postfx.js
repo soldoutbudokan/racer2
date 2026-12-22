@@ -15,6 +15,7 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
 import { makeRandom } from './scenery/rng.js';
 import { MIST_GLSL } from './rain/spray.js';
+import { FOCUS_GLSL, LongLens } from './longLens.js';
 
 /** Replace text in a three shader, loudly if an upgrade has moved it. */
 function patch(source, from, to) {
@@ -55,9 +56,14 @@ export class GlowPass extends UnrealBloomPass {
  * the HDR target the passes used to share, and FXAA reads it many times over.
  */
 export class FinishPass extends Pass {
-  constructor() {
+  constructor(camera) {
     super();
     this.needsSwap = false;
+    this.camera = camera;
+    // Made the first time the camera beside the track is used.
+    this.lens = null;
+    this.size = new THREE.Vector2(1, 1);
+    this.focus = { uLens: { value: new THREE.Vector4(1, 2, 1, 0) }, tSoft: { value: null }, tFocusDepth: { value: null } };
     this.output = new OutputPass();
     // In the rain the frame is seen through the spray gathered in a small
     // buffer (rain/spray.js): done here, it costs no pass of its own.
@@ -66,10 +72,11 @@ export class FinishPass extends Pass {
       uThickSize: { value: new THREE.Vector2(1, 1) }, uNearFar: { value: new THREE.Vector2(1, 2) },
     };
     const { material } = this.output;
-    Object.assign(material.uniforms, this.mist);
+    Object.assign(material.uniforms, this.mist, this.focus);
     material.fragmentShader = patch(patch(material.fragmentShader,
-      'void main() {', `${MIST_GLSL}\nvoid main() {`),
+      'void main() {', `${MIST_GLSL}\n${FOCUS_GLSL}\nvoid main() {`),
       'gl_FragColor = texture2D( tDiffuse, vUv );', `gl_FragColor = texture2D( tDiffuse, vUv );
+      if ( uLens.w > 0.0 ) gl_FragColor.rgb = inFocus( gl_FragColor.rgb, vUv );
       if ( uMist > 0.5 ) gl_FragColor.rgb = throughMist( gl_FragColor.rgb, vUv );`);
     this.weather = null;
     this.fxaa = new ShaderPass({
@@ -82,12 +89,20 @@ export class FinishPass extends Pass {
 
   setSize(width, height) {
     this.graded.setSize(width, height);
+    this.size.set(width, height); this.lens?.setSize(width, height);
     this.weather?.setSize(width, height);
     this.fxaa.uniforms.resolution.value.set(1 / width, 1 / height);
   }
 
   render(renderer, writeBuffer, readBuffer) {
     this.weather?.gather(renderer, readBuffer);
+    const focus = this.camera?.userData.focus ?? 0;
+    if (focus > 0 && !this.lens) {
+      this.lens = new LongLens(); this.lens.setSize(this.size.x, this.size.y);
+      for (const k in this.focus) this.lens.uniforms[k] = this.focus[k];
+      this.lens.take.uniforms.uLens = this.focus.uLens;
+    }
+    if (this.lens) this.lens.render(renderer, this.camera, focus, readBuffer);
     this.output.render(renderer, this.graded, readBuffer);
     this.weather?.overlay(renderer, this.graded);
     this.fxaa.renderToScreen = this.renderToScreen;
@@ -98,6 +113,7 @@ export class FinishPass extends Pass {
     this.output.dispose();
     this.fxaa.dispose();
     this.graded.dispose();
+    this.lens?.dispose();
   }
 }
 
