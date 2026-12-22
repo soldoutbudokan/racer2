@@ -2,8 +2,9 @@
  * Downtown: a street circuit between a grid of towers and a bay.
  *
  * plan.js says what stands where, buildings.js how each thing is built, and
- * facade.js what a wall looks like. ground.js lays the streets under it and
- * street.js furnishes them; the race's own things come from ../trackside.
+ * facade.js what a wall looks like. ground.js lays the streets under it,
+ * street.js and pavement.js furnish them; the race's own things come from
+ * ../trackside.
  */
 import * as THREE from 'three';
 import { makeTaken } from '../clearing.js';
@@ -18,6 +19,7 @@ import { makeFacadeMaterial, town } from './facade.js';
 import { plantTown } from './greenery.js';
 import { addTownGround } from './ground.js';
 import { onGrid, planTown } from './plan.js';
+import { dressPavement } from './pavement.js';
 import { makeProbe } from './probe.js';
 import { furnish } from './street.js';
 import { addStreetWall, THICK } from './wall.js';
@@ -35,9 +37,10 @@ export function addTown(group, frames, D, lap, theme) {
   const STEP = 2.5, count = Math.round(plan.lap / STEP);
   addFence(group, [1, -1].map((side) => ({ points: Array.from({ length: count + 1 }, (_, i) => { const p = plan.beside(i * plan.lap / count, side, THICK + 0.06); return { x: p.x, z: p.z, nx: -p.ox, nz: -p.oz }; }) })), { high: 3.5 });
   const { footprints, busy, park } = addTrackside(group, lap, theme, D.id, { fabric, signs, crowd }, D), { keepOff, flowers, parkStreets } = furnish(group, plan, lap, { f: fabric, signs, shops, crowd }, busy);
-  fabric.finish(group, 'town'); signs.finish(group); shops.finish(group); crowd.finish();
   const built = makeTaken(footprints), bay = addBay(group, plan);
-  const forest = plantTown(group, plan, D.armco, { farBank: across.trees, flowers, keepOff: [(x, z) => Math.hypot(x - WHEEL_AT[0], z - WHEEL_AT[1]) < 32, (x, z) => built(x, z, 7), (x, z) => keepOff.some(([a, b, room]) => (x - a) ** 2 + (z - b) ** 2 < room * room)] });
+  const forest = plantTown(group, plan, D.armco, { farBank: across.trees, flowers, keepOff: [(x, z) => Math.hypot(x - WHEEL_AT[0], z - WHEEL_AT[1]) < 32, (x, z) => built(x, z, 7), (x, z) => keepOff.some(([a, b, room]) => (x - a) ** 2 + (z - b) ** 2 < room * room)],
+    dress: (trees) => dressPavement(plan, lap, { f: fabric, shops, crowd, group }, busy, keepOff, trees) });
+  fabric.finish(group, 'town'); signs.finish(group); shops.finish(group); crowd.finish();
   group.userData.pitFootprints = footprints;
   // What stands where, for the checks in scripts/world-audit.mjs: the middle
   // of each footprint, half its sides, and which way it is turned.

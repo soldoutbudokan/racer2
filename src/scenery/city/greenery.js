@@ -13,8 +13,8 @@ const TAU = Math.PI * 2, rnd = (a, b) => a + rand() * (b - a);
 const ROOM = { rain: [6.2, 8.6], street: [2.9, 3.7], young: [1.5, 1.8], palm: [2.4, 3.6], shrub: [0.8, 1], hedge: [0.3, 0.5], bougainvillea: [0.6, 0.8] };
 const UP = new THREE.Vector3(0, 1, 0);
 
-/** @param {object} o  farBank: [x, z] of trees across the bay; flowers: [x, y, z] on the footbridge; keepOff: (x, z) => whether it is taken */
-export function plantTown(group, plan, armco, { farBank = [], flowers = [], keepOff = [] } = {}) {
+/** @param {object} o  farBank: [x, z] of trees across the bay; flowers: [x, y, z] on the footbridge; keepOff: (x, z) => whether it is taken; dress: (trees) => plants for tubs, once the trees have their places */
+export function plantTown(group, plan, armco, { farBank = [], flowers = [], keepOff = [], dress = null } = {}) {
   beginStream('town trees');
   const forest = makeForest(group, 'town'), kinds = forest.species.map(({ name }) => name), sites = [], grid = new Map();
   const cell = (x, z) => Math.floor(x / 12) * 4096 + Math.floor(z / 12);
@@ -27,16 +27,16 @@ export function plantTown(group, plan, armco, { farBank = [], flowers = [], keep
   const wet = (x, z, room) => plan.quay.some(([ax, az], i) => { if (!i) return false; const [bx, bz] = plan.quay[i - 1], l2 = (bx - ax) ** 2 + (bz - az) ** 2, t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / l2)); return (ax + (bx - ax) * t - x) ** 2 + (az + (bz - az) * t - z) ** 2 < room * room; }) || plan.at(x, z) === 2;
 
   /** Stand one up if it has room; `spread` is the share of its crown that must stay clear of other crowns. */
-  function plant(kind, x, z, { size = rnd(0.88, 1.12), spread = 0.7, tint = null, road = 1.6, yaw = rand() * TAU, y = -0.05, slim = rnd(0.92, 1.08), crowd = 0 } = {}) {
+  function plant(kind, x, z, { size = rnd(0.88, 1.12), spread = 0.7, tint = null, road = 1.6, yaw = rand() * TAU, y = -0.05, slim = rnd(0.92, 1.08), crowd = 0, square } = {}) {
     const [wall, crown] = ROOM[kind], r = crown * size * spread;
     if (plan.near(x, z) < armco + road + 0.5 || built(x, z, wall * size) || onStreet(x, z, 0.9) || wet(x, z, 1.2) || crowded(x, z, r) || keepOff.some((k) => k(x, z))) return false;
     const b = rnd(0.88, 1.12), warm = rnd(-0.06, 0.1), t = tint ?? [b * (1 + warm), b, b * (1 - warm)], key = cell(x, z);
     if (!grid.has(key)) grid.set(key, []); grid.get(key).push({ x, z, r });
-    sites.push({ x, y, z, kind: kinds.indexOf(kind), size, slim, yaw, up: kind === 'hedge' ? UP : new THREE.Vector3(rnd(-0.03, 0.03), 1, rnd(-0.03, 0.03)).normalize(), tint: t, crowd });
+    sites.push({ x, y, z, kind: kinds.indexOf(kind), size, slim, yaw, up: kind === 'hedge' ? UP : new THREE.Vector3(rnd(-0.03, 0.03), 1, rnd(-0.03, 0.03)).normalize(), tint: t, crowd, square });
     return true;
   }
   /** A row along the lap, `off` metres beyond the barrier. */
-  const row = (kind, side, from, to, off, every, o = {}) => { for (let s = from + every * 0.5; s < to; s += every) { const p = plan.beside(s + rnd(-0.6, 0.6) * (o.loose ?? 1), side, off + rnd(-0.25, 0.25)); if (rand() > (o.miss ?? 0.05)) plant(kind, p.x, p.z, o); } };
+  const row = (kind, side, from, to, off, every, o = {}) => { for (let s = from + every * 0.5; s < to; s += every) { const p = plan.beside(s + rnd(-0.6, 0.6) * (o.loose ?? 1), side, off + rnd(-0.25, 0.25)); if (rand() > (o.miss ?? 0.05)) plant(kind, p.x, p.z, { square: Math.atan2(-p.ox, -p.oz), ...o }); } };
   /** Groups and single trees over an outline, thickest where `where` says. */
   function scatter(edge, tries, pick, where = () => 1, inner = null) {
     const xs = edge.map((p) => p[0]), zs = edge.map((p) => p[1]);
@@ -73,7 +73,7 @@ export function plantTown(group, plan, armco, { farBank = [], flowers = [], keep
     const mx = s.x + s.dx * s.length / 2, mz = s.z + s.dz * s.length / 2;
     if (plan.near(mx, mz) > 330 + s.length / 2) continue;
     const kind = rand() < 0.3 ? 'young' : 'street';
-    for (const side of [1, -1]) for (let t = rnd(6, 11); t < s.length - 5; t += 11.5) { const off = side * (s.half + 1.35), x = s.x + s.dx * t - s.dz * off, z = s.z + s.dz * t + s.dx * off; if (plan.near(x, z) < 330 && rand() > 0.2) plant(kind, x, z, { spread: 0.62, size: rnd(0.8, 1.08) }); }
+    for (const side of [1, -1]) for (let t = rnd(6, 11); t < s.length - 5; t += 11.5) { const off = side * (s.half + 1.35), x = s.x + s.dx * t - s.dz * off, z = s.z + s.dz * t + s.dx * off; if (plan.near(x, z) < 330 && rand() > 0.2) plant(kind, x, z, { spread: 0.62, size: rnd(0.8, 1.08), square: Math.atan2(s.dx, s.dz) }); }
   }
 
   // ---- lawns ----
@@ -93,6 +93,8 @@ export function plantTown(group, plan, armco, { farBank = [], flowers = [], keep
 
   // The footbridge's troughs.
   for (const [x, y, z] of flowers) if (rand() > 0.06) sites.push({ x: x + rnd(-0.06, 0.06), y: y - 0.05, z: z + rnd(-0.06, 0.06), kind: kinds.indexOf('bougainvillea'), size: rnd(0.72, 1.12), slim: rnd(0.9, 1.1), yaw: rand() * TAU, up: UP, tint: [1, 1, 1].map((v) => v * rnd(0.88, 1.1)), crowd: 0 });
+  // Planters and beds, now that it is known where the trees stand.
+  for (const { x, y, z, name, size } of dress?.(sites.map((t) => ({ ...t, name: kinds[t.kind] }))) ?? []) sites.push({ x, y, z, kind: kinds.indexOf(name), size, slim: rnd(0.92, 1.08), yaw: rand() * TAU, up: UP, tint: [1, 1, 1].map((v) => v * rnd(0.86, 1.1)), crowd: 0 });
   // The green edge of the far bank.
   for (const [x, z] of farBank) sites.push({ x, y: -0.05, z, kind: kinds.indexOf(rand() < 0.35 ? 'rain' : 'street'), size: rnd(0.8, 1.35), slim: 1, yaw: rand() * TAU, up: UP, tint: [1, 1, 1].map((v) => v * rnd(0.85, 1.1)), crowd: 0 });
   forest.plant(sites);

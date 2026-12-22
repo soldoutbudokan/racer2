@@ -36,7 +36,7 @@ function lantern(f, x, z) {
 }
 
 /** Timber slats on two castings. Its sitter faces +z. */
-function bench(f, x, z) {
+export function bench(f, x, z) {
   const wood = 0x8b6a49; for (const e of [-0.78, 0.78]) { f.box(x + e - 0.03, 0, z - 0.24, x + e + 0.03, 0.4, z + 0.2, 'metal', { colour: STEEL }); f.beam([x + e, 0.86, z - 0.36], [x + e, 0.4, z - 0.2], 0.05, 0.05, 0.05, 'metal', { colour: STEEL }); }
   for (const d of [-0.14, 0.0, 0.14]) f.box(x - 0.95, 0.4, z + d - 0.055, x + 0.95, 0.44, z + d + 0.055, 'planks', { colour: wood, under: true }); for (const [y, d] of [[0.55, -0.24], [0.73, -0.3]]) f.box(x - 0.95, y, z + d - 0.03, x + 0.95, y + 0.12, z + d, 'planks', { colour: wood, under: true });
 }
@@ -44,7 +44,7 @@ function bench(f, x, z) {
 /** Three lamps in a dark board, none of them lit: the lap has no use for them. Faces +x or -x. */
 function signal(f, x, y, z, e) {
   f.box(x - 0.09, y - 0.1, z - 0.33, x + 0.02, y + 1.24, z + 0.33, 'metal', { colour: DARK, under: true }); for (const k of [0, 1, 2]) { const h = y + 0.06 + k * 0.35, px = x - e * 0.09 + (e < 0 ? 0.02 : 0); f.box(Math.min(px, px - e * 0.13), h, z - 0.16, Math.max(px, px - e * 0.13), h + 0.31, z + 0.16, 'metal', { colour: 0x33383a, under: true }); } const a = e > 0 ? x + 0.021 : x - 0.091; f.box(Math.min(a, a + e * 0.02), y - 0.05, z - 0.28, Math.max(a, a + e * 0.02), y + 1.19, z + 0.28, 'metal', { colour: DARK, under: true });
-  for (const [k, colour] of [[0, 0x123a24], [1, 0x4a320c], [2, 0x4c100d]]) { const h = y + 0.22 + k * 0.35, px = a + e * 0.035; f.disc(px, h, z, 0.125, 0.03, 'metal', { colour, sides: 10 }); f.box(Math.min(px, px + e * 0.2), h + 0.1, z - 0.14, Math.max(px, px + e * 0.2), h + 0.14, z + 0.14, 'metal', { colour: DARK, under: true }); }
+  for (const [k, colour] of [[0, 0x123a24], [1, 0x4a320c], [2, 0x4c100d]]) { const h = y + 0.22 + k * 0.35, px = a + e * 0.035; f.disc(px, h, z, 0.125, 0.03, 'metal', { colour, sides: 10 }); const x0 = Math.min(px, px + e * 0.24), x1 = Math.max(px, px + e * 0.24); f.box(x0, h + 0.115, z - 0.15, x1, h + 0.145, z + 0.15, 'metal', { colour: DARK, under: true }); for (const d of [-0.15, 0.13]) f.box(x0, h - 0.05, z + d, x1, h + 0.115, z + d + 0.02, 'metal', { colour: DARK, under: true }); }
 }
 
 /** Signals on a mast at the corner of a street, with an arm out over the lanes. */

@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { makeRandom } from './rng.js';
 
-const W = 2048, H = 1024;
+const W = 2048, H = 1280;
 const BANNERS = [
   // ground, letters, mark, words
   ['#b3201f', '#f6f3ee', '#f6f3ee', 'VELOCE'], ['#10233f', '#f3f4f2', '#e2a72c', 'APEX  TYRES'], ['#eceae4', '#17191c', '#b3201f', 'TORQUE'],
@@ -22,6 +22,11 @@ const BIG = ['HOTEL MERIDIAN', 'CITY HALL', 'HARBOUR BANK', 'NORTHSTAR', 'BAYVIE
 const STANDS = [['MAIN GRANDSTAND', '#18335a'], ['STAND  A', '#17402f'], ['GASTHOF  AM  PASS', '#4a3423'], ['DESERT  STATION', '#2f6f8c'], ['MEMBERS', '#9b7650'], ['TRIBUNA  CENTRALE', '#17402f'], ['SPEEDWAY', '#8c1f1c'], ['PADDOCK CLUB', '#18335a']], GARAGES = 22, COUNT = [150, 100, 50];
 const TRACK = { stands: SHOPS_FROM, garages: SHOPS_FROM + 128, count: SHOPS_FROM + 256, posts: SHOPS_FROM + 256 };
 const BOARDS = [['#1d3b34', '#ece5d2'], ['#ece6d8', '#2a2723'], ['#7a2027', '#f0e6d2'], ['#1e2b45', '#e9dfc4'], ['#26282a', '#e8e6df'], ['#c48a24', '#23201b'], ['#dfe3e2', '#24506b'], ['#4d3527', '#efe2c6']];
+
+// Along the foot of the sheet: in town what is pasted on the poster columns, at
+// a circuit what people have painted at home and tied to the fence.
+const PASTED = { y: 1024, w: W / 12, h: 256, count: 12 }, PAINTED = { y: 1024, w: W / 4, h: 128 };
+const SHEETS = [['GO  17 !', '#f1efe9', '#b3201f'], ['COME ON 24', '#e6bd2c', '#1b1b1d'], ['FLAT OUT', '#eceae2', '#1d3f73'], ['TORQUE ARMY', '#20242b', '#efece2'], ['88  88  88', '#efede6', '#4a3a8c'], ['HELLO MUM', '#dfe7ea', '#b3201f'], ['OUR CORNER', '#f0ead8', '#15573f'], ['81 !  81 !', '#1c6b5c', '#f2efe6']];
 
 const FONT = (px, weight = 700) => `${weight} ${px}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
 function word(ctx, text, x, y, px, { width = Infinity, spacing = 0, weight } = {}) {
@@ -51,6 +56,40 @@ function drawTrack(ctx) {
   for (let i = 0; i < 44; i++) for (let k = 0; k < 6; k++) if ((i + k) & 1) ctx.fillRect(1344 + i * 16, TRACK.count + k * 16, 16, 16);
   ctx.fillStyle = '#15181d'; ctx.fillRect(1344, TRACK.count + 96, 704, 96); ctx.fillStyle = '#f1efe8'; word(ctx, 'RACER  GRAND  PRIX', 1696, TRACK.count + 147, 66, { width: 660, spacing: 5, weight: 800 });
 }
+/** Letters by hand: none quite the size of the last, none quite upright. */
+function byHand(ctx) {
+  const r = makeRandom('sheets');
+  SHEETS.forEach(([text, ground, ink], i) => {
+    const { w, h } = PAINTED, x = (i % 4) * w, y = PAINTED.y + Math.floor(i / 4) * h, px = 92; ctx.fillStyle = ground; ctx.fillRect(x, y, w, h);
+    // Folds from the car it came in, and letters painted over them.
+    for (let k = 1; k < 4; k++) { ctx.fillStyle = `rgba(0,0,0,${0.05 + r() * 0.05})`; ctx.fillRect(x + w * k / 4 + (r() - 0.5) * 16, y, 3, h); } ctx.fillRect(x, y + h * 0.5, w, 2);
+    ctx.font = FONT(px, 800); const all = ctx.measureText(text).width, fit = Math.min(1, (w - 60) / all); let at = x + w / 2 - all * fit / 2; ctx.fillStyle = ink;
+    for (const letter of text) { const wide = ctx.measureText(letter).width * fit; ctx.save(); ctx.translate(at + wide / 2, y + h / 2 + (r() - 0.5) * 12); ctx.rotate((r() - 0.5) * 0.14); const s = 0.9 + r() * 0.2; ctx.scale(fit * s, s); ctx.fillText(letter, 0, 4); ctx.restore(); at += wide; }
+  });
+}
+/** Twelve posters for what is on in town. */
+function posters(ctx) {
+  const { w, h } = PASTED, r = makeRandom('posters'), SERIF = 'Georgia, "Times New Roman", serif';
+  const text = (t, x, y, px, ink, { family, weight = 800, width = w - 24, align = 'center' } = {}) => { ctx.fillStyle = ink; ctx.textAlign = align; ctx.font = family ? `${weight} ${px}px ${family}` : FONT(px, weight); const k = Math.min(1, width / ctx.measureText(t).width); ctx.save(); ctx.translate(x, y); ctx.scale(k, 1); ctx.fillText(t, 0, 0); ctx.restore(); ctx.textAlign = 'center'; };
+  const disc = (x, y, a, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, a, 0, 7); ctx.fill(); }, shape = (c, ...p) => { ctx.fillStyle = c; ctx.beginPath(); for (const q of p) ctx.lineTo(...q); ctx.fill(); }, block = (c, ...b) => { ctx.fillStyle = c; ctx.fillRect(...b); };
+  // The small print, too small to read from the road.
+  const print = (y, n, ink, x = w / 2) => { ctx.globalAlpha = 0.8; for (let k = 0; k < n; k++) { const l = 60 + r() * 66; block(ink, x - l / 2, y + k * 8, l, 3); } ctx.globalAlpha = 1; }, m = w / 2;
+  const DRAWN = [
+    ['#e8dcc2', () => { for (let k = 0; k < 3; k++) shape(k === 1 ? '#17191c' : '#b3301f', [-20 + k * 44, h * 0.78], [14 + k * 44, h * 0.78], [104 + k * 44, 0], [70 + k * 44, 0]); block('#e8dcc2', 0, h * 0.62, w, h); text('RACE', m, 182, 52, '#17191c'); text('WEEK', m, 222, 52, '#b3301f'); print(242, 1, '#17191c'); }],
+    ['#143241', () => { disc(118, 62, 74, '#d99a2b'); disc(118, 62, 48, '#143241'); disc(118, 62, 22, '#d99a2b'); ['J', 'A', 'Z', 'Z'].forEach((l, i) => text(l, 34, 50 + i * 42, 56, '#efe6d2')); text('ON THE QUAY', m, 214, 22, '#d99a2b'); print(232, 2, '#efe6d2'); }],
+    ['#6f1a20', () => { disc(m, 92, 60, '#e9dcc4'); disc(m + 24, 80, 52, '#6f1a20'); text('Opera', m, 184, 46, '#e9dcc4', { family: SERIF, weight: 400 }); print(212, 4, '#e9dcc4'); }],
+    ['#111315', () => { shape('#d8d4c8', [22, 26], [w, 88], [w, 188]); disc(22, 26, 9, '#f4f1e8'); text('FILM', m - 10, 208, 58, '#f4f1e8'); text('WEEK', m + 26, 238, 24, '#c9a34a'); }],
+    ['#dcd6c7', () => { block('#24487a', 18, 20, 74, 104); disc(112, 104, 42, '#b8392c'); block('#17191c', 30, 146, 118, 12); block('#d5a02d', 104, 26, 44, 30); text('MODERN', m, 192, 36, '#17191c'); text('CITY MUSEUM', m, 218, 18, '#17191c', { weight: 600 }); print(236, 1, '#17191c'); }],
+    ['#9fbcc4', () => { block('#1f4a5e', 0, 158, w, 98); shape('#f4f1e8', [82, 24], [82, 150], [26, 150]); shape('#c8452f', [90, 44], [90, 150], [142, 150]); shape('#17303c', [22, 156], [148, 156], [126, 174], [44, 174]); text('REGATTA', m, 206, 32, '#f4f1e8', { family: SERIF, weight: 700 }); print(228, 2, '#f4f1e8'); }],
+    ['#c23a2b', () => { text('SALE', m, 86, 76, '#f6f1e6'); text('\u221240', m - 10, 158, 78, '#f6d04a'); text('EVERYTHING', m, 212, 22, '#f6f1e6', { weight: 600 }); print(230, 2, '#f6f1e6'); }],
+    ['#d9c4a1', () => { disc(m, 98, 62, '#f3ead8'); disc(m, 98, 46, '#4a2c1c'); disc(m - 8, 90, 24, '#7a4c2e'); text('COFFEE', m, 190, 38, '#3a2418', { family: SERIF, weight: 700 }); text('ROASTED HERE', m, 216, 17, '#3a2418', { weight: 600 }); print(234, 1, '#3a2418'); }],
+    ['#dfae35', () => { for (let k = 0; k < 7; k++) shape(k & 1 ? '#1d2a44' : '#c4472e', [m - 6 + (k - 3) * 6, 26], [m + 6 + (k - 3) * 6, 26], [w * (k + 0.9) / 7, 164], [w * (k + 0.1) / 7, 164]); text('CITY', m, 190, 30, '#1d2a44'); text('MARATHON', m, 220, 32, '#1d2a44'); print(238, 1, '#1d2a44'); }],
+    ['#ecebe5', () => { for (let k = 0; k < 7; k++) { block('#17191c', k * w / 7, 0, 2, 150); if (k % 7 !== 2 && k % 7 !== 6) block('#17191c', (k + 0.7) * w / 7, 0, w / 11, 92); } block('#17191c', 0, 150, w, 3); text('PIANO', m, 186, 44, '#17191c', { weight: 300 }); text('NIGHTS', m, 220, 26, '#a5302a', { weight: 600 }); print(238, 1, '#17191c'); }],
+    ['#2f5d43', () => { for (const [x, y, a, c] of [[44, 58, 30, '#e8c7c4'], [112, 44, 26, '#e9dfc4'], [86, 104, 34, '#d56a4a'], [140, 108, 20, '#e8c7c4'], [32, 124, 20, '#e2b23c']]) { for (let k = 0; k < 6; k++) disc(x + Math.cos(k * 1.047) * a * 0.55, y + Math.sin(k * 1.047) * a * 0.55, a * 0.42, c); disc(x, y, a * 0.28, '#3a2b1c'); } text('Garden', m, 178, 38, '#f1ead8', { family: SERIF, weight: 700 }); text('SHOW', m, 212, 24, '#f1ead8', { weight: 600 }); print(230, 2, '#f1ead8'); }],
+    ['#cfd4d2', () => { block('#2a3a4a', 0, 0, w, 126); disc(128, 40, 18, '#efe4c0'); shape('#11181f', [0, 126], [0, 96], [40, 70], [74, 104], [118, 82], [w, 112], [w, 126]); text('The Long', m, 154, 30, '#1c2228', { family: SERIF, weight: 700 }); text('Weekend', m, 186, 34, '#1c2228', { family: SERIF, weight: 700 }); text('A  NOVEL', m, 214, 15, '#8a3428', { weight: 600 }); print(232, 2, '#1c2228'); }],
+  ];
+  DRAWN.forEach(([ground, paint], i) => { ctx.save(); ctx.translate(i * w, PASTED.y); ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip(); block(ground, 0, 0, w, h); paint(); ctx.restore(); });
+}
 function draw(kind) {
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext('2d'); ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
@@ -70,7 +109,8 @@ function draw(kind) {
     ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(0, y, W, 2); ctx.fillRect(0, y + ROW - 2, W, 2);
     for (let x = 0; x < W; x += 512) ctx.fillRect(x, y, 2, ROW);
   });
-  if (kind === 'track') { drawTrack(ctx); return canvas; }
+  if (kind === 'track') { drawTrack(ctx); byHand(ctx); return canvas; }
+  posters(ctx);
   SHOPS.forEach((text, i) => {
     const x = (i % 6) * CELL[0], y = SHOPS_FROM + Math.floor(i / 6) * CELL[1], [ground, ink] = BOARDS[(i * 5 + 3) % BOARDS.length];
     ctx.fillStyle = ground; ctx.fillRect(x, y, CELL[0], CELL[1]); ctx.fillStyle = ink; word(ctx, text, x + CELL[0] / 2, y + CELL[1] / 2 + 2, 34, { width: CELL[0] - 40, spacing: 4, weight: i % 3 ? 700 : 500 });
@@ -117,6 +157,12 @@ export const shopSign = (k) => { const x = (k % 6) * CELL[0], y = SHOPS_FROM + M
 export const roadSign = (i) => shopSign(SHOPS.length + i);
 export const bigSign = (i) => { const k = i % BIG.length, x = (k % 4) * W / 4, y = SHOPS_FROM + (6 + Math.floor(k / 4)) * CELL[1]; return [(x + 2) / W, 1 - (y + CELL[1] - 2) / H, (x + W / 4 - 2) / W, 1 - (y + 2) / H]; };
 export const BIG_SIGNS = Object.fromEntries(BIG.map((name, i) => [name, i]));
+/** A poster, two thirds as wide as it is high: the whole of it, or from `a` to `b` across. */
+export const POSTERS = PASTED.count;
+export const posterSign = (i, a = 0, b = 1) => spot((i % POSTERS + a) * PASTED.w, PASTED.y, PASTED.w * (b - a), PASTED.h, 1);
+/** A sheet somebody has painted, four times as long as it is high. */
+export const SHEET_COUNT = SHEETS.length;
+export const sheetSign = (i, a = 0, b = 1) => spot((i % 4 + a) * PAINTED.w, PAINTED.y + Math.floor(i % SHEET_COUNT / 4) * PAINTED.h, PAINTED.w * (b - a), PAINTED.h, 1);
 export const BANNER_GLSL = /* glsl */`vec2 bannerAt( const in float metres, const in float up, const in float row ) { return vec2( metres / ${BANNER.metres.toFixed(1)}, 1.0 - ( row + 1.0 - clamp( up, 0.015, 0.985 ) ) * ${(ROW / H).toFixed(6)} ); }`;
 
 /**
