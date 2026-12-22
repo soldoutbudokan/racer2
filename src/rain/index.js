@@ -40,7 +40,7 @@ const RAIN = {
   // Metres of falling rain that hide 63 % of what is behind them.
   visibility: 1050,
   // How far the lens is opened. The grade gets steeper with it (scene.js).
-  exposure: 1.3,
+  exposure: 1.55,
 };
 
 export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, aimSun, dryEnv, captureEnv, sceneTarget, finish, cloudWidth, onChange }) {
@@ -132,6 +132,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     if (rain && !fx) start();
     if (!rain && fx) stop();
     finish.mist.uMist.value = rain ? 1 : 0;
+    finish.air.uAir.value.set(0, 0, 0, 1);
     aimSun(look.sunDir);
     // Nothing throws a shadow with an edge under a cloud (standingShade.js).
     scene.userData.shade.overcast(rain);
@@ -195,6 +196,10 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
       over.uNearFar.value.copy(soft.uNearFar.value);
       finish.mist.uNearFar.value.copy(soft.uNearFar.value);
       finish.mist.uSpeck.value.set(now * 7.31 % 1, now * 11.17 % 1);
+      // Through a long lens there is a hundred metres of wet air before the car.
+      // An operator sets the blacks by the car, not by the air.
+      const { focus = 0 } = camera.userData, air = focus > 0 ? 0.8 * (1 - Math.exp(-focus / RAIN.visibility)) : 0, c = rainFog.color;
+      finish.air.uAir.value.set(c.r * air, c.g * air, c.b * air, 1 / (1 - air));
       fx.spray.upload();
       fx.spray.render(r, camera);
     },

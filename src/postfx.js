@@ -72,13 +72,17 @@ export class FinishPass extends Pass {
       uThickSize: { value: new THREE.Vector2(1, 1) }, uNearFar: { value: new THREE.Vector2(1, 2) },
       tStormNoise: { value: null }, uSpeck: { value: new THREE.Vector2() },
     };
+    // Light the air adds on the way, to be taken off again, and what the rest
+    // is then worth (rain/index.js).
+    this.air = { uAir: { value: new THREE.Vector4(0, 0, 0, 1) } };
     const { material } = this.output;
-    Object.assign(material.uniforms, this.mist, this.focus);
+    Object.assign(material.uniforms, this.mist, this.focus, this.air);
     material.fragmentShader = patch(patch(material.fragmentShader,
-      'void main() {', `${MIST_GLSL}\n${FOCUS_GLSL}\nvoid main() {`),
+      'void main() {', `${MIST_GLSL}\n${FOCUS_GLSL}\nuniform vec4 uAir;\nvoid main() {`),
       'gl_FragColor = texture2D( tDiffuse, vUv );', `gl_FragColor = texture2D( tDiffuse, vUv );
       if ( uLens.w > 0.0 ) gl_FragColor.rgb = inFocus( gl_FragColor.rgb, vUv );
-      if ( uMist > 0.5 ) gl_FragColor.rgb = throughMist( gl_FragColor.rgb, vUv );`);
+      if ( uMist > 0.5 ) gl_FragColor.rgb = throughMist( gl_FragColor.rgb, vUv );
+      gl_FragColor.rgb = max( gl_FragColor.rgb - uAir.rgb, 0.0 ) * uAir.a;`);
     this.weather = null;
     this.fxaa = new ShaderPass({
       ...FXAAShader,

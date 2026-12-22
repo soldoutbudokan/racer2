@@ -29,8 +29,10 @@ vec3 ACESFilmicToneMapping( vec3 color ) {
   c *= mix( vec3( 0.975, 1.0, 1.035 ), vec3( 1.025, 1.0, 0.965 ), smoothstep( 0.04, 0.55, l ) );
   vec3 s = c * c * ( 3.0 - 2.0 * c );
   // Rain is shot with the lens opened up (rain/index.js) and printed harder:
-  // under a cloud, through grey air, nothing is black or white by itself.
-  c = mix( c, s, 0.18 + 1.4 * max( toneMappingExposure - 1.0, 0.0 ) );
+  // under a cloud, through grey air, nothing is black or white by itself. But
+  // a wet lens spreads some of that light over everything.
+  float rain = smoothstep( 1.0, 1.25, toneMappingExposure );
+  c = mix( c, s, 0.18 + 0.40 * rain ) + 0.0034 * rain;
   return clamp( c, 0.0, 1.0 );
 }
 `;
