@@ -67,7 +67,11 @@ export class Kit extends Mould {
     return this.add(g, look, { both });
   }
 
-  /** A flat plate cut to an outline. `lay(u, v, w)` puts the outline's (u, v) and the thickness w in space. */
+  /**
+   * A flat plate cut to an outline. `lay(u, v, w)` puts the outline's (u, v)
+   * and the thickness w in space. Its rim is about a pixel wide, so it has the
+   * colour of the face beside it: any other would show as a row of dots.
+   */
   plate(path, thick, lay, look, { both = false, edge = look } = {}) {
     const shape = new THREE.Shape(path.map(([u, v]) => new THREE.Vector2(u, v))), flat = new THREE.ShapeGeometry(shape), pos = flat.getAttribute('position'), tris = flat.index.array;
     const o = new THREE.Vector3(...lay(0, 0, 0)), axis = new THREE.Vector3(...lay(0, 0, 1)).sub(o).normalize();
@@ -82,8 +86,8 @@ export class Kit extends Mould {
         for (let i = 0; i < tris.length; i += 3) this.index.push(start + tris[i], start + tris[i + (same ? 1 : 2)], start + tris[i + (same ? 2 : 1)]);
       }
     }
-    const turn = THREE.ShapeUtils.isClockWise(path.map(([u, v]) => new THREE.Vector2(u, v))) === right;
-    this.band(path.map(([u, v]) => (turn ? [lay(u, v, -thick / 2), lay(u, v, thick / 2)] : [lay(u, v, thick / 2), lay(u, v, -thick / 2)])), typeof edge === 'function' ? edge(0, 0, 1) : edge, { closed: true, both });
+    const turn = THREE.ShapeUtils.isClockWise(path.map(([u, v]) => new THREE.Vector2(u, v))) !== right;
+    this.band(path.map(([u, v]) => (turn ? [lay(u, v, -thick / 2), lay(u, v, thick / 2)] : [lay(u, v, thick / 2), lay(u, v, -thick / 2)])), typeof edge === 'function' ? (i) => edge(...path[i], 1) : edge, { closed: true, both });
     flat.dispose();
     return this;
   }
@@ -91,8 +95,9 @@ export class Kit extends Mould {
   /**
    * A wing section run through stations [{ at: [x, y, z], chord, pitch, thick, camber }],
    * leading edge at `at`, chord pointing back, pitch in degrees nose down.
+   * `caps` closes its ends, where no plate stands in front of them.
    */
-  foil(stations, look, { both = false, points = 9 } = {}) {
+  foil(stations, look, { both = false, points = 9, caps = false } = {}) {
     const section = [];
     for (let i = 0; i <= points * 2; i++) {
       const upper = i <= points, t = upper ? 1 - i / points : (i - points) / points, c = (1 - Math.cos(t * Math.PI)) / 2;
@@ -113,6 +118,12 @@ export class Kit extends Mould {
       for (let r = 0; r < rings.length - 1; r++) for (let i = 0; i < m - 1; i++) {
         const a = start + r * m + i, b = a + 1, c = a + m, d = c + 1;
         if (forward) this.index.push(a, b, c, b, d, c); else this.index.push(a, c, b, b, c, d);
+      }
+      if (caps) for (const [r, way] of [[0, -1], [rings.length - 1, 1]]) {
+        // The section is a closed line, trailing edge to trailing edge.
+        const first = this.count, out = forward === (way > 0) ? 1 : -1, l = typeof look === 'function' ? look(r / (rings.length - 1), 0.5, false, side) : look;
+        rings[r].forEach((p) => this.corner([p[0] * side, p[1], p[2]], [out, 0, 0], l));
+        for (let i = 1; i < m - 2; i++) { const [j, k] = way > 0 === forward ? [i, i + 1] : [i + 1, i]; this.index.push(first, first + j, first + k); }
       }
     }
     return this;

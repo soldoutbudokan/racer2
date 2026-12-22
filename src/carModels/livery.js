@@ -20,6 +20,8 @@ const PATCHES = {
   plateL: [1830, 4, 200, 130], plateR: [1830, 140, 200, 130], extra: [1712, 900, 320, 320],
 };
 
+const INSET = 1.5, BLEED = 3;                           // px: how far inside its edge a patch is read, and painted past it
+
 const PLACE = [
   ([, y, z]) => [(LONG - z) * S + VIEWS.left[0], (UP - y) * S + VIEWS.left[1]],
   ([, y, z]) => [(LONG + z) * S + VIEWS.right[0], (UP - y) * S + VIEWS.right[1]],
@@ -59,7 +61,7 @@ vec4 carSheet( const in vec3 n, const in vec3 p ) {
 /** What a corner carries when the shader is to look the sheet up itself. */
 export const ON_SHEET = { uv: [-1, 0] };
 /** A spot in a patch, (s, t) from 0 to 1, t up. */
-export const patchUv = (name, s = 0.5, t = 0.5) => { const [x, y, w, h] = PATCHES[name]; return [(x + s * w) / SHEET, 1 - (y + (1 - t) * h) / SHEET]; };
+export const patchUv = (name, s = 0.5, t = 0.5) => { const [x, y, w, h] = PATCHES[name]; return [(x + INSET + s * (w - 2 * INSET)) / SHEET, 1 - (y + INSET + (1 - t) * (h - 2 * INSET)) / SHEET]; };
 
 const FONT = '"Arial Narrow", "Helvetica Neue", Arial, "Liberation Sans Narrow", "Liberation Sans", sans-serif';
 
@@ -144,7 +146,13 @@ export function paintLivery(colours, paint, { size = SHEET, seed = 1 } = {}) {
       this.front((pen) => { for (const s of [1, -1]) pen.fill([...low, ...high].map(([x, y]) => [x * s, y]), colour); });
     },
     // A patch is painted in its own pixels, origin at its top left.
-    patch: (name, fn) => { const [x, y, w, h] = PATCHES[name]; g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.translate(x, y); fn(g, w, h); g.restore(); },
+    patch: (name, fn) => {
+      const [x, y, w, h] = PATCHES[name]; g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.translate(x, y); fn(g, w, h); g.restore();
+      // Its edge goes on a little, or the car's colour round it would creep in.
+      const from = (a, b, c, d, ...to) => g.drawImage(canvas, ...[a, b, c, d].map((v) => v * size / SHEET), ...to);
+      from(x + 1, y, 1, h, x - BLEED, y, BLEED + 1, h); from(x + w - 2, y, 1, h, x + w - 1, y, BLEED + 1, h);
+      from(x - BLEED, y + 1, w + 2 * BLEED, 1, x - BLEED, y - BLEED, w + 2 * BLEED, BLEED + 1); from(x - BLEED, y + h - 2, w + 2 * BLEED, 1, x - BLEED, y + h - 1, w + 2 * BLEED, BLEED + 1);
+    },
   });
   dirty(g, seed);
   const texture = new THREE.CanvasTexture(canvas);

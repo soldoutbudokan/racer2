@@ -213,8 +213,7 @@ export function createScene(canvas) {
   // edge the circuit's own shade takes over (standingShade.js). It covers a
   // square of ground this far each way, which seen along a low sun is a wide,
   // flat window, so no texels are spent on sky; aimSun() shapes it.
-  const SHADOW_HALF_M = 48, SHADOW_BIAS_M = 0.062;
-  sun.shadow.normalBias = 0.03;
+  const SHADOW_HALF_M = 48, SHADOW_BIAS_M = 0.062, SHADOW_LIFT_M = 0.03;
   scene.add(sun);
   scene.add(sun.target);
 
@@ -247,7 +246,7 @@ export function createScene(canvas) {
   // takes over. Null lays it out as a square again.
   function layShadow(on) {
     const { camera, mapSize } = sun.shadow, room = camera.far - camera.near;
-    lane = on; camera.updateProjectionMatrix(); sun.shadow.bias = -SHADOW_BIAS_M / room;
+    lane = on; camera.updateProjectionMatrix(); sun.shadow.bias = -SHADOW_BIAS_M / room; sun.shadow.normalBias = SHADOW_LIFT_M;
     if (!lane) return;
     // The image is what the light sees of the ground; undo its slant so that
     // the lane fills it. Mirrored, it would draw the wrong sides of things.
@@ -260,6 +259,9 @@ export function createScene(canvas) {
     // How far apart along the light two neighbours in the map may be on the flat.
     const step = Math.max(Math.abs(dx * sunDir.x + dz * sunDir.z) * long, Math.abs(ex * sunDir.x + ez * sunDir.z) * wide) * 2 / mapSize.x;
     sun.shadow.bias = -Math.max(SHADOW_BIAS_M * 0.6, step * 1.1) / room;
+    // A wing's end plate stands nearly along the light: coarse texels need more
+    // room there, or they lay stripes of the plate's own shade on it.
+    sun.shadow.normalBias = Math.min(0.15, SHADOW_LIFT_M + 1.4 * Math.max(long, wide) / mapSize.x);
   }
   aimSun(sunPos);
   // How far ahead of the car, along the camera's view over the ground, the

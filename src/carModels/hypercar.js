@@ -104,7 +104,7 @@ export function build() {
 
   // Wing: low and wide, on two short legs, with turned-down tips.
   const span = [[-0.86, -0.075, 0.05], [-0.72, 0, 0], [-0.36, 0.006, 0], [0, 0.008, 0], [0.36, 0.006, 0], [0.72, 0, 0], [0.86, -0.075, 0.05]].map(([x, dy, dz]) => ({ at: [x, 0.650 + dy, -1.985 - dz], chord: 0.275 - dz, pitch: 7, thick: 0.12, camber: 0.05 }));
-  paint.foil(span, dark);
+  paint.foil(span, dark, { caps: true });
   for (const x of [0.40]) kit.plate([[-1.93, 0.43], [-2.02, 0.655], [-2.17, 0.672], [-2.13, 0.43]], 0.014, (u, v, w) => [x + w, v, u], FINISH.carbon, { both: true });
 
   car.mirrors([0.955, 0.500, 0.74], [0.665, 0.420, 0.80], { size: [0.090, 0.040, 0.050], square: 0.5, patch: 'second' });
