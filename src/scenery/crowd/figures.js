@@ -5,8 +5,9 @@
  *
  * What carries over is what tells a crowd from a row of pegs at forty metres:
  * bare forearms, short sleeves, caps and long hair, people leaning on their
- * knees or turned to a neighbour, a phone held up. Metres; y 0 is the seat for
- * the seated and the ground for the rest; they look toward +z.
+ * knees or turned to a neighbour, a phone held up. When it rains the same people
+ * sit there in ponchos and hoods. Metres; y 0 is the seat for the seated and the
+ * ground for the rest; they look toward +z.
  */
 import * as THREE from 'three';
 
@@ -24,9 +25,9 @@ class Clay {
 
   point(p, what, dark) { this.at.push(...this.move(p)); this.what.push(what, dark); return this.at.length / 3 - 1; }
 
-  /** A skin over rings [centre, half across, half through], closed at both ends. */
-  loft(rings, what, dark = 1) {
-    const rows = rings.map(([c, u, v]) => Array.from({ length: SIDES }, (_, k) => { const a = k / SIDES * Math.PI * 2; return this.point(add(add(c, u, Math.cos(a)), v, Math.sin(a)), what, dark); }));
+  /** A skin over rings [centre, half across, half through], closed at both ends; folds deepen toward the last. */
+  loft(rings, what, dark = 1, folds = 0) {
+    const rows = rings.map(([c, u, v], i) => Array.from({ length: SIDES }, (_, k) => { const a = k / SIDES * Math.PI * 2, deep = 1 + folds * i / rings.length * (k % 2 ? -1 : 0.6); return this.point(add(add(c, u, Math.cos(a) * deep), v, Math.sin(a) * deep), what, dark * (k % 2 ? 1 - folds * 3 * i / rings.length : 1)); }));
     for (let i = 0; i + 1 < rows.length; i++) for (let k = 0; k < SIDES; k++) { const l = (k + 1) % SIDES; this.idx.push(rows[i][k], rows[i + 1][k], rows[i][l], rows[i][l], rows[i + 1][k], rows[i + 1][l]); }
     for (const [row, c, flip] of [[rows[0], rings[0][0], false], [rows[rows.length - 1], rings[rings.length - 1][0], true]]) { const m = this.point(c, what, dark); for (let k = 0; k < SIDES; k++) { const l = (k + 1) % SIDES; this.idx.push(m, ...(flip ? [row[l], row[k]] : [row[k], row[l]])); } }
   }
@@ -56,7 +57,8 @@ class Clay {
 /**
  * @param {object} o  lean, twist (the trunk), nod, look (the head), elbows and
  *   hands (left first; [across, up, ahead], from the seat or for the standing
- *   from the hip), hair, glasses, slim, stout, shorts, sleeves, holds
+ *   from the hip), hair, glasses, slim, stout, shorts, sleeves, holds; for the
+ *   rain a hood, and a poncho over everything
  */
 function person(o) {
   const c = new Clay(), up = o.standing ? 0.9 : 0, wide = o.slim ? 0.86 : o.stout ? 1.14 : 1, deep = o.slim ? 0.9 : o.stout ? 1.34 : 1;
@@ -81,7 +83,13 @@ function person(o) {
   if (o.hair === 'long') { c.limb(on([0, 0.0, -0.06]), on([0, -0.23, -0.055]), 0.08, 0.06, HAIR); for (const s of [-1, 1]) c.limb(on([s * 0.07, 0.03, -0.02]), on([s * 0.083, -0.2, 0.0]), 0.03, 0.026, HAIR); }
   if (o.hair === 'tail') c.limb(on([0, 0.03, -0.1]), on([0, -0.15, -0.13]), 0.035, 0.022, HAIR);
   if (o.glasses) c.ball(on([0, 0.018, 0.074]), [0.07, 0.019, 0.026], HAIR, { turn, dark: 0.12 });
+  if (o.hood) { c.ball(on([0, 0.006, -0.014]), [0.112, 0.146, 0.134], SHIRT, { turn, keep: (x, y, z) => z < 0.56 - 0.2 * Math.abs(y) || y > 0.72 }); c.limb(on([0, -0.06, -0.05]), trunk([0, 0.52, -0.03]), 0.1, 0.12, SHIRT, { dark: 0.9 }); }
   if (o.beard) c.ball(on([0, -0.062, 0.03]), [0.06, 0.05, 0.066], HAIR, { turn, keep: (x, y, z) => z > -0.1 });
+
+  if (o.poncho) {
+    const at = (y, w, d, z = 0) => [trunk([0, y, z]), [w * wide, 0, 0], [0, 0, d * deep]], hang = (y, w, d, z) => [[0, up + y, z], [w * wide, 0, 0], [0, 0, d * deep]];
+    c.loft([at(0.59, 0.08, 0.075), at(0.535, 0.17, 0.11), at(0.46, 0.25, 0.14), at(0.3, 0.32, 0.2, 0.03), ...(o.standing ? [hang(-0.02, 0.345, 0.24, 0.02), hang(-0.36, 0.38, 0.27, 0.02)] : [hang(0.17, 0.345, 0.34, 0.2), hang(0.03, 0.35, 0.37, 0.24), hang(-0.17, 0.345, 0.37, 0.25)])], SHIRT, 1, 0.09);
+  }
 
   // Arms, with sleeves to the elbow or to the wrist.
   for (const [i, s] of [[0, -1], [1, 1]]) {
@@ -133,4 +141,9 @@ export const FIGURES = [
 ];
 export const SEATED = 11, CLAPS = 6;
 
-export const makeFigure = (i) => person(FIGURES[i]);
+
+/** What each of them puts on for the rain, over what they wear above. */
+const COAT = { sleeves: 'long', shorts: false, stout: true, slim: false, glasses: false }, HOOD = { ...COAT, hood: true }, PONCHO = { ...HOOD, poncho: true };
+const RAINWEAR = [PONCHO, { ...HOOD, hair: 'cap' }, PONCHO, HOOD, { ...COAT }, HOOD, HOOD, HOOD, HOOD, PONCHO, COAT, PONCHO, COAT, HOOD, COAT, HOOD];
+
+export const makeFigure = (i, rain = false) => person(rain ? { ...FIGURES[i], ...RAINWEAR[i] } : FIGURES[i]);
