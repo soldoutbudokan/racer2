@@ -170,6 +170,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     /** Take over a newly built circuit's sky and fog. */
     fitTrack(next) {
       track = next;
+      wet.uWetHigh.value = next?.closedIn ?? 0.16;
       apply();
       this.clear();
     },

@@ -28,6 +28,7 @@ export const wet = {
   // is there to read, 0 when the road has only the sky to reflect.
   uWetScreen: { value: new THREE.Vector4(1, 1, 0, 0) },
   uWetFocal: { value: new THREE.Vector2(1, 1) },      // screen heights/widths per unit of slope
+  uWetHigh: { value: 0.16 },                          // how high what stands round the circuit hides the sky, for want of a mirror
 };
 
 /** The car lamps that matter to this frame (lamps.js), nearest first. */

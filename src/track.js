@@ -287,6 +287,7 @@ export function createTrack(scene, world, materials, def) {
     clouds: theme.clouds === false ? null : CLOUDS[def.id] ?? CLOUDS.gp,
     // What fills the shade there, if not the open sky.
     bounce: theme.bounce,
+    closedIn: theme.closedIn,
     curve,
     frames,
     spawn,

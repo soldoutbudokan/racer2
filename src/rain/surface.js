@@ -22,6 +22,7 @@ uniform sampler2D tMirror;
 uniform sampler2D tMirrorSoft;
 uniform vec4 uWetScreen;
 uniform vec2 uWetFocal;
+uniform float uWetHigh;
 uniform vec4 uLampAt[ ${MAX_LAMPS} ];
 uniform vec4 uLampGlow[ ${MAX_LAMPS} ];
 uniform int uLampCount;
@@ -172,7 +173,7 @@ if ( uWet > 0.0 ) {
 	} else {
 		// No mirror: the sky, over a dark band where trees and stands would be.
 		vec3 up = reflect( - toEye, normalize( vec3( wetTilt.x, 1.0, wetTilt.y ) ) );
-		seen = stormLight( up ) * mix( 0.38, 1.0, smoothstep( 0.03, 0.16, up.y ) );
+		seen = stormLight( up ) * mix( 0.38, 1.0, smoothstep( 0.19 * uWetHigh, uWetHigh, up.y ) );
 	}
 	// Lamps: the highlight of a small light on rippled water. The ripples lean
 	// every way alike, but at a low angle a small lean toward or away from the

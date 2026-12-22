@@ -275,6 +275,9 @@ export const TRACKS = [
       // Between buildings the shade is lit by sunny walls as much as by the
       // sky: less blue than in open country, and paler from below.
       bounce: { sky: 0xfff4e6, ground: 0x9a958a, strength: 0.56 },
+      // How far up buildings and street trees hide the sky, as the sine of the
+      // angle: what a wet road mirrors where there is no mirror to read.
+      closedIn: 0.72,
       crosswalks: true,
       mountains: false,
       clouds: true,
