@@ -132,7 +132,8 @@ export function addTrackside(group, lap, theme, id, { fabric: f, signs, crowd },
       if (!shapes[metres]) { const g = new THREE.PlaneGeometry(size, size), [u0, v0, u1, v1] = countSign(metres), uv = g.attributes.uv; for (let i = 0; i < 4; i++) uv.setXY(i, uv.getX(i) ? u1 : u0, uv.getY(i) ? v1 : v0); shapes[metres] = g; }
       const yaw = Math.atan2(p.tx, p.tz) + Math.PI, board = new THREE.Mesh(shapes[metres], face); board.position.set(p.x, high + size / 2, p.z); board.rotation.y = yaw; board.name = 'brake-marker-face'; board.userData.approachTangent = [p.tx, 0, p.tz]; board.receiveShadow = true; group.add(board);
       // Foam round a stake: it has to give when it is hit.
-      f.begin(p.x, p.z, yaw, 9); f.box(-size / 2 - 0.02, high - 0.02, -0.09, size / 2 + 0.02, high + size + 0.02, -0.004, 'plaster', { colour: 0xe6e4dd, under: true }); f.box(-0.05, 0, -0.08, 0.05, high, -0.02, 'metal', { colour: 0x6b7073, top: null });
+      f.begin(p.x, p.z, yaw, 9); f.box(-size / 2 - 0.02, high - 0.02, -0.09, size / 2 + 0.02, high + size + 0.02, -0.004, 'plaster', { colour: 0x8f9089, under: true });
+      f.box(-0.05, 0, -0.14, 0.05, high + size - 0.12, -0.08, 'metal', { colour: 0x565b5e }); for (const h of [0.16, 0.74]) f.box(-size / 2 + 0.05, high + size * h, -0.125, size / 2 - 0.05, high + size * h + 0.09, -0.09, 'planks', { colour: 0x7d6a4f, under: true });
     }
   }
 

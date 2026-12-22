@@ -43,7 +43,7 @@ function bench(f, x, z) {
 
 /** Three lamps in a dark board, none of them lit: the lap has no use for them. Faces +x or -x. */
 function signal(f, x, y, z, e) {
-  f.box(x - 0.09, y - 0.1, z - 0.33, x + 0.02, y + 1.24, z + 0.33, 'metal', { colour: 0xd9dbd8, under: true }); const a = e > 0 ? x + 0.021 : x - 0.091; f.box(Math.min(a, a + e * 0.02), y - 0.05, z - 0.28, Math.max(a, a + e * 0.02), y + 1.19, z + 0.28, 'metal', { colour: DARK, under: true });
+  f.box(x - 0.09, y - 0.1, z - 0.33, x + 0.02, y + 1.24, z + 0.33, 'metal', { colour: DARK, under: true }); for (const k of [0, 1, 2]) { const h = y + 0.06 + k * 0.35, px = x - e * 0.09 + (e < 0 ? 0.02 : 0); f.box(Math.min(px, px - e * 0.13), h, z - 0.16, Math.max(px, px - e * 0.13), h + 0.31, z + 0.16, 'metal', { colour: 0x33383a, under: true }); } const a = e > 0 ? x + 0.021 : x - 0.091; f.box(Math.min(a, a + e * 0.02), y - 0.05, z - 0.28, Math.max(a, a + e * 0.02), y + 1.19, z + 0.28, 'metal', { colour: DARK, under: true });
   for (const [k, colour] of [[0, 0x123a24], [1, 0x4a320c], [2, 0x4c100d]]) { const h = y + 0.22 + k * 0.35, px = a + e * 0.035; f.disc(px, h, z, 0.125, 0.03, 'metal', { colour, sides: 10 }); f.box(Math.min(px, px + e * 0.2), h + 0.1, z - 0.14, Math.max(px, px + e * 0.2), h + 0.14, z + 0.14, 'metal', { colour: DARK, under: true }); }
 }
 
