@@ -17,6 +17,11 @@
  * each spot is spread over a disc, then all but the cars is swept along. The
  * final colour pass (postfx.js) puts that back wherever the full-size depth
  * says the picture is soft, or not on a car.
+ *
+ * A few samples would leave ghosts of anything bright: lettering twice over, a
+ * white line in dashes. So the disc is turned and shrunk from pixel to pixel in
+ * squares of four, which are averaged when read, and the sweep is done twice,
+ * the second time eight times as long, which is as good as 64 samples.
  */
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
@@ -25,7 +30,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 const APERTURE = 0.0165;
 const WIDEST = 0.0050;       // the most a point spreads, as a share of the picture's width
 const FURTHEST = 0.045;      // the most a point is swept, likewise
-const MOST_CARS = 4, SWEPT = 16;
+const MOST_CARS = 4, SWEPT = 8;
 
 /**
  * uLens: near and far planes, the distance in focus, and how many pixels a far
@@ -91,10 +96,12 @@ uniform float uReach;       // pixels of this half-size picture
 const vec2 DISC[ ${DISC.length} ] = vec2[ ${DISC.length} ]( ${DISC.map(([x, y]) => `vec2( ${x.toFixed(5)}, ${y.toFixed(5)} )`).join(', ')} );
 void main() {
 	vec2 texel = 1.0 / vec2( textureSize( tTaken, 0 ) );
+	ivec2 of = ivec2( gl_FragCoord.xy ) & 1; float turn = 0.224399 * float( of.x + 2 * of.y ), size = uReach * ( 1.0 - 0.09 * float( ( of.x ^ of.y ) + 2 * of.y ) );
+	mat2 turned = size * mat2( cos( turn ), sin( turn ), - sin( turn ), cos( turn ) );
 	float here = texture2D( tTaken, vUv ).a * 0.5;
 	vec4 behind = vec4( 0.0 ), before = vec4( 0.0 );
 	for ( int i = 0; i < ${DISC.length}; i ++ ) {
-		vec2 to = DISC[ i ] * uReach; float away = length( to );
+		vec2 to = turned * DISC[ i ]; float away = length( to );
 		vec4 s = textureLod( tTaken, vUv + to * texel, 0.0 ); s.a *= 0.5;
 		// What lies behind spreads only over what is as far off. What is in front
 		// spreads over everything.
@@ -119,16 +126,26 @@ void main() {
 }`;
 
 // What stands still, swept along. On a car it goes on with what is beside it.
+// First a short way, which leaves in a how much of that was not a car.
 const SWEEP = /* glsl */`
 uniform sampler2D tSoft, tMarks;
 uniform vec4 uPan;
 varying vec2 vUv;
 void main() {
-	vec2 way = uPan.xy + ( vUv - 0.5 ) * uPan.z; vec4 sum = vec4( 0.0 );
+	vec2 way = ( uPan.xy + ( vUv - 0.5 ) * uPan.z ) / ${SWEPT.toFixed(1)}, texel = 1.0 / vec2( textureSize( tSoft, 0 ) ); vec4 sum = vec4( 0.0 );
 	for ( int i = 0; i < ${SWEPT}; i ++ ) {
-		vec2 at = vUv + way * ( ( float( i ) + 0.5 ) / ${SWEPT.toFixed(1)} - 0.5 );
+		vec2 at = vUv + way * ( ( float( i ) + 0.5 ) / ${SWEPT.toFixed(1)} - 0.5 ) + texel * vec2( ( i & 2 ) == 0 ? 0.5 : - 0.5, ( i & 1 ) == 0 ? 0.5 : - 0.5 );
 		sum += vec4( texture2D( tSoft, at ).rgb, 1.0 ) * ( 1.0 - texture2D( tMarks, at ).r );
 	}
+	gl_FragColor = sum / ${SWEPT.toFixed(1)};
+}`;
+const SWEEP_ON = /* glsl */`
+uniform sampler2D tSoft, tTaken;
+uniform vec4 uPan;
+varying vec2 vUv;
+void main() {
+	vec2 way = uPan.xy + ( vUv - 0.5 ) * uPan.z; vec4 sum = vec4( 0.0 );
+	for ( int i = 0; i < ${SWEPT}; i ++ ) sum += texture2D( tTaken, vUv + way * ( ( float( i ) + 0.5 ) / ${SWEPT.toFixed(1)} - 0.5 ) );
 	gl_FragColor = vec4( sum.a > 0.02 ? sum.rgb / sum.a : texture2D( tSoft, vUv ).rgb, 1.0 );
 }`;
 
@@ -138,16 +155,17 @@ ${LENS_GLSL}${HELD_GLSL}
 uniform sampler2D tSoft, tSwept;
 uniform highp sampler2D tFocusDepth;
 uniform vec4 uPan;
+uniform vec2 uSquare;       // half a pixel of the soft picture
 vec3 inFocus( const in vec3 sharp, const in vec2 uv ) {
-	vec4 soft = texture2D( tSoft, uv );
+	vec4 soft = 0.25 * ( texture2D( tSoft, uv + uSquare ) + texture2D( tSoft, uv - uSquare ) + texture2D( tSoft, uv + vec2( uSquare.x, - uSquare.y ) ) + texture2D( tSoft, uv + vec2( - uSquare.x, uSquare.y ) ) );
 	float z = metresOff( texture2D( tFocusDepth, uv ).x );
-	vec3 c = mix( sharp, soft.rgb, max( smoothstep( 0.35, 1.3, softness( z ) ), soft.a ) );
+	vec3 c = mix( sharp, soft.rgb, max( smoothstep( 0.3, 3.2, abs( softness( z ) ) ), soft.a ) );
 	return uPan.w > 0.0 ? mix( c, texture2D( tSwept, uv ).rgb, uPan.w * ( 1.0 - held( uv, z ) ) ) : c;
 }
 `;
 /** What it reads, all off. */
 export const focusUniforms = () => ({
-  uLens: { value: new THREE.Vector4(1, 2, 1, 0) }, uPan: { value: new THREE.Vector4() }, uView: { value: new THREE.Vector2(1, 1) }, uUp: { value: new THREE.Vector4() },
+  uLens: { value: new THREE.Vector4(1, 2, 1, 0) }, uPan: { value: new THREE.Vector4() }, uSquare: { value: new THREE.Vector2() }, uView: { value: new THREE.Vector2(1, 1) }, uUp: { value: new THREE.Vector4() },
   uCars: { value: Array.from({ length: MOST_CARS }, () => new THREE.Matrix4()) },
   tSoft: { value: null }, tSwept: { value: null }, tFocusDepth: { value: null },
 });
@@ -163,6 +181,7 @@ export class LongLens {
     this.spread = make(SPREAD, { tTaken: { value: this.taken.texture }, uReach: { value: 1 } });
     this.mark = make(MARK);
     this.sweep = make(SWEEP, { tSoft: { value: this.soft.texture }, tMarks: { value: this.marks.texture } });
+    this.sweepOn = make(SWEEP_ON, { tSoft: { value: this.soft.texture }, tTaken: { value: this.taken.texture } });
     this.quad = new FullScreenQuad();
     this.width = this.height = 1;
     this.car = new THREE.Matrix4(); this.one = new THREE.Vector3(1, 1, 1);
@@ -172,6 +191,7 @@ export class LongLens {
     this.width = width; this.height = height;
     const w = Math.max(1, Math.ceil(width / 2)), h = Math.max(1, Math.ceil(height / 2));
     for (const t of [this.taken, this.soft, this.swept, this.marks]) t.setSize(w, h);
+    this.uniforms.uSquare.value.set(0.5 / w, 0.5 / h);
   }
 
   /**
@@ -205,9 +225,9 @@ export class LongLens {
       if (cars[i]) m.copy(this.car.compose(cars[i].position, cars[i].quaternion, this.one).invert()).multiply(camera.matrixWorld);
       else m.makeTranslation(1e6, 0, 0);
     });
-    draw(this.mark, this.marks); draw(this.sweep, this.swept);
+    draw(this.mark, this.marks); draw(this.sweep, this.taken); draw(this.sweepOn, this.swept);
     tSwept.value = this.swept.texture;
   }
 
-  dispose() { for (const t of [this.taken, this.soft, this.swept, this.marks, this.take, this.spread, this.mark, this.sweep, this.quad]) t.dispose(); }
+  dispose() { for (const t of [this.taken, this.soft, this.swept, this.marks, this.take, this.spread, this.mark, this.sweep, this.sweepOn, this.quad]) t.dispose(); }
 }
