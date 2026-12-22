@@ -1,0 +1,136 @@
+import * as THREE from 'three';
+import { rainBillows } from './noise.js';
+import { storm } from './shared.js';
+
+/**
+ * The water close behind the cars near a camera that travels with one.
+ *
+ * From beside the track a plume is a hundred soft puffs (spray.js). Seen from a
+ * few metres behind the car that threw it, or from inside it, puffs are strips
+ * lying on the road. So there the water is a volume: each pixel walks its ray
+ * through the air behind the car and adds up what it meets, into the same small
+ * buffer the puffs go to.
+ *
+ * Its shape stands still behind the car: a fan off each rear tyre, thin and
+ * thick with water where it leaves the tread, as high as the roof a car's
+ * length back, and between the two a lower curtain drawn up by the floor. What
+ * moves is the texture in it. Water leaves the tyre with much of the car's
+ * speed and loses it, so every lump is followed back to the metre of road it
+ * left, and drawn as large and as high as it has grown since.
+ */
+const X = 3.6, Y = 5.6, BACK = 13, STEPS = 40, STEP = 0.25;
+const KEPT = 0.62, SLOWS = 2.2;      // of the car's speed at the tyre, and metres over which that goes
+const GLOWS = 2;
+
+const VERTEX = /* glsl */`
+uniform vec3 uRoad, uAhead, uRight;
+varying vec3 vWorld;
+void main() {
+	vWorld = uRoad + uRight * position.x + vec3( 0.0, position.y, 0.0 ) - uAhead * position.z;
+	gl_Position = projectionMatrix * viewMatrix * vec4( vWorld, 1.0 );
+}
+`;
+const FRAGMENT = /* glsl */`
+precision highp sampler3D;
+uniform sampler3D tBillows;
+uniform sampler2D tStormNoise;
+uniform highp sampler2D tDepth;
+uniform vec2 uTexel, uNearFar;
+uniform vec3 uRoad, uAhead, uRight, uSky;
+uniform vec4 uFlow;       // how much water, metres driven, how the way bends, half the track
+uniform vec2 uGrow;       // how high it is flung, and a number that is another each frame
+uniform vec4 uGlowAt[ ${GLOWS} ];      // tail lamps: to the right, up, behind, and how strong
+varying vec3 vWorld;
+
+// How thick the water is, metres to the right of the car's way, above the road
+// and behind the rear axle; and how high in the plume, 1 at its top.
+float water( const in vec3 p, out float high ) {
+	float s = max( p.z, 0.0 ), x = p.x - uFlow.z * s * s, side = abs( x );
+	float wide = 0.12 + 0.16 * s, off = ( side - uFlow.w - 0.07 * s ) / wide, fan = exp( - 0.5 * off * off );
+	float tall = 0.14 + uGrow.x * ( 1.30 * ( 1.0 - exp( - s / 1.5 ) ) + 0.12 * s ), low = 0.06 + uGrow.x * ( 1.0 * ( 1.0 - exp( - s / 2.6 ) ) + 0.13 * s );
+	float curtain = exp( - pow( side / ( uFlow.w + 0.20 + 0.17 * s ), 4.0 ) ) * ( 1.0 - exp( - s / 0.8 ) );
+	high = p.y / mix( low, tall, fan );
+	if ( high > 1.35 || p.z < - 0.4 ) return 0.0;
+	float there = ( fan * 2.6 * pow( 0.12 / wide, 0.72 ) + curtain * 0.30 ) * exp( - s / 7.0 );
+	if ( there < 0.012 ) return 0.0;
+	// Where on the road this water left it, and where it was in the fan then.
+	float left = uFlow.y - ${SLOWS.toFixed(2)} * log( ( exp( s / ${SLOWS.toFixed(2)} ) - ${KEPT.toFixed(2)} ) / ${(1 - KEPT).toFixed(2)} );
+	float aside = x / ( 0.8 + 0.20 * s );
+	vec3 q = vec3( left * 0.1875, aside * 0.46, high * 0.36 - left * 0.03125 );
+	float billow = textureLod( tBillows, q, 0.0 ).r * 0.50 + textureLod( tBillows, q * vec3( 2.6666667, 2.8, 2.0 ) + 0.37, 0.0 ).r * 0.32;
+	// While the shutter is open the finest of it is drawn out along the way it flies.
+	billow += 0.18 * textureLod( tBillows, vec3( left * 0.25, aside * 1.3, high * 1.1 + 0.61 ), 0.6 ).r;
+	// Torn off at the top, and whole where it leaves the tyre.
+	float eaten = mix( 0.02, 0.22, min( s, 1.0 ) ) + 0.46 * high * high;
+	return there * smoothstep( - 0.4, 0.0, p.z ) * smoothstep( eaten, eaten + 0.38, billow ) * smoothstep( 1.35, 0.55, high );
+}
+
+void main() {
+	vec3 way = normalize( vWorld - cameraPosition ), eye = cameraPosition - uRoad;
+	vec3 from = vec3( dot( eye, uRight ), eye.y, - dot( eye, uAhead ) ), dir = vec3( dot( way, uRight ), way.y, - dot( way, uAhead ) );
+	vec3 a = ( vec3( - ${X.toFixed(1)}, 0.0, - 0.4 ) - from ) / dir, b = ( vec3( ${X.toFixed(1)}, ${Y.toFixed(1)}, ${BACK.toFixed(1)} ) - from ) / dir, lo = min( a, b ), hi = max( a, b );
+	float z = texture2D( tDepth, gl_FragCoord.xy * uTexel ).x, behind = uNearFar.x * uNearFar.y / ( uNearFar.y - z * ( uNearFar.y - uNearFar.x ) );
+	float t0 = max( max( lo.x, lo.y ), max( lo.z, 0.8 ) );
+	float t1 = min( min( hi.x, hi.y ), min( hi.z, behind / max( - dot( way, vec3( viewMatrix[ 0 ].z, viewMatrix[ 1 ].z, viewMatrix[ 2 ].z ) ), 1e-3 ) ) );
+	if ( t1 <= t0 ) discard;
+	float gap = max( ${STEP.toFixed(2)}, ( t1 - t0 ) / ${STEPS.toFixed(1)} ), t = t0 + gap * ( 0.2 + 0.6 * texelFetch( tStormNoise, ( ivec2( gl_FragCoord.xy ) + ivec2( uGrow.y * 7.0, uGrow.y * 3.0 ) ) & 255, 0 ).a );
+	vec3 light = vec3( 0.0 ); float thick = 0.0;
+	for ( int i = 0; i < ${STEPS}; i ++, t += gap ) {
+		if ( t > t1 ) break;
+		vec3 p = from + dir * t; float high, much = water( p, high );
+		if ( much <= 0.0 ) continue;
+		much *= gap * smoothstep( 0.8, 5.0, t );
+		// Lit by the cloud, from above: less further down in it, and close behind the car.
+		vec3 lit = uSky * mix( 0.42, 0.95, smoothstep( 0.0, 1.1, high ) ) * mix( 0.62, 1.0, smoothstep( 0.2, 2.4, p.z ) );
+		for ( int k = 0; k < ${GLOWS}; k ++ ) { vec3 off = p - uGlowAt[ k ].xyz; float d2 = dot( off, off ); lit += vec3( 1.0, 0.045, 0.03 ) * uGlowAt[ k ].w * exp( - 1.1 * d2 ) / ( d2 + 0.16 ); }
+		light += lit * much; thick += much;
+	}
+	gl_FragColor = vec4( light, thick ) * uFlow.x;
+}
+`;
+
+export function createPlumes(soft, uSky) {
+  const geometry = new THREE.BoxGeometry(2 * X, Y, BACK + 0.4).translate(0, Y / 2, (BACK - 0.4) / 2), group = new THREE.Group(), plumes = new Map(), idle = [], at = new THREE.Vector3();
+  const shared = { ...soft, uSky, tBillows: { value: rainBillows() }, tStormNoise: storm.tStormNoise };
+  function make() {
+    const uniforms = {
+      ...shared,
+      uRoad: { value: new THREE.Vector3() }, uAhead: { value: new THREE.Vector3(0, 0, 1) }, uRight: { value: new THREE.Vector3(-1, 0, 0) },
+      uFlow: { value: new THREE.Vector4() }, uGrow: { value: new THREE.Vector2(1, 0) },
+      uGlowAt: { value: Array.from({ length: GLOWS }, () => new THREE.Vector4()) },
+    };
+    const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+      uniforms, name: 'plume', vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthTest: false, depthWrite: false, side: THREE.BackSide,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor,
+    }));
+    mesh.frustumCulled = false; group.add(mesh);
+    return { mesh, uniforms, far: Math.random() * 1024, bend: 0 };
+  }
+
+  return {
+    group,
+    /** Behind `car`, which throws `amount` of water, 0 to 1. `tail` is how brightly its lamps burn. */
+    follow(car, amount, dt, tail) {
+      let plume = plumes.get(car);
+      if (!(amount > 0.01)) { if (plume) { plume.mesh.visible = false; idle.push(plume); plumes.delete(car); } return; }
+      if (!plume) plumes.set(car, plume = idle.pop() ?? make());
+      const v = car.body.velocity, speed = Math.hypot(v.x, v.z), { uRoad, uAhead, uRight, uFlow, uGrow, uGlowAt } = plume.uniforms;
+      const [, , left, right] = car.visual.wheels;
+      plume.mesh.visible = true;
+      plume.far = (plume.far + speed * dt) % 1024;
+      plume.bend += (THREE.MathUtils.clamp(-car.body.angularVelocity.y / (2 * speed), -0.012, 0.012) - plume.bend) * (1 - Math.exp(-dt / 0.15));
+      uAhead.value.set(v.x / speed, 0, v.z / speed); uRight.value.set(-uAhead.value.z, 0, uAhead.value.x);
+      uRoad.value.addVectors(left.position, right.position).multiplyScalar(0.5).setY(0);
+      uFlow.value.set(amount, plume.far, plume.bend, left.position.distanceTo(right.position) / 2);
+      uGrow.value.set((0.45 + 0.55 * amount) * (car.spec?.spray?.lift ?? 1), (uGrow.value.y + 5) % 251);
+      const { position, quaternion } = car.pose, lamps = car.visual.lamps?.tail ?? [];
+      uGlowAt.value.forEach((glow, i) => {
+        if (!lamps[i]) { glow.w = 0; return; }
+        at.copy(lamps[i].at).applyQuaternion(quaternion).add(position).sub(uRoad.value);
+        glow.set(at.dot(uRight.value), at.y, -at.dot(uAhead.value), tail);
+      });
+    },
+    clear() { for (const car of [...plumes.keys()]) this.follow(car, 0); },
+    dispose() { geometry.dispose(); for (const { mesh } of [...plumes.values(), ...idle]) mesh.material.dispose(); },
+  };
+}

@@ -4,12 +4,14 @@ import { storm, wet, GROUND_ORDER } from './shared.js';
 import { createMirror } from './mirror.js';
 import { paintDeck } from './deck.js';
 import { createSpray } from './spray.js';
-import { createLamps } from './lamps.js';
+import { createLamps, tailStrength } from './lamps.js';
+import { createPlumes } from './plume.js';
 import { createRainfall } from './rainfall.js';
 import { lightCars } from '../carModels/lacquer.js';
 import { forest, lightForest } from '../scenery/forest/crownLight.js';
 import { lightTown } from '../scenery/city/facade.js';
 import { paintClouds } from '../scenery/clouds.js';
+import { lensOf } from '../scenery/thin.js';
 import { SKY_BEFORE_ROAD, SKY_LAST } from '../sky.js';
 
 /**
@@ -81,10 +83,11 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     const spray = createSpray(soft);
     const mirror = createMirror();
     const rainfall = createRainfall(over);
-    spray.scene.add(lamps.glows);
+    const plumes = createPlumes(soft, spray.uniforms.uSky);
+    spray.scene.add(lamps.glows, plumes.group);
     const drops = new THREE.Scene();
     drops.add(rainfall.thrown, rainfall.streaks);
-    fx = { lamps, spray, mirror, rainfall, drops };
+    fx = { lamps, spray, plumes, mirror, rainfall, drops };
     // Spray is lit by the cloud from every side, and by its own neighbours.
     spray.uniforms.uSky.value.copy(storm.uStormLow.value).lerp(storm.uStormHigh.value, 0.10).multiplyScalar(1.45);
     if (!wetEnv) {
@@ -96,7 +99,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     resize();
   }
   function stop() {
-    for (const part of ['lamps', 'spray', 'mirror', 'rainfall']) fx[part].dispose();
+    for (const part of ['lamps', 'spray', 'plumes', 'mirror', 'rainfall']) fx[part].dispose();
     fx = null;
   }
 
@@ -176,18 +179,25 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
       this.clear();
     },
     setSize(w, h) { size.w = w; size.h = h; resize(); },
-    /** Once per frame, after the cars and cameras have moved. */
-    update(dt, cars, sprayScale) {
+    /**
+     * Once per frame, after the cars and cameras have moved. `deep`: the frame
+     * will have a depth to look through. `followed`: the car the camera travels
+     * with, if it does.
+     */
+    update(dt, cars, sprayScale, { deep = false, followed = null } = {}) {
       forest.uForestTime.value += dt;
       if (!fx) return;
       now += dt;
       storm.uStormTime.value = now;
       field = cars;
-      fx.spray.update(dt, now, cars, sprayScale);
+      // Close by, or as good as close through a long lens.
+      const volumeOf = (car) => (!deep ? 0 : car === followed ? 1 : 1 - THREE.MathUtils.smoothstep(camera.position.distanceTo(car.pose.position) / lensOf(camera), 22, 34));
+      fx.spray.update(dt, now, cars, sprayScale, volumeOf, followed);
+      for (const car of cars) { const share = volumeOf(car); fx.plumes.follow(car, share && fx.spray.amount(car, share), dt, 0.34 * tailStrength(car, now)); }
       fx.rainfall.follow(cars, (car) => fx.spray.amount(car, sprayScale(car)));
     },
     /** The field has been put back on the grid: nothing hangs in the air. */
-    clear() { field = []; fx?.spray.clear(); fx?.lamps.clear(); },
+    clear() { field = []; fx?.spray.clear(); fx?.plumes.clear(); fx?.lamps.clear(); },
 
     /** Before the scene is drawn into the composer's target. */
     prepare(r) { if (fx) fx.mirror.drawCars(r, scene, camera, field); },

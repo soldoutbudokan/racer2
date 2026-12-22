@@ -1019,7 +1019,8 @@ function tick(ctx, dt, now) {
     c.chase.update(dt, c.car.pose, speedKmh);
   }
 
-  ctx.weather.update(dt, allCars, (car) => sprayScale(ctx, car));
+  const watched = ctx.cars[ctx.primaryPlayerIdx], deep = ctx.mode !== 'two-player' && ctx.graphics.preset !== 'performance';
+  ctx.weather.update(dt, allCars, (car) => sprayScale(ctx, car), { deep, followed: deep && watched?.chase?.getMode() !== TV ? watched.car : null });
 
   // Keep the tight shadow frustum on the primary car, led up the road the
   // camera is looking along; television looks at the car itself. Split screen

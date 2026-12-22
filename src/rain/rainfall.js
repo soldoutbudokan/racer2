@@ -84,16 +84,18 @@ void main() {
 	vec3 q = from + fly * DRAG * ( 1.0 - exp( - was / DRAG ) ) - vec3( 0.0, 3.2 * was * was, 0.0 );
 	vec4 head = uAfter * vec4( p, 1.0 ), tail = uBefore * vec4( q, 1.0 );
 	if ( head.w < 0.7 || tail.w < 0.7 || head.w > 60.0 || p.y < 0.0 ) return;
-	// A far shorter shutter than the rain's: specks, not needles.
-	vec2 at = head.xy / head.w, back = mix( at, tail.xy / tail.w, 0.16 ), way = ( at - back ) / uPixel;
-	float len = length( way ), real = ( 0.0016 + 0.0034 * r.y ) / head.w * 1.7 / uPixel.y, wide = max( real, 1.1 );
+	// A shorter shutter than the rain's, and no two drops alike: most are fine
+	// and show as faint scratches, one in a dozen is large enough to glint.
+	float big = r.y * r.y * r.y * r.y;
+	vec2 at = head.xy / head.w, back = mix( at, tail.xy / tail.w, 0.10 + 0.30 * aDrop.z ), way = ( at - back ) / uPixel;
+	float len = length( way ), real = ( 0.0009 + 0.0042 * big ) / head.w * 1.7 / uPixel.y, wide = max( real, 1.0 );
 	vec2 dir = len > 0.01 ? way / len : vec2( 0.0, 1.0 );
 	float reach = 0.5 * max( len, wide );
 	vec2 mid = 0.5 * ( at + back ) + dir * ( position.y * 2.0 - 1.0 ) * reach * uPixel + vec2( - dir.y, dir.x ) * position.x * wide * uPixel;
 	gl_Position = vec4( mid * head.w, head.z, head.w );
 	vRange = head.w;
 	float t = age / life;
-	vAlpha = min( real / wide * 1.6, 1.0 ) * clamp( 7.0 / ( len + 5.0 ), 0.15, 1.0 ) * smoothstep( 0.0, 0.06, t ) * ( 1.0 - t * t ) * smoothstep( 60.0, 25.0, head.w ) * 2.4;
+	vAlpha = min( real / wide * 1.9, 1.0 ) * clamp( 9.0 / ( len + 7.0 ), 0.15, 1.0 ) * smoothstep( 0.0, 0.06, t ) * ( 1.0 - t * t ) * smoothstep( 60.0, 25.0, head.w ) * mix( 0.7, 2.2, big );
 }
 `;
 const FRAGMENT = /* glsl */`

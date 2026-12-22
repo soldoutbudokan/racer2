@@ -52,6 +52,12 @@ void main() {
 }
 `;
 
+/** How brightly a car's tail lamps burn now. A single-seater's rain light flashes; two tail lamps stay lit. */
+export function tailStrength(car, now) {
+  if (car.visual.lamps.tail.length === 1) return Math.sin(now * 22) > -0.2 ? 1 : 0.12;
+  return 0.55 + 0.9 * Math.min(1, car.telemetry.brake ?? 0);
+}
+
 export function createLamps(soft) {
   const geometry = new THREE.InstancedBufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
@@ -101,10 +107,7 @@ export function createLamps(soft) {
         const lamps = car.visual.lamps;
         if (!lamps) continue;
         const { position, quaternion } = car.pose;
-        // The single-seaters' rain light flashes; road-car tail lamps stay lit.
-        const single = lamps.tail.length === 1;
-        const flash = single ? (Math.sin(now * 22) > -0.2 ? 1 : 0.12) : 1;
-        const brake = Math.min(1, car.telemetry.brake ?? 0);
+        const single = lamps.tail.length === 1, tail = tailStrength(car, now);
         for (const [kind, points] of [['head', lamps.head], ['tail', lamps.tail]]) {
           aim.set(0, 0, kind === 'head' ? 1 : -1).applyQuaternion(quaternion);
           for (const lamp of points) {
@@ -113,7 +116,7 @@ export function createLamps(soft) {
             if (d > RANGE) continue;
             const facing = (dx * aim.x + dy * aim.y + dz * aim.z) / d;
             if (facing > 0 && cars.some((other) => other !== car && hidden(other, at, eye))) continue;
-            const strength = kind === 'head' ? 1 : flash * (single ? 1 : 0.55 + 0.9 * brake);
+            const strength = kind === 'head' ? 1 : tail;
             found.push({ kind, single, x: at.x, y: at.y, z: at.z, radius: lamp.radius, ax: aim.x, ay: aim.y, az: aim.z, d, facing, strength });
           }
         }
