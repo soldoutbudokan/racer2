@@ -1,5 +1,5 @@
 import { clamp01, curve, cut, ease, heightOf, hump, join, mix, outline, Skin } from './clay.js';
-import { FINISH } from './kit.js';
+import { fine, FINISH } from './kit.js';
 import { cockpit, pipe, ring, Shell } from './shell.js';
 
 // A rally hatchback: short, tall and square, on fat bolted-on arches, with a
@@ -82,8 +82,8 @@ export function build() {
   car.round('head', [0.595, 0.245, 1.785], 0.060, { turn: [-0.08, 0.14, 0], bulb: 0.45, dome: 0.4 }).round('head', [0.735, 0.262, 1.700], 0.048, { turn: [-0.08, 0.35, 0], bulb: 0.45, dome: 0.4 });
   car.shines('head', [0.66, 0.25, 1.80], 0.07).shines('tail', [0.71, 0.40, -1.86], 0.07);
 
-  for (let i = 0; i < 3; i++) { const y = 0.045 - i * 0.062; kit.tube(Array.from({ length: 7 }, (_, k) => { const x = mix(-0.53, 0.53, k / 6); return [x, y, noseAt(Math.abs(x), y) - 0.035]; }), 0.0065, FINISH.dark, { sides: 5 }); }
-  for (let i = 0; i < 2; i++) { const y = 0.232 - i * 0.034; kit.tube(Array.from({ length: 7 }, (_, k) => { const x = mix(-0.40, 0.40, k / 6); return [x, y, noseAt(Math.abs(x), y) - 0.025]; }), 0.005, FINISH.dark, { sides: 5 }); }
+  for (let i = 0; i < 3; i++) { const y = 0.045 - i * 0.062; kit.tube(Array.from({ length: 7 }, (_, k) => { const x = mix(-0.53, 0.53, k / 6); return [x, y, noseAt(Math.abs(x), y) - 0.035]; }), 0.0065, fine(FINISH.dark, 13), { sides: 5 }); }
+  for (let i = 0; i < 2; i++) { const y = 0.232 - i * 0.034; kit.tube(Array.from({ length: 7 }, (_, k) => { const x = mix(-0.40, 0.40, k / 6); return [x, y, noseAt(Math.abs(x), y) - 0.025]; }), 0.005, fine(FINISH.dark, 10), { sides: 5 }); }
   // Pod of four lamps on the nose.
   for (const [x, z] of [[0.115, 2.005], [0.345, 1.985]]) {
     car.round('head', [x, 0.345, z], 0.092, { turn: [-0.04, x * 0.2, 0], bulb: 0.36, dome: 0.28, tint: 0.10, bowl: FINISH.alloy });
@@ -93,8 +93,8 @@ export function build() {
   kit.tube([[-0.46, 0.27, 1.90], [0.46, 0.27, 1.90]], 0.016, FINISH.black, { sides: 6, straight: true });
   // Skid plate, sills, mudflaps, scoop, louvres.
   kit.plate([[-0.62, 1.93], [0.62, 1.93], [0.56, 1.25], [-0.56, 1.25]], 0.012, (u, v, w) => [u, -0.215 + w + (v - 1.25) * 0.075, v], FINISH.alloy);
-  kit.plate([[0.72, 0.80], [0.90, 0.77], [0.90, -0.77], [0.72, -0.80]], 0.02, (u, v, w) => [u, -0.215 + w, v], FINISH.black, { both: true });
-  for (const [z, h] of [[AXLE - 0.47, 0.17], [-AXLE - 0.47, 0.19]]) kit.box([0.27, h, 0.008], FINISH.red, { at: [0.87, -0.20 - h / 2 + 0.045, z], turn: [0.12, 0, 0], both: true });
+  kit.plate([[0.72, 0.80], [0.90, 0.77], [0.90, -0.77], [0.72, -0.80]], 0.02, (u, v, w) => [u, -0.215 + w, v], FINISH.satin, { both: true });
+  for (const [z, h] of [[AXLE - 0.47, 0.17], [-AXLE - 0.47, 0.19]]) kit.box([0.255, h, 0.008], FINISH.rubber, { at: [0.875, -0.20 - h / 2 + 0.045, z], turn: [0.12, 0, 0], both: true });
   kit.pebble([0.17, 0.045, 0.17], 0.5, FINISH.black, { at: [0, 0.965, -0.02], turn: [0.10, 0, 0] }, 18);
   kit.box([0.26, 0.045, 0.02], FINISH.hole, { at: [0, 0.978, 0.135], turn: [0.10, 0, 0] });
   for (let i = 0; i < 4; i++) kit.box([0.25, 0.006, 0.055], FINISH.carbon, { at: [0.31, 0.432 + i * 0.008, 1.24 - i * 0.062], turn: [0.45, 0, 0], both: true });
@@ -111,8 +111,8 @@ export function build() {
   kit.add(ring(0.034, 0.009), FINISH.yellow, { at: [0.40, 0.095, -1.93] });
   kit.add(ring(0.034, 0.009), FINISH.yellow, { at: [-0.62, -0.16, 1.915] });
   kit.add(pipe(0.048, 0.16).rotateX(Math.PI / 2), FINISH.steel, { at: [0.34, -0.11, -1.92] });
-  kit.plate([[-0.62, -1.45], [0.62, -1.45], [0.58, -1.94], [-0.58, -1.94]], 0.01, (u, v, w) => [u, -0.205 + 0.085 * ease(-1.45, -2.0, v) + w, v], FINISH.black);
-  for (let i = 0; i < 5; i++) kit.box([1.04, 0.004, 0.006], FINISH.dark, { at: [0, -0.055 + i * 0.019, -1.905] });
+  kit.plate([[-0.62, -1.45], [0.62, -1.45], [0.58, -1.94], [-0.58, -1.94]], 0.01, (u, v, w) => [u, -0.205 + 0.085 * ease(-1.45, -2.0, v) + w, v], FINISH.satin);
+  for (let i = 0; i < 5; i++) kit.box([1.04, 0.004, 0.006], fine(FINISH.dark, 4), { at: [0, -0.055 + i * 0.019, -1.905] });
   car.inside();
   cockpit(kit, { x: 0.33, floor: -0.12, seat: -0.35, dash: 0.50, sill: 0.47, roof: 0.92, width: 0.64, back: -1.30, hoop: -0.62 });
   return car;

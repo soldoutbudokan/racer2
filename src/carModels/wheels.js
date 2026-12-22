@@ -120,7 +120,7 @@ class WheelKit extends Kit {
       const a = start + i * m + j, b = a + 1, c = a + m, d = c + 1;
       const [r0, x0] = line[j], [r1, x1] = line[j + 1], n = normals[j];
       // Wound to agree with the normals.
-      if ((x1 - x0) * n[0] * outward - (r1 - r0) * n[1] * outward > 0) this.index.push(a, b, c, b, d, c); else this.index.push(a, c, b, b, c, d);
+      if ((x1 - x0) * n[0] * outward - (r1 - r0) * n[1] * outward < 0) this.index.push(a, b, c, b, d, c); else this.index.push(a, c, b, b, c, d);
     }
     return this;
   }

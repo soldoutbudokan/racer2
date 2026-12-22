@@ -107,9 +107,16 @@ export class Shell {
     return this;
   }
 
-  /** The pit a wheel sits in: a drum round the hub, open to the outside, and its inner wall. It stays under the bodywork of `solid`. */
-  well(hub, solid, { inner = 0.62, outer = 0.98, radius = 0.42, from = -0.12 } = {}) {
-    const n = 18, look = FINISH.hole, start = from * Math.PI, end = (1 - from) * Math.PI, ring = Array.from({ length: n + 1 }, (_, i) => mix(start, end, i / n));
+  /** The underside of zone `tuck`: bodywork that is cut away behind a wheel. */
+  belly(skin) { this.kit.skin(skin, 'tuck', { dress: () => FINISH.black }); return this; }
+
+  /**
+   * The pit a wheel sits in: a drum round the hub, open to the outside, and
+   * its inner wall. It stays under the bodywork of `solid`. The drum comes
+   * down to angle `from` ahead of the wheel and `to` behind it, in half turns.
+   */
+  well(hub, solid, { inner = 0.62, outer = 0.98, radius = 0.42, from = -0.12, to = from } = {}) {
+    const n = 18, look = FINISH.hole, start = from * Math.PI, end = (1 - to) * Math.PI, ring = Array.from({ length: n + 1 }, (_, i) => mix(start, end, i / n));
     const at = (x, a) => {
       const y = Math.sin(a) * radius, z = hub + Math.cos(a) * radius;
       if (y <= 0 || solid(x, 0, z) >= 0) return [x, y, z];

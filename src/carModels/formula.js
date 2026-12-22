@@ -87,11 +87,11 @@ export function build() {
 
   // ---------- Floor, fences, diffuser ----------
   const edge = [[0.30, 0.76], [0.44, 0.70], [0.77, 0.40], [0.80, 0.28], [0.80, -0.80], [0.745, -0.97], [0.60, -1.07], [0.555, -1.50]];
-  kit.plate([...edge, ...edge.map(([x, z]) => [-x, z]).reverse()], 0.012, (u, v, w) => [u, -0.298 + w, v], FINISH.carbon);
+  kit.plate([...edge, ...edge.map(([x, z]) => [-x, z]).reverse()], 0.012, (u, v, w) => [u, -0.298 + w, v], FINISH.satin);
   kit.plate([[0.39, -0.298], [0.32, -0.228], [0.10, -0.232], [-0.35, -0.262], [-0.78, -0.282], [-0.80, -0.298]], 0.008, (u, v, w) => [0.796 + w, v, u], FINISH.carbon, { both: true });
   for (let i = 0; i < 4; i++) kit.plate([[0.80, -0.292], [0.77, -0.17 + i * 0.012], [0.60, -0.115 + i * 0.010], [0.50, -0.14], [0.47, -0.292]], 0.007, (u, v, w) => [0.345 + i * 0.062 + (0.80 - u) * (0.16 + i * 0.10) + w, v, u - i * 0.045], FINISH.carbon, { both: true });
   const ramp = (z) => -0.298 + 0.190 * ease(-1.38, -2.22, z);
-  kit.plate([[-0.52, -1.50], [0.52, -1.50], [0.52, -2.06], [-0.52, -2.06]], 0.010, (u, v, w) => [u, ramp(v) + w, v], FINISH.carbon);
+  kit.plate([[-0.52, -1.50], [0.52, -1.50], [0.52, -2.06], [-0.52, -2.06]], 0.010, (u, v, w) => [u, ramp(v) + w, v], FINISH.satin);
   for (const x of [0.52, 0.34, 0.13]) kit.plate([[-1.48, -0.298], [-1.50, ramp(-1.50)], [-2.06, ramp(-2.06)], [-2.05, -0.255], [-1.90, -0.300]], 0.008, (u, v, w) => [x + w, v, u], FINISH.carbon, { both: true });
 
   // ---------- Rear wing, beam wing, crash structure and the lamp on its end ----------

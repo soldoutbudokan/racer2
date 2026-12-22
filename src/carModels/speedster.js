@@ -1,5 +1,5 @@
-import { clamp01, curve, cut, ease, frontOf, heightOf, hump, mix, outline, Skin } from './clay.js';
-import { FINISH } from './kit.js';
+import { clamp01, curve, cut, ease, frontOf, heightOf, hump, mix, outline, Skin, tucked } from './clay.js';
+import { fine, FINISH } from './kit.js';
 import { driver, pipe, Shell } from './shell.js';
 
 // An open sports racer of the fifties: a mouth, two proud wings, a low
@@ -10,7 +10,7 @@ export const LOOK = { colours: { second: '#ece5d0', third: '#e8b51c', dark: '#12
 
 const bonnet = curve([[1.95, -0.02], [1.84, 0.075], [1.6, 0.160], [1.2, 0.232], [0.85, 0.280], [0.5, 0.312], [0.1, 0.326], [-0.4, 0.332], [-0.9, 0.325], [-1.3, 0.295], [-1.6, 0.245], [-1.9, 0.165]]);
 const flank = curve([[1.9, 0.84], [1.6, 0.885], [1.2, 0.905], [0.7, 0.860], [0.2, 0.830], [-0.3, 0.835], [-0.8, 0.880], [-1.2, 0.918], [-1.6, 0.890], [-1.95, 0.80]]);
-const floor = curve([[1.95, -0.17], [1.5, -0.215], [0, -0.225], [-1.4, -0.205], [-1.95, -0.07]]);
+const belly = tucked(curve([[1.95, -0.17], [1.5, -0.215], [0, -0.225], [-1.4, -0.205], [-1.95, -0.07]]), 0.13, [0.58, 0.72], [-1.25, -1.50]);
 const noseAt = (ax, y) => 1.965 - 0.130 * (ax / 0.85) ** 2 - 0.120 * (ax / 0.92) ** 8 - (y > -0.05 ? 1.55 * (y + 0.05) ** 2 : 0.55 * (y + 0.05) ** 2);
 
 function solid(x, y, z) {
@@ -24,7 +24,7 @@ function solid(x, y, z) {
   for (const [hub, out] of [[AXLE, 0.092], [-AXLE, 0.082]]) { const d = Math.hypot(z - hub, y); w += out * (1 - ease(0.41, 0.60, d)) * (1 - 0.6 * clamp01(-y / 0.25)); }
   const tail = -(1.945 - 0.10 * (ax / 0.85) ** 2 - 0.16 * (ax / 0.92) ** 6 - (y > 0.06 ? 0.9 : 1.6) * (y - 0.06) ** 2) - z;
   const front = hump(z - 1.2, 0.9);
-  return cut(cut(cut(cut(y - top, ax - w, mix(0.12, 0.17, front)), z - noseAt(ax, y), 0.11), tail, 0.07), floor(z) - y, 0.04);
+  return cut(cut(cut(cut(y - top, ax - w, mix(0.12, 0.17, front)), z - noseAt(ax, y), 0.11), tail, 0.07), belly(x, z) - y, 0.04);
 }
 
 const round = (x, y, r) => outline(Array.from({ length: 8 }, (_, i) => { const a = i * Math.PI / 4; return [x + Math.cos(a) * r * 1.08, y + Math.sin(a) * r * 1.08, r * 0.8]; }));
@@ -40,7 +40,7 @@ export function build() {
   const body = new Skin(solid, { core: { x: 0.30, y0: -0.03, y1: 0.0, z0: -1.45, z1: 1.50 }, box: { x: 1.3, y0: -0.5, y1: 0.9, z0: -2.3, z1: 2.35 }, cells: [8, 8, 40] }).smooth();
   const arch = (hub) => (x, y, z) => (x > 0.70 ? Math.hypot(z - hub, Math.max(y, 0) + Math.min(y, 0) * 0.6) - ARCH : 1);
   for (const hub of [AXLE, -AXLE]) body.carve(null, arch(hub), { fine: 0.025 });
-  body.carve(null, (x, y, z) => y - floor(z) - 0.004, { fine: 0.05 });
+  belly.open(body);
   body.carve('cockpit', (x, y, z) => (y > 0.12 ? COCKPIT.distance(x, z) : 1));
   for (const name of ['mouth', 'lamp', 'spot']) body.carve(name, (x, y, z) => (z > 1.2 ? FRONT[name].distance(x, y) : 1), { fine: 0.015 });
   body.carve('vent', (x, y, z) => (x > 0.55 ? VENT.distance(z, y) : 1));
@@ -48,15 +48,21 @@ export function build() {
   const car = new Shell(), { kit, glass } = car, height = heightOf(solid, 0), reach = frontOf(solid);
   car.painted(body).pocket(body, 'mouth', 0.10).pocket(body, 'vent', 0.07).lamp(body, 'lamp', [], { depth: 0.10, floor: FINISH.alloy, tint: 0.05 }).pocket(body, 'spot', 0.03);
   for (const rim of body.rims('skin')) for (const hub of [AXLE, -AXLE]) { const on = rim.filter((v) => Math.abs(arch(hub)(...body.at[v])) < 0.002); if (on.length > 6) car.lip(on, body, 0.05); }
-  for (const hub of [AXLE, -AXLE]) car.well(hub, solid, { outer: 0.93, inner: 0.56, radius: 0.415 });
+  for (const hub of [AXLE, -AXLE]) car.well(hub, solid, { outer: 0.93, inner: 0.56, radius: 0.415, to: hub > 0 ? -0.12 : 0.04 });
+  car.belly(body);
   car.round('head', [0.648, 0.182, reach(0.648, 0.182) - 0.068], 0.072, { turn: [-0.05, 0.12, 0], bulb: 0.34, dome: 0.30, bowl: FINISH.alloy, tint: 0.05 });
   car.round('head', [0.485, -0.055, reach(0.485, -0.055) - 0.012], 0.048, { turn: [0, 0.12, 0], bulb: 0.36, dome: 0.35, bowl: FINISH.alloy, tint: 0.05 });
   car.shines('head', [0.65, 0.18, reach(0.65, 0.18)], 0.07).shines('tail', [0.655, 0.105, -1.84], 0.05);
-  for (const [x, y, r] of [[0.60, 0.115, 0.042], [0.705, 0.115, 0.036]]) car.round('tail', [x, y, -1.945 + 0.10 * (x / 0.85) ** 2 + 0.16 * (x / 0.92) ** 6 - 0.004], r, { turn: [0, Math.PI - 0.22, 0], bulb: 0.92, dome: 0.45, tint: 0.12 });
+  // Tail lamps on short cans, clear of the curve they stand on.
+  const back = frontOf((x, y, z) => solid(x, y, -z));
+  for (const [x, y, r] of [[0.60, 0.115, 0.042], [0.705, 0.115, 0.036]]) {
+    const z = -0.006 - Math.max(...Array.from({ length: 8 }, (_, i) => back(x + Math.cos(i * Math.PI / 4) * r, y + Math.sin(i * Math.PI / 4) * r)));
+    car.round('tail', [x, y, z], r, { turn: [0, Math.PI, 0], bulb: 0.92, dome: 0.45, tint: 0.12 }); kit.add(pipe(r * 1.04, 0.06).rotateX(Math.PI / 2), FINISH.chrome, { at: [x, y, z + 0.03], both: true });
+  }
 
   // Mouth: an egg-crate grille set well back.
-  for (let i = 0; i < 5; i++) { const y = -0.008 - i * 0.030; kit.tube([-0.31, 0, 0.31].map((x) => [x, y, noseAt(Math.abs(x), y) - 0.060]), 0.0035, FINISH.steel, { sides: 4, steps: 4 }); }
-  for (let i = -7; i <= 7; i++) { const x = i * 0.042; kit.tube([[x, 0.0, noseAt(Math.abs(x), 0) - 0.058], [x, -0.14, noseAt(Math.abs(x), -0.14) - 0.058]], 0.003, FINISH.steel, { sides: 4, straight: true }); }
+  for (let i = 0; i < 5; i++) { const y = -0.008 - i * 0.030; kit.tube([-0.31, 0, 0.31].map((x) => [x, y, noseAt(Math.abs(x), y) - 0.060]), 0.0035, fine(FINISH.steel, 7), { sides: 4, steps: 4 }); }
+  for (let i = -7; i <= 7; i++) { const x = i * 0.042; kit.tube([[x, 0.0, noseAt(Math.abs(x), 0) - 0.058], [x, -0.14, noseAt(Math.abs(x), -0.14) - 0.058]], 0.003, fine(FINISH.steel, 6), { sides: 4, straight: true }); }
 
   // Low screen, wrapped round the front of the cockpit.
   const bow = Array.from({ length: 25 }, (_, i) => {
@@ -69,7 +75,7 @@ export function build() {
   // Straps over the bonnet, filler cap, twin pipes, skid of dark floor, mirrors.
   kit.rod(0.052, 0.030, FINISH.chrome, { at: [-0.295, height(0.295, -0.92) + 0.006, -0.92], turn: [-0.12, 0, 0] }, 20); kit.box([0.085, 0.012, 0.020], FINISH.chrome, { at: [-0.295, height(0.295, -0.92) + 0.026, -0.92], turn: [-0.12, 0.3, 0] });
   for (const x of [0.10, 0.19]) kit.add(pipe(0.030, 0.22).rotateX(Math.PI / 2), FINISH.steel, { at: [x, -0.155, -1.90] });
-  kit.plate([[-0.60, -1.40], [0.60, -1.40], [0.50, -1.86], [-0.50, -1.86]], 0.01, (u, v, w) => [u, -0.205 + 0.085 * ease(-1.40, -1.9, v) + w, v], FINISH.black);
+  kit.plate([[-0.60, -1.40], [0.60, -1.40], [0.50, -1.86], [-0.50, -1.86]], 0.01, (u, v, w) => [u, -0.205 + 0.085 * ease(-1.40, -1.9, v) + w, v], FINISH.satin);
   car.mirrors([0.655, height(0.655, 0.52) + 0.095, 0.52], [0.625, height(0.625, 0.54), 0.54], { size: [0.056, 0.046, 0.036], square: 0.85, patch: 'dark' });
 
   car.inside();

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildVisualCar, showroomStance } from './carModels/index.js';
 import { getCarChoice } from './carSelection.js';
+import { measurePixel } from './scenery/thin.js';
 import { WHEEL_RADIUS } from './stance.js';
 
 // The showroom is painted once; it shares the game's WebGL context.
@@ -208,6 +209,7 @@ export function createGarage(renderer, environment) {
       renderer.setSize(width, height, false);
       renderer.setViewport(0, 0, width, height);
       renderer.setScissorTest(false);
+      measurePixel(renderer, camera);
       renderer.render(scene, camera);
       canvas.getContext('2d').drawImage(renderer.domElement, 0, 0, canvas.width, canvas.height);
     } finally {

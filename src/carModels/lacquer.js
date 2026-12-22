@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CLEAR_SKY_GLSL, skyLook } from '../sky.js';
 import { skyline, STEEPEST } from '../skyline.js';
 import { storm, STORM_SKY_GLSL, wet } from '../rain/shared.js';
+import { thin } from '../scenery/thin.js';
 import { SHEET_GLSL } from './livery.js';
 
 /**
@@ -140,9 +141,14 @@ export function kitMaterial() {
   if (kit) return kit;
   kit = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, side: THREE.DoubleSide, envMapIntensity: 0.30 });
   kit.onBeforeCompile = (shader) => {
-    shader.uniforms.uWet = wet.uWet;
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 surface; varying vec3 vSurface;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurface = vec3( surface, position.y );');
+    shader.uniforms.uWet = wet.uWet; shader.uniforms.uPixel = thin.uPixel;
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 surface; varying vec3 vSurface; uniform float uPixel;')
+      .replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
+	vSurface = vec3( surface.x, mod( surface.y, 2.0 ), position.y );
+	if ( surface.y >= 2.0 ) {       // a bar so many millimetres thick (fine() in kit.js)
+		float share = smoothstep( 0.3, 1.3, floor( surface.y * 0.5 ) * 0.001 / ( uPixel * length( ( modelViewMatrix * vec4( position, 1.0 ) ).xyz ) ) );
+		vColor = mix( vec3( 0.006 ), vColor, share ); vSurface.xy = mix( vec2( 1.0, 0.0 ), vSurface.xy, share );
+	}`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSurface; uniform float uWet;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vSurface.x * ( 1.0 - 0.45 * uWet );').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSurface.y;')
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nfloat open = mix( 0.25, 1.0, smoothstep( - 0.42, 0.30, vSurface.z ) );\nreflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open;');

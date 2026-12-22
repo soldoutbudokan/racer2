@@ -1,5 +1,5 @@
-import { bell, clamp01, curve, cut, ease, heightOf, hump, join, mix, outline, Skin } from './clay.js';
-import { FINISH } from './kit.js';
+import { bell, clamp01, curve, cut, ease, heightOf, hump, join, mix, outline, Skin, tucked } from './clay.js';
+import { fine, FINISH } from './kit.js';
 import { cockpit, pipe, ring, Shell } from './shell.js';
 
 // A front-engined GT3 coupe: long bonnet between tall wings, cabin well back,
@@ -10,7 +10,7 @@ export const LOOK = { colours: { second: '#f1efe8', third: '#e0a51b', dark: '#0d
 
 const bonnet = curve([[2.34, 0.05], [2.2, 0.15], [2.0, 0.235], [1.7, 0.31], [1.375, 0.36], [1.0, 0.40], [0.7, 0.43], [0.2, 0.455], [-0.5, 0.47], [-1.1, 0.49], [-1.6, 0.505], [-2.0, 0.515], [-2.3, 0.535]]);
 const roof = curve([[0.96, 0.33], [0.78, 0.435], [0.58, 0.545], [0.38, 0.65], [0.2, 0.735], [0.04, 0.795], [-0.12, 0.832], [-0.32, 0.85], [-0.55, 0.846], [-0.8, 0.815], [-1.05, 0.762], [-1.35, 0.683], [-1.65, 0.598], [-1.95, 0.51], [-2.2, 0.43]]);
-const floor = curve([[2.35, -0.25], [1.8, -0.262], [0, -0.265], [-1.7, -0.25], [-2.0, -0.18], [-2.3, -0.08]]);
+const belly = tucked(curve([[2.35, -0.25], [1.8, -0.262], [0, -0.265], [-1.7, -0.25], [-2.0, -0.18], [-2.3, -0.08]]), 0.21, [0.66, 0.76], [-1.42, -1.70]);
 const flank = curve([[2.3, 0.93], [1.9, 0.955], [1.375, 0.965], [0.8, 0.93], [0.3, 0.912], [-0.3, 0.915], [-0.8, 0.94], [-1.375, 0.985], [-1.9, 0.975], [-2.3, 0.93]]);
 const belt = curve([[1.0, 0.66], [0.7, 0.715], [0.3, 0.755], [-0.1, 0.77], [-0.6, 0.765], [-1.0, 0.725], [-1.4, 0.65], [-1.8, 0.56], [-2.2, 0.47]]);
 
@@ -45,7 +45,7 @@ function cabin(x, y, z) {
 
 const solid = (x, y, z) => {
   const { shell, nose, tail } = lower(x, y, z);
-  return cut(cut(cut(join(shell, cabin(x, y, z), mix(0.05, 0.16, ease(-0.7, -1.5, z))), nose, 0.13), tail, 0.035), floor(z) - y, 0.03);
+  return cut(cut(cut(join(shell, cabin(x, y, z), mix(0.05, 0.16, ease(-0.7, -1.5, z))), nose, 0.13), tail, 0.035), belly(x, z) - y, 0.03);
 };
 
 // ---------- Outlines: [across, up] ----------
@@ -81,7 +81,7 @@ export function build() {
   body.carve(null, over).smooth(); top.carve(null, (x, y, z) => -over(x, y, z)).smooth();
   const arch = (hub) => (x, y, z) => (x > 0.72 ? Math.hypot(z - hub, Math.max(y, 0) + Math.min(y, 0) * 0.6) - ARCH : 1);
   for (const hub of [AXLE, -AXLE]) body.carve(null, arch(hub), { fine: 0.025 });
-  body.carve(null, (x, y, z) => y - floor(z) - 0.004, { fine: 0.05 });
+  belly.open(body);
 
   const from = { front: (o) => (x, y, z) => (z > 1.2 ? o.distance(x, y) : 1), rear: (o) => (x, y, z) => (z < -1.9 ? o.distance(x, y) : 1), side: (o) => (x, y, z) => (x > 0.45 ? o.distance(z, y) : 1), above: (o) => (x, y, z) => (y > 0.2 ? o.distance(x, z) : 1) };
   for (const name of ['door', 'quarter']) top.carve('side', from.side(SIDE[name]));
@@ -101,16 +101,17 @@ export function build() {
     const on = rim.filter((v) => Math.abs(arch(hub)(...body.at[v])) < 0.002);
     if (on.length > 6) car.lip(on, body, 0.05);
   }
-  for (const hub of [AXLE, -AXLE]) car.well(hub, solid, { outer: 0.97, inner: 0.60, radius: 0.425 });
+  for (const hub of [AXLE, -AXLE]) car.well(hub, solid, { outer: 0.97, inner: 0.60, radius: 0.425, to: hub > 0 ? -0.12 : 0.04 });
+  car.belly(body);
   car.shines('head', [0.72, 0.19, 2.06], 0.06).shines('tail', [0.66, 0.325, -2.2], 0.07);
   for (const x of [0.655, 0.765]) car.round('head', [x, 0.193 + (x - 0.655) * 0.35, 2.015 - (x - 0.655) * 0.75], 0.036, { turn: [-0.15, 0.25, 0], bulb: 0.42, dome: 0.5 });
 
   // Grille bars, splitter, dive planes, skirts.
-  for (let i = 0; i < 4; i++) { const y = -0.005 - i * 0.052, half = 0.44 + (0.04 - y) * 0.45; kit.tube(Array.from({ length: 7 }, (_, k) => { const x = mix(-half, half, k / 6); return [x, y, noseAt(Math.abs(x), y) - 0.035]; }), 0.0065, FINISH.dark, { sides: 5 }); }
+  for (let i = 0; i < 4; i++) { const y = -0.005 - i * 0.052, half = 0.44 + (0.04 - y) * 0.45; kit.tube(Array.from({ length: 7 }, (_, k) => { const x = mix(-half, half, k / 6); return [x, y, noseAt(Math.abs(x), y) - 0.035]; }), 0.0065, fine(FINISH.dark, 13), { sides: 5 }); }
   const lead = Array.from({ length: 15 }, (_, i) => { const x = mix(-1.0, 1.0, i / 14); return [x, noseAt(Math.min(Math.abs(x), 0.97), -0.1) + 0.075 - 0.05 * Math.abs(x) ** 6]; });
-  kit.plate([...lead, [0.95, 1.80], [-0.95, 1.80]], 0.012, (u, v, w) => [u, -0.278 + w, v], FINISH.carbon);
+  kit.plate([...lead, [0.95, 1.80], [-0.95, 1.80]], 0.012, (u, v, w) => [u, -0.278 + w, v], FINISH.satin);
   for (const [y, z] of [[-0.10, 2.02], [0.045, 1.96]]) kit.plate([[0, 0], [0.095, -0.05], [0.10, -0.24], [0, -0.25]], 0.007, (u, v, w) => [0.90 + u + (v < -0.1 ? 0.045 : 0), y + w - v * 0.32, z + v], FINISH.carbon, { both: true });
-  kit.plate([[0.80, 0.93], [1.015, 0.90], [0.985, 0.0], [1.02, -0.90], [0.80, -0.93]], 0.014, (u, v, w) => [u, -0.27 + w, v], FINISH.carbon, { both: true });
+  kit.plate([[0.80, 0.93], [1.015, 0.90], [0.985, 0.0], [1.02, -0.90], [0.80, -0.93]], 0.014, (u, v, w) => [u, -0.27 + w, v], FINISH.satin, { both: true });
   // Louvres in the bonnet vents, a vane in the side vents.
   for (let i = 0; i < 4; i++) kit.box([0.27, 0.006, 0.055], FINISH.carbon, { at: [0.315, 0.394 + (1.1 - i * 0.075) * -0.02 + 0.016, 1.275 - i * 0.072], turn: [0.45, 0, 0], both: true });
   kit.box([0.075, 0.33, 0.010], FINISH.carbon, { at: [0.885, 0.03, 0.835], turn: [0.24, 0.35, 0], both: true });
@@ -118,7 +119,7 @@ export function build() {
 
   // Diffuser and its strakes, tow eyes, rain light.
   const ramp = (z) => -0.268 + 0.175 * ease(-1.58, -2.50, z);
-  kit.plate([[-0.66, -1.58], [0.66, -1.58], [0.66, -2.345], [-0.66, -2.345]], 0.01, (u, v, w) => [u, ramp(v) + w, v], FINISH.carbon);
+  kit.plate([[-0.66, -1.58], [0.66, -1.58], [0.66, -2.345], [-0.66, -2.345]], 0.01, (u, v, w) => [u, ramp(v) + w, v], FINISH.satin);
   for (let i = -3; i <= 3; i++) {
     const path = [-1.66, -1.84, -2.02, -2.20, -2.345].map((z) => [z, ramp(z)]);
     kit.plate([...path, [-2.30, -0.215], [-2.12, -0.262], [-1.66, -0.274]], 0.009, (u, v, w) => [i * 0.217 + w, v, u], FINISH.carbon);
@@ -126,7 +127,7 @@ export function build() {
   kit.add(ring(0.032, 0.008), FINISH.red, { at: [0.52, -0.02, -2.27], turn: [0, 0, 0] });
   kit.add(ring(0.032, 0.008), FINISH.red, { at: [-0.62, -0.13, 2.21] });
   kit.box([0.10, 0.035, 0.012], FINISH.red, { at: [0, 0.215, -2.215] });
-  for (let i = 0; i < 9; i++) kit.box([1.28 - i * 0.004, 0.004, 0.006], FINISH.dark, { at: [0, -0.035 + i * 0.019, -2.235] });
+  for (let i = 0; i < 9; i++) kit.box([1.28 - i * 0.004, 0.004, 0.006], fine(FINISH.dark, 4), { at: [0, -0.035 + i * 0.019, -2.235] });
 
   // Wing on swan necks.
   const span = (chord, y, z, pitch) => [-1, -0.5, 0, 0.5, 1].map((s) => ({ at: [s * 0.925, y, z], chord, pitch, thick: 0.13, camber: 0.06 }));

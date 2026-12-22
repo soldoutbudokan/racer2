@@ -83,6 +83,18 @@ export function outline(corners) {
   return { distance, path };
 }
 
+/**
+ * The height of a car's underside, given along its middle by `floor(z)`: `rise`
+ * metres more behind the back tyres, where racers have the bumper cut away.
+ * It rises from x0 to x1 outwards and from z0 to z1 rearwards.
+ */
+export function tucked(floor, rise, [x0, x1], [z0, z1]) {
+  const height = (x, z) => floor(z) + rise * ease(x0, x1, Math.abs(x)) * ease(z0, z1, z), mid = (x0 + x1) / 2, wide = (x1 - x0) * 0.8;
+  /** Open a body underneath, all but zone `tuck`, which shows from behind. */
+  height.open = (body) => body.carve('tuck', (x, y, z) => Math.max(y - height(x, z) - 0.004 - 0.045 * hump(x - mid, wide), x0 - 0.02 - x, z - (z0 + z1) / 2), { fine: 0.03 }).carve(null, (x, y, z) => y - height(x, z) - 0.004, { fine: 0.05 });
+  return height;
+}
+
 /** The height of a solid's upper surface over (x, z), or `none` where there is none. */
 export function heightOf(solid, none = 0) {
   return (x, z) => {

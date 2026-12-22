@@ -1,5 +1,5 @@
-import { bell, clamp01, curve, cut, ease, frontOf, heightOf, hump, join, mix, outline, Skin } from './clay.js';
-import { FINISH } from './kit.js';
+import { bell, clamp01, curve, cut, ease, frontOf, heightOf, hump, join, mix, outline, Skin, tucked } from './clay.js';
+import { fine, FINISH } from './kit.js';
 import { patchUv } from './livery.js';
 import { cockpit, pipe, ring, Shell } from './shell.js';
 
@@ -13,7 +13,7 @@ const bonnet = curve([[2.32, -0.07], [2.2, 0.01], [1.95, 0.090], [1.7, 0.142], [
 const roof = curve([[1.34, 0.205], [1.12, 0.325], [0.86, 0.460], [0.60, 0.578], [0.35, 0.666], [0.12, 0.718], [-0.10, 0.741], [-0.35, 0.738], [-0.7, 0.704], [-1.1, 0.638], [-1.5, 0.556], [-1.9, 0.470], [-2.2, 0.41]]);
 const belt = curve([[1.25, 0.50], [0.8, 0.630], [0.4, 0.690], [0, 0.706], [-0.4, 0.678], [-0.9, 0.585], [-1.4, 0.455], [-1.9, 0.33], [-2.2, 0.27]]);
 const flank = curve([[2.25, 0.90], [1.9, 0.950], [1.4, 0.978], [0.9, 0.925], [0.4, 0.900], [0, 0.905], [-0.5, 0.948], [-1.0, 0.996], [-1.4, 1.010], [-1.9, 0.998], [-2.3, 0.940]]);
-const floor = curve([[2.35, -0.225], [1.8, -0.25], [0, -0.255], [-1.6, -0.235], [-1.95, -0.14], [-2.3, -0.02]]);
+const belly = tucked(curve([[2.35, -0.225], [1.8, -0.25], [0, -0.255], [-1.6, -0.235], [-1.95, -0.14], [-2.3, -0.02]]), 0.15, [0.70, 0.80], [-1.45, -1.72]);
 const noseAt = (ax, y) => 2.315 - 0.155 * (ax / 0.92) ** 2 - 0.23 * (ax / 0.98) ** 7 - (y > -0.06 ? 1.55 * (y + 0.06) ** 2 : 0.45 * (y + 0.06) ** 2);
 
 function lower(x, y, z) {
@@ -33,7 +33,7 @@ function cabin(x, y, z) {
   const top = (y - (roof(z + wrap * ax * ax) - 0.06 * ax * ax)) * 0.88, side = ax - (belt(z) - 0.40 * h - 0.55 * h * h * Math.sign(h));
   return Math.max(cut(top, side * 0.92, 0.085), mix(0.30, 0.15, ease(0.55, 1.05, z)) - y);
 }
-const solid = (x, y, z) => { const { shell, nose, tail } = lower(x, y, z); return cut(cut(cut(join(shell, cabin(x, y, z), mix(0.035, 0.12, ease(-0.6, -1.5, z))), nose, 0.085), tail, 0.03), floor(z) - y, 0.03); };
+const solid = (x, y, z) => { const { shell, nose, tail } = lower(x, y, z); return cut(cut(cut(join(shell, cabin(x, y, z), mix(0.035, 0.12, ease(-0.6, -1.5, z))), nose, 0.085), tail, 0.03), belly(x, z) - y, 0.03); };
 
 const under = (from, to, n, gap) => Array.from({ length: n + 1 }, (_, i) => { const z = mix(from, to, i / n); return [z, roof(z) - gap]; });
 const SIDE = {
@@ -63,7 +63,7 @@ export function build() {
   body.carve(null, over).smooth(); top.carve(null, (x, y, z) => -over(x, y, z)).smooth();
   const arch = (hub) => (x, y, z) => (x > 0.74 ? Math.hypot(z - hub, Math.max(y, 0) + Math.min(y, 0) * 0.6) - ARCH : 1);
   for (const hub of [AXLE, -AXLE]) body.carve(null, arch(hub), { fine: 0.025 });
-  body.carve(null, (x, y, z) => y - floor(z) - 0.004, { fine: 0.05 });
+  belly.open(body);
   const front = (o) => (x, y, z) => (z > 1.2 ? o.distance(x, y) : 1), rear = (o) => (x, y, z) => (z < -1.9 ? o.distance(x, y) : 1);
   top.carve('side', (x, y, z) => (x > 0.40 ? SIDE.door.distance(z, y) : 1)).carve('screen', (x, y, z) => (z > 0.0 ? FRONT.screen.distance(x, y) : 1)).carve('deck', (x, y, z) => (z < -0.6 ? ABOVE.deck.distance(x, z) : 1));
   body.carve('intake', (x, y, z) => (x > 0.5 ? SIDE.intake.distance(z, y) : 1)).carve('vent', (x, y, z) => (y > 0.0 ? ABOVE.vent.distance(x, z) : 1));
@@ -75,7 +75,8 @@ export function build() {
   car.pocket(body, 'mouth', 0.09).pocket(body, 'duct', 0.10).pocket(body, 'intake', 0.16).pocket(body, 'vent', 0.05).pocket(body, 'mesh', 0.07).pocket(top, 'deck', 0.06);
   car.lamp(body, 'lamp', ['led'], { depth: 0.07, sink: 0.028 }).lamp(body, 'tailLed', ['tailLed'], { kind: 'tail', depth: 0.03, sink: 0.008, tint: 0.2 });
   for (const rim of body.rims('skin')) for (const hub of [AXLE, -AXLE]) { const on = rim.filter((v) => Math.abs(arch(hub)(...body.at[v])) < 0.002); if (on.length > 6) car.lip(on, body, 0.05); }
-  for (const hub of [AXLE, -AXLE]) car.well(hub, solid, { outer: 0.98, inner: 0.62, radius: 0.425 });
+  for (const hub of [AXLE, -AXLE]) car.well(hub, solid, { outer: 0.98, inner: 0.62, radius: 0.425, to: hub > 0 ? -0.12 : 0.04 });
+  car.belly(body);
   const reach = frontOf(solid);
   for (let i = 0; i < 3; i++) {
     const x = 0.660 + i * 0.082, y = 0.160 + i * 0.034, z = reach(x, y) - 0.045, turn = [-0.30, 0.30, 0.28];
@@ -87,17 +88,17 @@ export function build() {
   const height = heightOf(solid, 0);
   for (let i = 0; i < 7; i++) { const z = -0.87 - i * 0.108, half = 0.262 - i * 0.0085; paint.box([half * 2, 0.012, 0.072], dark, { at: [0, height(0, z) - 0.024, z], turn: [-0.34, 0, 0] }); }
   for (let i = 0; i < 3; i++) kit.box([0.23, 0.006, 0.055], FINISH.carbon, { at: [0.265, height(0.265, 1.54 - i * 0.075) - 0.022, 1.54 - i * 0.075], turn: [0.45, 0, 0], both: true });
-  for (let i = 0; i < 8; i++) kit.box([1.52 - i * 0.022, 0.004, 0.006], FINISH.dark, { at: [0, 0.302 - i * 0.027, -2.262 + Math.max(0, i * 0.0075)] });
-  for (let i = -9; i <= 9; i++) kit.box([0.004, 0.215, 0.006], FINISH.dark, { at: [i * 0.075, 0.205, -2.235], turn: [-0.28, 0, 0] });
+  for (let i = 0; i < 8; i++) kit.box([1.52 - i * 0.022, 0.004, 0.006], fine(FINISH.dark, 4), { at: [0, 0.302 - i * 0.027, -2.262 + Math.max(0, i * 0.0075)] });
+  for (let i = -9; i <= 9; i++) kit.box([0.004, 0.215, 0.006], fine(FINISH.dark, 4), { at: [i * 0.075, 0.205, -2.235], turn: [-0.28, 0, 0] });
   kit.plate([[-0.56, 0.23], [-0.60, 0.235], [-0.70, -0.045], [-0.665, -0.055]], 0.10, (u, v, w) => [0.845 + w, v, u], FINISH.carbon, { both: true });
 
   // Splitter, dive planes, skirts, diffuser.
   const lead = Array.from({ length: 15 }, (_, i) => { const x = mix(-1.0, 1.0, i / 14); return [x, noseAt(Math.min(Math.abs(x), 0.97), -0.12) + 0.060 - 0.05 * Math.abs(x) ** 6]; });
-  kit.plate([...lead, [0.95, 1.82], [-0.95, 1.82]], 0.012, (u, v, w) => [u, -0.258 + w, v], FINISH.carbon);
+  kit.plate([...lead, [0.95, 1.82], [-0.95, 1.82]], 0.012, (u, v, w) => [u, -0.258 + w, v], FINISH.satin);
   kit.plate([[0, 0], [0.085, -0.05], [0.09, -0.24], [0, -0.25]], 0.007, (u, v, w) => [0.905 + u + (v < -0.1 ? 0.05 : 0), -0.075 + w - v * 0.30, 1.98 + v], FINISH.carbon, { both: true });
-  kit.plate([[0.80, 0.95], [1.02, 0.92], [0.975, 0.10], [1.04, -0.92], [0.80, -0.95]], 0.014, (u, v, w) => [u, -0.258 + w, v], FINISH.carbon, { both: true });
+  kit.plate([[0.80, 0.95], [1.02, 0.92], [0.975, 0.10], [1.04, -0.92], [0.80, -0.95]], 0.014, (u, v, w) => [u, -0.258 + w, v], FINISH.satin, { both: true });
   const ramp = (z) => -0.258 + 0.235 * ease(-1.45, -2.48, z);
-  kit.plate([[-0.72, -1.55], [0.72, -1.55], [0.72, -2.33], [-0.72, -2.33]], 0.010, (u, v, w) => [u, ramp(v) + w, v], FINISH.carbon);
+  kit.plate([[-0.72, -1.55], [0.72, -1.55], [0.72, -2.33], [-0.72, -2.33]], 0.010, (u, v, w) => [u, ramp(v) + w, v], FINISH.satin);
   for (let i = -3; i <= 3; i++) { const line = [-1.62, -1.86, -2.10, -2.33].map((z) => [z, ramp(z)]); kit.plate([...line, [-2.27, -0.175], [-2.08, -0.245], [-1.62, -0.262]], 0.009, (u, v, w) => [i * 0.232 + w, v, u], FINISH.carbon); }
   for (const x of [0.085]) { kit.add(pipe(0.056, 0.14).rotateX(Math.PI / 2), FINISH.steel, { at: [x, 0.205, -2.235], both: true }); kit.add(ring(0.056, 0.007), FINISH.dark, { at: [x, 0.205, -2.305], both: true }); }
 
