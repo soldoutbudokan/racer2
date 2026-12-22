@@ -132,7 +132,8 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     scene.userData.shade.overcast(rain);
     sun.shadow.autoUpdate = !rain;
     sun.color.set(look.sun); sun.intensity = look.sunIntensity;
-    hemi.color.set(look.hemiSky); hemi.groundColor.set(look.hemiGround); hemi.intensity = look.hemi;
+    const bounce = rain ? null : track?.bounce;
+    hemi.color.set(bounce?.sky ?? look.hemiSky); hemi.groundColor.set(bounce?.ground ?? look.hemiGround); hemi.intensity = bounce?.strength ?? look.hemi;
     fill.intensity = rain ? 0 : dry.fill;
     lightForest(look.sunDir, kind);
     lightTown(kind);

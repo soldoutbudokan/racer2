@@ -297,6 +297,8 @@ export function createTrack(scene, world, materials, def) {
     fog,
     // What the sky over it holds on a dry day (scenery/clouds.js).
     clouds: theme.clouds === false ? null : CLOUDS[def.id] ?? CLOUDS.gp,
+    // What fills the shade there, if not the open sky.
+    bounce: theme.bounce,
     curve,
     frames,
     spawn,

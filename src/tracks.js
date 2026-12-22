@@ -272,6 +272,9 @@ export const TRACKS = [
       tyreWalls: false, brakeMarkers: true,
       trees: false,
       town: true,              // streets, towers and the bay (scenery/city)
+      // Between buildings the shade is lit by sunny walls as much as by the
+      // sky: less blue than in open country, and paler from below.
+      bounce: { sky: 0xfff4e6, ground: 0x9a958a, strength: 0.56 },
       crosswalks: true,
       mountains: false,
       clouds: true,
