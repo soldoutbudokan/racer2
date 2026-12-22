@@ -33,6 +33,7 @@ vec2 wetTilt = vec2( 0.0 );       // which way the water leans, world x and z
 vec3 wetAt = vec3( 0.0 );         // where this is in the world
 float wetStill = 0.0;             // 1 where single raindrop rings are drawn, 0 where they are too small
 float wetFilm = 1.0;              // how much of the water's mirror the stones leave whole
+float wetLane = 0.6;              // how much water stands in this lane: 0 to 1
 float wetGrain = 0.0;             // the stone at this pixel: -1 to 1
 
 float wetHash( const in vec2 p ) {
@@ -85,12 +86,13 @@ if ( uWet > 0.0 ) {
 	film = smoothstep( 0.30, 0.72, broad * 0.55 + fine * 0.45 );
 	film = max( film, smoothstep( 0.66, 0.86, rut ) );
 	// Standing water gathers in broad shallow dips.
-	float dip = texture2D( tStormNoise, wetAt.xz * 0.021 ).r + ( broad - 0.5 ) * 0.22;
+	float dip = texture2D( tStormNoise, wetAt.xz * 0.021 ).r + ( broad - 0.5 ) * 0.26 + ( fine - 0.5 ) * 0.20;
 	// Seen low enough, stones hide the gaps between them, any wet road is a
 	// mirror, and the edge of a pool cannot be made out.
 	float graze = ( vec4( normalize( vViewPosition ), 0.0 ) * viewMatrix ).y, low = 1.0 - smoothstep( 0.012, 0.085, graze );
 	float pool = smoothstep( 0.61 - 0.05 * low, 0.70 + 0.10 * low, dip ) * ( 1.0 - 0.45 * low );
 	wetGloss = max( pool, film * 0.45 );
+	wetLane = max( pool, film );
 	lean *= mix( 0.42, 0.14, film ) * ( 1.0 - pool );
 	// Where the tyres have swept it thin the stones stand clear of the water
 	// and scatter what a whole film would mirror.
@@ -108,6 +110,7 @@ if ( uWet > 0.0 ) {
 	` : /* glsl */`
 	film = 0.5;
 	wetGloss = 0.35;
+	wetFilm = 0.62;
 	lean *= 0.6;
 	`}
 	// Rings from the drops, as far off as the picture can still hold them. Past
@@ -164,7 +167,9 @@ if ( uWet > 0.0 ) {
 	// every way alike, but at a low angle a small lean toward or away from the
 	// eye reaches a long way along the road and one to the side hardly moves at
 	// all, which is what draws a lamp out into a tall streak. The stones that
-	// stick out of the film break it into glints.
+	// stick out of the film break it into glints, and where a lane has been
+	// swept nearly dry there is little left to carry it.
+	float carry = mix( 0.22, 1.25, smoothstep( 0.05, 0.75, wetLane ) );
 	for ( int i = 0; i < ${MAX_LAMPS}; i ++ ) {
 		if ( i >= uLampCount ) break;
 		vec3 lamp = uLampAt[ i ].xyz - wetAt;
@@ -177,7 +182,7 @@ if ( uWet > 0.0 ) {
 		float off = max( abs( dot( need, vec2( fwd.y, - fwd.x ) ) - across ) - wide, 0.0 );
 		float lean = dot( need, fwd ) - along;
 		float spread = mix( 0.0026, 0.0004, wetGloss );
-		seen += uLampGlow[ i ].rgb * exp( - ( lean * lean + off * off ) / ( 2.0 * spread ) + 1.1 * wetGrain ) / ( 1.0 + 0.02 * d * d );
+		seen += uLampGlow[ i ].rgb * carry * exp( - ( lean * lean + off * off ) / ( 2.0 * spread ) + 1.1 * wetGrain ) / ( 1.0 + 0.045 * d * d );
 	}
 	reflectedLight.indirectSpecular = seen * fresnel * wetFilm;
 	reflectedLight.directSpecular *= 0.25;

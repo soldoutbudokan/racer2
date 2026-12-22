@@ -129,7 +129,7 @@ export function createLamps(soft) {
         const head = l.kind === 'head', streak = (head ? 4.2 : 3.2) * seen;
         uniforms.uLampGlow.value[i].set(c.r * streak, c.g * streak * (head ? 0.88 : 1), c.b * streak * (head ? 0.64 : 1), seen);
         uniforms.uLampTint.value[i].set(c.r, c.g, c.b, 1);
-        uniforms.uLampAim.value[i].set(l.ax, l.ay, l.az, (l.kind === 'head' ? 0.55 : l.single ? 0.62 : 0.22) * l.strength);
+        uniforms.uLampAim.value[i].set(l.ax, l.ay, l.az, (l.kind === 'head' ? 0.55 : l.single ? 1.7 : 0.5) * l.strength);
         aLamp.array.set([l.x, l.y, l.z, (l.kind === 'head' ? 0.55 : 0.5) * (0.6 + 0.4 * seen)], i * 4);
         aTint.array.set([c.r, c.g, c.b, (l.kind === 'head' ? 0.42 : 0.42) * seen], i * 4);
       }
