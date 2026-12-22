@@ -18,7 +18,7 @@ import { addArmco } from './scenery/barriers.js';
 import { dressCircuit } from './scenery/trackside/index.js';
 import { clearVegetation } from './scenery/clearing.js';
 import { laneSites, resample } from './scenery/lanes.js';
-import { makeLap } from './scenery/lap.js';
+import { between, makeLap, roundness } from './scenery/lap.js';
 import { measurePixel } from './scenery/thin.js';
 import { planFields, addGroundCover } from './scenery/groundcover.js';
 import { addTown } from './scenery/city/index.js';
@@ -442,11 +442,11 @@ function addStrip(group, frames, arcLens, active, offset, width, material) {
     const j = (i + 1) % n;
     if (!active[i] || !active[j]) continue;
     for (const side of [1, -1]) {
-      const o = position.length / 3;
-      for (const [f, along] of [[frames[i], arcLens[i]], [frames[j], j ? arcLens[j] : total]]) for (const d of [offset, offset + width]) {
-        position.push(f.pos.x + f.left.x * d * side, 0.012, f.pos.z + f.left.z * d * side); uv.push(d - offset, along);
+      for (let k = 0, m = roundness(frames, i); k <= m; k++) {
+        const f = k < m ? between(frames, i, k / m) : frames[j], along = arcLens[i] + ((j ? arcLens[j] : total) - arcLens[i]) * k / m, o = position.length / 3 - 2;
+        for (const d of [offset, offset + width]) { position.push(f.pos.x + f.left.x * d * side, 0.012, f.pos.z + f.left.z * d * side); uv.push(d - offset, along); }
+        if (k) index.push(...(side > 0 ? [o, o + 1, o + 2, o + 1, o + 3, o + 2] : [o, o + 2, o + 1, o + 1, o + 2, o + 3]));
       }
-      index.push(...(side > 0 ? [o, o + 1, o + 2, o + 1, o + 3, o + 2] : [o, o + 2, o + 1, o + 1, o + 2, o + 3]));
     }
   }
   const geometry = new THREE.BufferGeometry();

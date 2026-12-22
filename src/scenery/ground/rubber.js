@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { wet } from '../../rain/shared.js';
 import { hideFromOverridePasses } from '../noise.js';
 import { makeRandom } from '../rng.js';
+import { between } from '../lap.js';
 import { roadCrownY, ROAD_LIFT } from '../roadwork.js';
 
 const STEP = 1.5;
@@ -52,10 +53,20 @@ export function alongLap(frames, arcLens, line) {
   const n = frames.length, length = arcLens[n - 1] + frames[n - 1].pos.distanceTo(frames[0].pos);
   function road(s) {
     s = ((s % length) + length) % length; let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (arcLens[m] <= s) lo = m; else hi = m; }
-    const last = s >= arcLens[n - 1], i = last ? n - 1 : lo, j = (i + 1) % n, a = frames[i], b = frames[j], t = (s - arcLens[i]) / ((last ? length : arcLens[j]) - arcLens[i]), mix = (p, q) => p + (q - p) * t;
-    return { x: mix(a.pos.x, b.pos.x), z: mix(a.pos.z, b.pos.z), lx: mix(a.left.x, b.left.x), lz: mix(a.left.z, b.left.z), line: mix(line[i], line[j]) };
+    const last = s >= arcLens[n - 1], i = last ? n - 1 : lo, t = (s - arcLens[i]) / ((last ? length : arcLens[i + 1]) - arcLens[i]), { pos, left } = between(frames, i, t);
+    return { x: pos.x, z: pos.z, lx: left.x, lz: left.z, line: line[i] + (line[(i + 1) % n] - line[i]) * t };
   }
-  return { length, road };
+  /** From s0 to s1 in steps of about `step`, and shorter ones where the road bends. */
+  function steps(s0, s1, step) {
+    const stops = [s0], count = Math.max(2, Math.ceil((s1 - s0) / step));
+    for (let k = 1, a = road(s0); k <= count; k++) {
+      const s = s0 + (s1 - s0) * k / count, b = road(s), m = Math.min(5, Math.max(1, Math.ceil(Math.abs(a.lx * b.lz - a.lz * b.lx) / 0.05)));
+      for (let j = m - 1; j >= 0; j--) stops.push(s - (s1 - s0) / count * j / m);
+      a = b;
+    }
+    return stops;
+  }
+  return { length, road, steps };
 }
 
 /**
@@ -63,12 +74,12 @@ export function alongLap(frames, arcLens, line) {
  * @param {{ half: number, grid?: boolean }} road
  */
 export function addRubber(group, frames, curvature, line, arcLens, { half, grid = true }) {
-  const n = frames.length, r = makeRandom('rubber'), at = [], rub = [], index = [], { road } = alongLap(frames, arcLens, line);
+  const n = frames.length, r = makeRandom('rubber'), at = [], rub = [], index = [], { road, steps } = alongLap(frames, arcLens, line);
   /** One tyre's mark from s0 to s1. `lat(k, line)` with k from 0 to 1 is where it runs. */
   function mark(s0, s1, lat, { width = 0.14, dark = 0.3, rise = 3, fall = 0.4 } = {}) {
-    dark *= 1.4; const steps = Math.max(3, Math.round((s1 - s0) / STEP)), seed = r(), first = at.length / 3;
-    for (let k = 0; k <= steps; k++) {
-      const t = k / steps, s = s0 + (s1 - s0) * t, p = road(s), l = lat(t, p.line), along = s - s0, a = dark * Math.min(1, along / rise) * Math.min(1, (1 - t) / fall);
+    dark *= 1.4; const stops = steps(s0, s1, STEP), seed = r(), first = at.length / 3;
+    for (let k = 0; k < stops.length; k++) {
+      const s = stops[k], t = (s - s0) / (s1 - s0), p = road(s), l = lat(t, p.line), along = s - s0, a = dark * Math.min(1, along / rise) * Math.min(1, (1 - t) / fall);
       for (const e of [1, -1]) { const w = Math.max(-half + 0.25, Math.min(half - 0.25, l + e * width)); at.push(p.x + p.lx * w, ROAD_LIFT + roadCrownY(w, half) + 0.006, p.z + p.lz * w); rub.push(e, along, seed, a); }
       if (k) { const v = first + k * 2; index.push(v - 2, v, v - 1, v - 1, v, v + 1); }
     }

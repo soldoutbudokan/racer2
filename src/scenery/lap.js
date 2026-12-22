@@ -1,4 +1,19 @@
 /**
+ * The road some way from one frame to the next, `f` from 0 to 1: on the curve
+ * that both lie on, not on the straight line between them. In a hairpin that
+ * line cuts 8 cm off the outside of the road, and a long lens sees every fold.
+ */
+export function between(frames, i, f) {
+  const a = frames[i], b = frames[(i + 1) % frames.length];
+  if (f <= 0) return a;
+  const d = a.pos.distanceTo(b.pos), f2 = f * f, f3 = f2 * f, there = 3 * f2 - 2 * f3, out = (f3 - 2 * f2 + f) * d, back = (f3 - f2) * d;
+  const pos = a.pos.clone().lerp(b.pos, there).addScaledVector(a.tan, out).addScaledVector(b.tan, back);
+  return { pos, left: a.left.clone().lerp(b.left, f).normalize(), tan: a.tan.clone().lerp(b.tan, f).normalize() };
+}
+/** Into how many pieces the road from frame i to the next is cut to look round. */
+export const roundness = (frames, i) => Math.min(6, Math.max(1, Math.ceil(frames[i].left.angleTo(frames[(i + 1) % frames.length].left) / 0.042)));
+
+/**
  * A circuit by the metre: what lies beside the road s metres past the line.
  * Side +1 is the driver's right, -1 the left.
  */

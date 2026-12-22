@@ -69,14 +69,14 @@ void main() {
  * @param {number} half       the road's half width
  */
 export function addRepairs(group, frames, line, arcLens, half) {
-  const { length, road } = alongLap(frames, arcLens, line), r = makeRandom(`repairs ${Math.round(length)}`), rnd = (a, b) => a + r() * (b - a), at = [], lay = [], how = [], index = [];
+  const { length, road, steps } = alongLap(frames, arcLens, line), r = makeRandom(`repairs ${Math.round(length)}`), rnd = (a, b) => a + r() * (b - a), at = [], lay = [], how = [], index = [];
   const point = (s, lat) => { const p = road(s), l = Math.max(-half, Math.min(half, lat)); at.push(p.x + p.lx * l, ROAD_LIFT + roadCrownY(l, half) + 0.003, p.z + p.lz * l); return l; };
   const quad = (a, b, c, d) => index.push(a, b, c, c, b, d);
 
   /** A bead of tar from s0 to s1. `lat(s)` is where it runs, metres to the left. */
   function bead(s0, s1, lat, dark = 0.5) {
-    const steps = Math.max(2, Math.ceil((s1 - s0) / 2.4)), seed = r(), first = at.length / 3, ROOM = 0.3;
-    for (let k = 0; k <= steps; k++) { const s = s0 + (s1 - s0) * k / steps, l = lat(s); for (const e of [ROOM, -ROOM]) { point(s, l + e); lay.push(e, s, 1, 1); how.push(BEAD, seed, dark * Math.min(1, 3 * Math.min(k, steps - k)), 0); } if (k) { const v = first + k * 2; quad(v - 2, v, v - 1, v + 1); } }
+    const stops = steps(s0, s1, 2.4), last = stops.length - 1, seed = r(), first = at.length / 3, ROOM = 0.3;
+    for (let k = 0; k <= last; k++) { const s = stops[k], l = lat(s); for (const e of [ROOM, -ROOM]) { point(s, l + e); lay.push(e, s, 1, 1); how.push(BEAD, seed, dark * Math.min(1, 3 * Math.min(k, last - k)), 0); } if (k) { const v = first + k * 2; quad(v - 2, v, v - 1, v + 1); } }
   }
   /** The same across the road at `s`, from `a` to `b` metres to the left. */
   function across(s, a, b, dark = 0.5) {

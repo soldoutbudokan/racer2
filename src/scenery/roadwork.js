@@ -40,6 +40,7 @@ import {
 import { rand } from './rng.js';
 import { rainNoise } from '../rain/noise.js';
 import { LINE_WHITE } from './ground/lines.js';
+import { between, roundness } from './lap.js';
 
 // track.js lifts the road mesh by this much; kerbs and skid marks are built in
 // absolute world y, so they add it back to stay welded to the asphalt. If the
@@ -100,10 +101,9 @@ export function roadCrownY(lat, halfWidth = roadHalfWidth) {
 
 /**
  * Lets a builder walk the centreline at any arc position instead of being
- * stuck on the 600 frame samples (~2 m apart on these circuits). Kerb ribs
- * need 0.5 m steps and joint edges need centimetre placement; both would be
- * impossible on the frame grid. Interpolation is linear, which introduces no
- * error at all — the meshes are piecewise linear between frames anyway.
+ * stuck on the frame samples (~2 m apart on these circuits). Kerb ribs need
+ * 0.5 m steps and joint edges need centimetre placement; both would be
+ * impossible on the frame grid.
  */
 function arcSampler(frames, arcLens) {
   const n = frames.length;
@@ -125,21 +125,22 @@ function arcSampler(frames, arcLens) {
   }
 
   function at(s) {
-    const { i, j, f } = locate(s);
-    const A = frames[i], B = frames[j];
-    return {
-      pos: A.pos.clone().lerp(B.pos, f),
-      left: A.left.clone().lerp(B.left, f).normalize(),
-      tan: A.tan.clone().lerp(B.tan, f).normalize(),
-      i, j, f,
-    };
+    const { i, j, f } = locate(s), { pos, left, tan } = between(frames, i, f);
+    return { pos, left, tan, i, j, f };
   }
 
   return { total, at, locate };
 }
 
+/** The lap cut across for drawing: at every frame, and in between where it bends. `at` is k + f of the way from frame k to the next. */
+function sections(frames) {
+  const cuts = [];
+  for (let i = 0; i < frames.length; i++) for (let k = 0, m = roundness(frames, i); k < m; k++) cuts.push({ at: i + k / m, ...between(frames, i, k / m) });
+  return cuts;
+}
+
 /**
- * The asphalt ribbon: a section at every frame, columns 1.25 m apart.
+ * The asphalt ribbon: a section at every frame, more in tight bends, columns 1.25 m apart.
  *
  * UVs are in tile units: u = lat / 4 m, v = arc / (an exact divisor of the lap
  * length) so the texture wraps cleanly at the start/finish seam instead of
@@ -147,12 +148,13 @@ function arcSampler(frames, arcLens) {
  * metres each vertex lies from the racing line, `lineOffset`.
  */
 export function buildRoadGeometry(frames, width, lineOffset, arcLens) {
-  const n = frames.length, hw = roadHalfWidth = width / 2, C = Math.max(9, Math.round(width / 1.25) + 1), M = n + 1;
+  const n = frames.length, cuts = sections(frames), hw = roadHalfWidth = width / 2, C = Math.max(9, Math.round(width / 1.25) + 1), M = cuts.length + 1;
   const total = arcLens[n - 1] + frames[0].pos.distanceTo(frames[n - 1].pos), perTile = total / Math.max(1, Math.round(total / ASPHALT_TILE));
   const positions = new Float32Array(M * C * 3), uvs = new Float32Array(M * C * 2), colors = new Float32Array(M * C * 3), lanes = new Float32Array(M * C);
   for (let m = 0; m < M; m++) {
     // The last section is the first again, so the ring closes with v unbroken.
-    const { pos, left } = frames[m % n], arc = m === n ? total : arcLens[m], flat = Math.hypot(left.x, left.z) || 1;
+    const { pos, left, at } = cuts[m % (M - 1)], i = Math.floor(at), f = at - i, flat = Math.hypot(left.x, left.z) || 1;
+    const arc = m === M - 1 ? total : arcLens[i] + ((i === n - 1 ? total : arcLens[i + 1]) - arcLens[i]) * f, line = lineOffset[i] + (lineOffset[(i + 1) % n] - lineOffset[i]) * f;
     // Slow tone mottling so long straights are not one flat grey.
     const macro = 0.945 + 0.09 * fractalNoise(arc * 0.011, 0.37, 3);
     for (let c = 0; c < C; c++) {
@@ -162,7 +164,7 @@ export function buildRoadGeometry(frames, width, lineOffset, arcLens) {
       // Dust and marbles off the line: paler the further out you go.
       const tone = macro * (1 + 0.13 * Math.max(0, Math.abs(lat) / hw - 0.78) / 0.22);
       colors.set([tone, tone, tone * 1.008], o * 3);
-      lanes[o] = lat - lineOffset[m % n];
+      lanes[o] = lat - line;
     }
   }
 
@@ -200,12 +202,12 @@ export function buildRoadGeometry(frames, width, lineOffset, arcLens) {
  * lays the strip and tells it, at each point, which way is across.
  */
 export function buildEdgeLineGeometry(frames, offset, width) {
-  const n = frames.length, sign = offset >= 0 ? 1 : -1, mid = Math.abs(offset), rows = n + 1;      // the first row again, to close the ring
+  const cuts = sections(frames), n = cuts.length, sign = offset >= 0 ? 1 : -1, mid = Math.abs(offset), rows = n + 1;      // the first row again, to close the ring
   const positions = new Float32Array(rows * 6), normals = new Float32Array(rows * 6), lay = new Float32Array(rows * 8), axis = new Float32Array(rows * 8), colors = new Float32Array(rows * 6);
   let along = 0;
   for (let i = 0; i < rows; i++) {
-    const f = frames[i % n];
-    if (i) along += f.pos.distanceTo(frames[i - 1].pos);
+    const f = cuts[i % n];
+    if (i) along += f.pos.distanceTo(cuts[i - 1].pos);
     for (let k = 0; k < 2; k++) {
       // From the driver's right to the left, or the faces look down.
       const across = (k ? -0.5 : 0.5) * width, lat = sign * mid + across, v = i * 2 + k;
