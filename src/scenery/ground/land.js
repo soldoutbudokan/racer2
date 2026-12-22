@@ -18,6 +18,8 @@
 import * as THREE from 'three';
 import { forest } from '../forest/crownLight.js';
 import { wet } from '../../rain/shared.js';
+import { rainNoise, GRAIN_GLSL } from '../../rain/noise.js';
+import { thin } from '../thin.js';
 import { makeCover, makeGritTexture } from './textures.js';
 import { MAP_GLSL } from './map.js';
 
@@ -67,6 +69,7 @@ export function makeLand(kind) {
   material.coverMap = cover.texture; material.gritMap = grit;
   const uniforms = {
     uSunWorld: forest.uSunWorld, uDeep: { value: turfDepth.value.clone() }, uWet: wet.uWet, coverMap: { value: cover.texture }, gritMap: { value: grit }, uMean: { value: vec(cover.mean) },
+    tipMap: { value: rainNoise() }, uPixel: thin.uPixel,
     uMoist: { value: vec(look.moist) }, uDry: { value: vec(look.dry) }, uWander: { value: look.wander }, uEarth: { value: vec(look.earth) }, uStone: { value: vec(look.stone) },
     tGround: { value: null }, uGround: { value: new THREE.Vector4() },
   };
@@ -83,7 +86,8 @@ uniform vec3 uMean, uEarth, uStone, uSunWorld;
 uniform vec2 uDeep;
 ${MAP_GLSL}
 ${TINT_GLSL}
-float landGrown = 1.0, landLit = 1.0;
+${kind === 'sand' ? '' : `uniform sampler2D tipMap;\n${GRAIN_GLSL}`}
+float landGrown = 1.0, landLit = 1.0, sidelong = 0.0;
 `)
       .replace('#include <map_fragment>', /* glsl */`{
 	vec2 p = vLand.xz;
@@ -123,13 +127,23 @@ float landGrown = 1.0, landLit = 1.0;
 		shade = mix( 1.0, mix( 0.56, 1.20, smoothstep( 0.05, 0.85, level ) ), deep );
 		landLit = mix( 1.0, clamp( 1.0 + ( level - toward ) * 1.4, 0.45, 1.5 ), deep * length( sun.xz ) );
 	}
-	vec3 near = textureGrad( coverMap, q, qx, qy ).rgb * shade;`}
+	vec3 near = textureGrad( coverMap, q, qx, qy ).rgb * shade;
+	// Through a long lens one sees the lawn from the side: rows of tips, each a
+	// blade wide and standing up out of the dark between them, where the clumps
+	// lie so flat behind one another that they hardly tell.
+	sidelong = smoothstep( 0.0011, 0.0007, uPixel ) * ( 1.0 - smoothstep( 0.12, 0.4, - gaze.y / range ) );
+	if ( sidelong > 0.0 ) {
+		float tip = grain( tipMap, p, normalize( - gaze.xz ), 3.0 * range / max( - gaze.y, 0.004 * range ), 180.0 ) / sqrt( max( uPixel * range / 0.007, 1.0 ) );
+		// Here they stand up straight, there wheels and rain have laid them flat.
+		tip *= 0.30 + 0.75 * smoothstep( 0.30, 0.72, drift.b * 0.5 + grit.a * 0.5 );
+		near = mix( near, uMean * mix( 1.0, 0.92, deep ), 0.42 * sidelong ) * ( 1.0 + sidelong * tip * ( tip > 0.0 ? vec3( 1.05, 0.94, 0.60 ) : vec3( 0.62, 0.60, 0.56 ) ) );
+	}`}
 	const vec3 GREY = vec3( 0.3, 0.6, 0.1 );
 	float tall = dot( near, GREY ) / dot( uMean, GREY );     // light blades are the top ones
 	vec4 field = texture2D( gritMap, vec2( p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8 ) / 29.0 );
 	// Tufts, patches and pools of thicker growth, from a hand across to metres.
 	// Under a grey sky they shade each other less.
-	float growth = 1.0 + ( ( grit.b - 0.5 ) * ${kind === 'sand' ? '0.34' : 'mix( 0.30, 0.10, deep )'} + ( drift.a - 0.5 ) * 0.30 + ( field.b - 0.5 ) * 0.28 ) * mix( 1.0, 0.6, uWet );
+	float growth = 1.0 + ( ( grit.b - 0.5 ) * ${kind === 'sand' ? '0.34' : 'mix( 0.30, 0.10, deep )'} + ( drift.a - 0.5 ) * 0.30 + ( field.b - 0.5 ) * 0.28 ) * mix( 1.0, 0.6, uWet ) * ( 1.0 - 0.35 * sidelong );
 	vec3 colour = near * coverTint( p ) * growth;
 
 	${kind === 'sand' ? '' : /* glsl */`

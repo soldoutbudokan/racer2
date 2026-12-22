@@ -105,7 +105,7 @@ export function addRepairs(group, frames, line, arcLens, half) {
   // Cracks, tarred one by one: across, along, and wandering between.
   for (let k = 0; k < 9; k++) {
     const s = r() * length; for (let i = 0, m = 2 + r() * 5; i < m; i++) {
-      const s0 = s + rnd(-14, 14), long = rnd(2.5, 11), l0 = rnd(-0.9, 0.9) * half, lean = rnd(-0.45, 0.45), phase = r() * 9, wave = rnd(0.08, 0.3);
+      const s0 = s + rnd(-14, 14), long = rnd(2.5, 11), l0 = rnd(-0.9, 0.9) * half, lean = rnd(-0.45, 0.45), phase = r() * 9, wave = rnd(0.04, 0.16);
       bead(s0, s0 + long, (t) => l0 + lean * (t - s0) + wave * Math.sin((t - s0) * 1.3 + phase) + 0.4 * wave * Math.sin((t - s0) * 3.1), 0.6);
     }
   }
