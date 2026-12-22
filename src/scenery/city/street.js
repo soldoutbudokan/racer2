@@ -17,16 +17,18 @@ import { IN, OUT } from './plan.js';
 const { rect, oval } = outline;
 const STEEL = 0x555c60, PALE = 0xb4b9b9, DARK = 0x17191b;
 
-/** A tapered mast with an arm that leans out over the road, and on some a banner across the pavement. */
-function lamp(f, here, banner) {
+/** A tapered mast with an arm that leans out over the road. */
+function lamp(f) {
   const top = 9.4, rise = 1.15, reach = 2.7, y = top - rise;
   f.post(0, 0, 0.15, 0, 0.85, 'metal', { colour: STEEL, sides: 8, foot: 0.17 }); f.post(0, 0, 0.066, 0.85, y, 'metal', { colour: STEEL, sides: 8, foot: 0.105 });
   let last = [0, y, 0]; for (let k = 1; k <= 5; k++) { const a = k / 5 * Math.PI / 2, to = [0, y + Math.sin(a) * rise, (1 - Math.cos(a)) * reach]; f.rod(last, to, 0.066 - k * 0.005, 0.061 - k * 0.005, 'metal', { colour: STEEL, sides: 6 }); last = to; }
   f.box(-0.15, top - 0.05, reach - 0.12, 0.15, top + 0.055, reach + 0.72, 'metal', { colour: 0x7d8487 }); f.lid(rect(-0.12, reach - 0.02, 0.12, reach + 0.68), top - 0.055, 'plaster', { colour: 0xeef0ea, up: false });
-  if (banner < 0) return;
-  // The words climb it, as there is no room for them any other way.
+}
+
+/** A banner on a lamp post, across the pavement. The words climb it, as there is no room for them any other way. */
+function pennant(f, here, word) {
   const y0 = 3.9, y1 = 7.2, z0 = -0.74, z1 = -0.12; for (const h of [y0 - 0.03, y1 + 0.03]) f.rod([0, h, 0], [0, h, z0 - 0.05], 0.018, 0.014, 'metal', { colour: STEEL, sides: 4 });
-  here.sign([0, y0, z0], [0, y1, z0], [0, y1, z1], [0, y0, z1], wordSign(banner, 1), { both: true });
+  here.sign([0, y0, z0], [0, y1, z0], [0, y1, z1], [0, y0, z1], wordSign(word, 1), { both: true });
 }
 
 /** A slim post with a lantern on it, for the walk along the water. */
@@ -125,7 +127,7 @@ export function furnish(group, plan, lap, { f, signs, shops, crowd }, busy) {
   for (const [s, side, rows] of [[262, OUT, [0, 1]], [452, OUT, [0, 1, 2]], [1652, IN, [2, 1]], [2090, IN, [2, 0, 1]]]) { const here = town.site(s, side, 1.7); if (!free(side, s - 2, s + 2)) continue; here.open(75); directions(f, here, side, rows); busy[side].push([s - 2.4, s + 2.4]); }
 
   // ---- lamps ----
-  { const step = L / Math.round(L / 27); let row = 0; for (let k = 0; k < Math.round(L / step); k++) for (const side of [1, -1]) { const s = (k + (side > 0 ? 0 : 0.5)) * step; if (!free(side, s - 0.8, s + 0.8) || !clear(side, s, 1.7)) continue; const banner = Math.floor(k / 5) % 3 === 2 ? -1 : (row = Math.floor(k / 5) * 2 + (side > 0 ? 0 : 3)) % 6; const here = track.site(s, side, 1.7).open(66); lamp(f, here, banner); } }
+  const posts = []; { const step = L / Math.round(L / 27); for (let k = 0; k < Math.round(L / step); k++) for (const side of [1, -1]) { const s = (k + (side > 0 ? 0 : 0.5)) * step; if (!free(side, s - 0.8, s + 0.8) || !clear(side, s, 1.7)) continue; const here = track.site(s, side, 1.7).open(66); lamp(f); if (Math.floor(k / 5) % 3 < 2) posts.push({ s, side, here, word: (Math.floor(k / 5) * 2 + (side > 0 ? 0 : 3)) % 6 }); } }
 
   // ---- shelters ----
   for (const [s, side] of [[438, IN], [604, OUT], [905, OUT], [1772, IN], [2070, IN]]) if (free(side, s - 3, s + 3)) { shelter(f, track.site(s, side, 3.2).open(67), r, Math.floor(r() * 6)); busy[side].push([s - 3.4, s + 3.4]); for (const x of [-1.6, 0, 1.6]) { const p = lap.beside(s + x, side, 3); keepOff.push([p.x, p.z, 2.2]); } }
@@ -157,5 +159,7 @@ export function furnish(group, plan, lap, { f, signs, shops, crowd }, busy) {
     for (const e of [1, -1]) for (let t = 9 + r() * 5; t < st.length - 9; t += 5.7 + r() * 0.7) { const off = e * (st.half - 1.15), x = st.x + st.dx * t - st.dz * off, z = st.z + st.dz * t + st.dx * off, near = plan.near(x, z); if (near < armco + 11 || near > 118 || r() > 0.42 + quiet * 0.4) continue; cars.add(x, z, Math.atan2(st.dx, st.dz) + (e > 0 ? 0 : Math.PI) + (r() - 0.5) * 0.04, { y: 0.0, kind: [0, 1, 3, 1, 0, 4][Math.floor(r() * 5.4)] }); }
   }
   cars.finish();
-  return { keepOff, flowers, parkStreets: cars.show };
+  return { keepOff, flowers, parkStreets: cars.show, posts,
+    /** Once the trees have their places: banners on the posts that no crown has grown round. */
+    hang(trees) { for (const { here, word } of posts) { const [x, z] = here.to(0, -0.43); if (!trees.some((t) => t.crown > 1.2 && Math.hypot(t.x - x, t.z - z) < t.crown * 0.94 + 0.2)) pennant(f, here.open(66), word); } } };
 }

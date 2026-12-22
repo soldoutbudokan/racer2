@@ -13,8 +13,8 @@ const TAU = Math.PI * 2, rnd = (a, b) => a + rand() * (b - a);
 const ROOM = { rain: [6.2, 8.6], street: [2.9, 3.7], young: [1.5, 1.8], palm: [2.4, 3.6], shrub: [0.8, 1], hedge: [0.3, 0.5], bougainvillea: [0.6, 0.8] };
 const UP = new THREE.Vector3(0, 1, 0);
 
-/** @param {object} o  farBank: [x, z] of trees across the bay; flowers: [x, y, z] on the footbridge; keepOff: (x, z) => whether it is taken; dress: (trees) => plants for tubs, once the trees have their places */
-export function plantTown(group, plan, armco, { farBank = [], flowers = [], keepOff = [], dress = null } = {}) {
+/** @param {object} o  farBank: [x, z] of trees across the bay; flowers: [x, y, z] on the footbridge; keepOff: (x, z) => whether it is taken; posts: { s, side } of what hangs beside the lap and wants to be seen; dress: (trees) => plants for tubs, once the trees have their places */
+export function plantTown(group, plan, armco, { farBank = [], flowers = [], keepOff = [], posts = [], dress = null } = {}) {
   beginStream('town trees');
   const forest = makeForest(group, 'town'), kinds = forest.species.map(({ name }) => name), sites = [], grid = new Map();
   const cell = (x, z) => Math.floor(x / 12) * 4096 + Math.floor(z / 12);
@@ -35,8 +35,10 @@ export function plantTown(group, plan, armco, { farBank = [], flowers = [], keep
     sites.push({ x, y, z, kind: kinds.indexOf(kind), size, slim, yaw, up: kind === 'hedge' ? UP : new THREE.Vector3(rnd(-0.03, 0.03), 1, rnd(-0.03, 0.03)).normalize(), tint: t, crowd, square });
     return true;
   }
+  /** Between the posts, not round them. */
+  const aside = (s, side, room) => { const post = posts.find((p) => p.side === side && Math.abs(p.s - s) < room); return post ? post.s + (s < post.s ? -room : room) : s; };
   /** A row along the lap, `off` metres beyond the barrier. */
-  const row = (kind, side, from, to, off, every, o = {}) => { for (let s = from + every * 0.5; s < to; s += every) { const p = plan.beside(s + rnd(-0.6, 0.6) * (o.loose ?? 1), side, off + rnd(-0.25, 0.25)); if (rand() > (o.miss ?? 0.05)) plant(kind, p.x, p.z, { square: Math.atan2(-p.ox, -p.oz), ...o }); } };
+  const row = (kind, side, from, to, off, every, o = {}) => { for (let s = from + every * 0.5; s < to; s += every) { const p = plan.beside(aside(s + rnd(-0.6, 0.6) * (o.loose ?? 1), side, kind === 'street' ? 3.4 : kind === 'young' ? 2 : 0), side, off + rnd(-0.25, 0.25)); if (rand() > (o.miss ?? 0.05)) plant(kind, p.x, p.z, { square: Math.atan2(-p.ox, -p.oz), ...o }); } };
   /** Groups and single trees over an outline, thickest where `where` says. */
   function scatter(edge, tries, pick, where = () => 1, inner = null) {
     const xs = edge.map((p) => p[0]), zs = edge.map((p) => p[1]);
@@ -94,7 +96,7 @@ export function plantTown(group, plan, armco, { farBank = [], flowers = [], keep
   // The footbridge's troughs.
   for (const [x, y, z] of flowers) if (rand() > 0.06) sites.push({ x: x + rnd(-0.06, 0.06), y: y - 0.05, z: z + rnd(-0.06, 0.06), kind: kinds.indexOf('bougainvillea'), size: rnd(0.72, 1.12), slim: rnd(0.9, 1.1), yaw: rand() * TAU, up: UP, tint: [1, 1, 1].map((v) => v * rnd(0.88, 1.1)), crowd: 0 });
   // Planters and beds, now that it is known where the trees stand.
-  for (const { x, y, z, name, size } of dress?.(sites.map((t) => ({ ...t, name: kinds[t.kind] }))) ?? []) sites.push({ x, y, z, kind: kinds.indexOf(name), size, slim: rnd(0.92, 1.08), yaw: rand() * TAU, up: UP, tint: [1, 1, 1].map((v) => v * rnd(0.86, 1.1)), crowd: 0 });
+  for (const { x, y, z, name, size } of dress?.(sites.map((t) => ({ ...t, name: kinds[t.kind], crown: ['rain', 'street', 'young'].includes(kinds[t.kind]) ? ROOM[kinds[t.kind]][1] * t.size : 0 }))) ?? []) sites.push({ x, y, z, kind: kinds.indexOf(name), size, slim: rnd(0.92, 1.08), yaw: rand() * TAU, up: UP, tint: [1, 1, 1].map((v) => v * rnd(0.86, 1.1)), crowd: 0 });
   // The green edge of the far bank.
   for (const [x, z] of farBank) sites.push({ x, y: -0.05, z, kind: kinds.indexOf(rand() < 0.35 ? 'rain' : 'street'), size: rnd(0.8, 1.35), slim: 1, yaw: rand() * TAU, up: UP, tint: [1, 1, 1].map((v) => v * rnd(0.85, 1.1)), crowd: 0 });
   forest.plant(sites);
