@@ -51,6 +51,9 @@ void main() {
 	#elif defined( PANELS )
 	// Perforated sheet, painted: three fifths metal, and solid from the side.
 	float cover = clamp( 0.58 * max( slant.x, slant.y ), 0.0, 1.0 );
+	#elif defined( PANE )
+	// Clear glass in sheets a metre and a half wide: more of the sky the flatter it is seen.
+	float cover = max( 0.17 + 0.6 * pow( 1.0 - abs( dot( view, n ) ), 3.0 ), 0.75 * strips( vWeave.x, w.x, min( 0.02 * slant.x, 1.5 ), 1.5 ) );
 	#elif defined( LATTICE )
 	// A scaffold: standards every two and a half metres, ledgers every metre and a half, a brace across each bay.
 	vec2 bay = vec2( 2.5, 1.5 ), tube = min( vec2( 0.052 ) * slant, bay ); float run = normalize( bay ).y;

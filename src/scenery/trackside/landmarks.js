@@ -140,7 +140,7 @@ export function clubhouse({ f, out, r }) {
   f.lid(rect(x - 6.5, -d - 0.5, x, -1.2), two + 0.9);
   // The upper floor sails out over the terrace, and the roof over that.
   f.box(-x - 1.5, one, -d - 0.6, x - 6.5, one + 0.42, 1.8, 'plaster', { colour: white, under: true }); f.walls(rect(-x, -d, x - 6.5, -1.4), one + 0.42, two, 'smoke', { bay: 1.85, floor: two - one - 0.42 }); f.box(-x - 2.4, two, -d - 1.2, x - 5.4, two + 0.4, 2.5, 'plaster', { colour: white, top: 'roof' }); f.dim = 0.5; f.lid(rect(-x - 2.4, -d - 1.2, x - 5.4, 2.5), two, 'boards', { colour: 0xb08a5e, up: false }); f.dim = 0;
-  const deck = one + 0.42, z = 1.72; out.veil('panels', [0.3, 0.38, 0.4], [[-x - 1.45, deck, z], [x - 6.55, deck, z], [x - 6.55, deck + 1.0, z], [-x - 1.45, deck + 1.0, z]], [[0, 0], [20, 0], [20, 1], [0, 1]]); f.beam([-x - 1.45, deck + 1.06, z], [x - 6.55, deck + 1.06, z], 0.06, 0.05, 0.05, 'metal', { colour: 0xd4d6d6, ends: false });
+  const deck = one + 0.42, z = 1.72; out.veil('pane', [0.44, 0.52, 0.52], [[-x - 1.45, deck, z], [x - 6.55, deck, z], [x - 6.55, deck + 1.0, z], [-x - 1.45, deck + 1.0, z]], [[0, 0], [20, 0], [20, 1], [0, 1]]); f.beam([-x - 1.45, deck + 1.06, z], [x - 6.55, deck + 1.06, z], 0.06, 0.05, 0.05, 'metal', { colour: 0xd4d6d6, ends: false });
   for (let c = -x - 0.6; c < x - 7; c += 0.7 + r() * r() * 3.4) out.person({ x: c, y: deck, z: 1.2 - (r() < 0.3 ? r() : 0), yaw: (r() - 0.5) * 1.2, standing: true, shade: 0.65 });
   for (const c of [-x - 0.6, -x + 5.4, x - 7.2]) f.post(c, 1.1, 0.11, 0, two, 'metal', { colour: 0xe4e6e4, sides: 10 });
   out.sign([x - 6.1, two - 0.55, -0.98], [x - 0.4, two - 0.55, -0.98], [x - 0.4, two + 0.16, -0.98], [x - 6.1, two + 0.16, -0.98], placeName(2));

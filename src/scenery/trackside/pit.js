@@ -53,7 +53,7 @@ const over = {
     f.walls(body, LOW, h - 0.6, 'ribbon', { bay: 1.6, floor: 3.8, only: (i) => i === 2 });
     // A slab, glass between posts, people at the rail with their drinks.
     f.box(-x, deck - 0.08, -3, x, deck, 1.5, 'plaster', { colour: WHITE, under: true });
-    f.beam([-x, deck + 1.1, 1.42], [x, deck + 1.1, 1.42], 0.06, 0.05, 0.05, 'metal', { colour: 0xd4d6d6, ends: false }); out.veil('panels', [0.3, 0.38, 0.4], [[-x, deck + 0.06, 1.42], [x, deck + 0.06, 1.42], [x, deck + 1.04, 1.42], [-x, deck + 1.04, 1.42]], [[0, 0], [S.long, 0], [S.long, 1], [0, 1]]);
+    f.beam([-x, deck + 1.1, 1.42], [x, deck + 1.1, 1.42], 0.06, 0.05, 0.05, 'metal', { colour: 0xd4d6d6, ends: false }); out.veil('pane', [0.44, 0.52, 0.52], [[-x, deck + 0.06, 1.42], [x, deck + 0.06, 1.42], [x, deck + 1.04, 1.42], [-x, deck + 1.04, 1.42]], [[0, 0], [S.long, 0], [S.long, 1], [0, 1]]);
     for (let i = 0; i <= n; i++) { const c = -x + 0.03 + (S.long - 0.06) * i / n; f.box(c - 0.03, deck, 1.38, c + 0.03, deck + 1.1, 1.44, 'metal', { colour: 0xd4d6d6, top: null }); }
     for (let c = -x + 1; c < x - 1; c += 0.65 + r() * r() * 5) out.person({ x: c, y: deck, z: 1.02 - (r() < 0.3 ? 0.8 + r() : r() * 0.15), yaw: (r() - 0.5) * (r() < 0.3 ? 3 : 0.8), standing: true, shade: 0.7 });
     f.dim = 0.35; f.walls(rect(-x + 1.2, -d, x - 1.2, -2.8), deck, h - 0.6, 'lobby', { bay: 3.02, floor: h - deck - 0.6, only: (i) => i === 0 }); f.dim = 0;
