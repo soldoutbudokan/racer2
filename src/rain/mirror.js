@@ -26,6 +26,8 @@ void main() {
 `;
 
 const TRACE = /* glsl */`
+#define STRIDE 5.0      // pixels of the mirror image
+uniform vec2 uTexel;
 uniform sampler2D tScene;
 uniform highp sampler2D tDepth;
 uniform sampler2D tSpray;
@@ -68,17 +70,32 @@ void main() {
 	// met it. A tyre bulges out over the road it stands on, so without this
 	// there would be a bright gap where the two touch.
 	float thick = 0.30 + 0.015 * a.w;
-	const int STEPS = 34;
+	// Steps of a few pixels, so the edge of a roof or a rail is not stepped over.
+	float pixels = limit * length( path * 0.5 / uTexel );
+	int steps = int( clamp( pixels / STRIDE, 12.0, 96.0 ) );
 	float jitter = dither( gl_FragCoord.xy );
-	float done = 0.0, hit = - 1.0;
-	float last = a.w;
-	for ( int i = 0; i < STEPS; i ++ ) {
-		float t = ( float( i ) + 0.35 + 0.65 * jitter ) / float( STEPS );
-		float s = limit * t * ( 0.30 + 0.70 * t );
-		float along = 1.0 / mix( near, far, s );
-		float behind = along - sceneAt( ( from + path * s ) * 0.5 + 0.5 );
-		if ( behind > 0.0 && behind < along - last + thick ) { hit = s; break; }
+	float done = 0.0, hit = - 1.0, was = 0.0, last = a.w;
+	for ( int i = 0; i < steps; i ++ ) {
+		float t = ( float( i ) + 0.35 + 0.65 * jitter ) / float( steps );
+		float s = limit * t * ( 0.55 + 0.45 * t );
+		float along = 1.0 / mix( near, far, s ), behind = along - sceneAt( ( from + path * s ) * 0.5 + 0.5 );
+		if ( behind > 0.0 ) {
+			if ( was <= 0.0 ) {
+				// Between the last step and this one the ray went out of sight. Close in
+				// on where: if it met a surface it is just behind it there, and if it
+				// only passed behind something nearer it is well behind, and goes on.
+				float before = done, after = s, gap = behind;
+				for ( int k = 0; k < 6; k ++ ) {
+					float mid = 0.5 * ( before + after ), m = 1.0 / mix( near, far, mid ) - sceneAt( ( from + path * mid ) * 0.5 + 0.5 );
+					if ( m > 0.0 ) { after = mid; gap = m; } else before = mid;
+				}
+				if ( gap < thick + 1.0 / mix( near, far, after ) - 1.0 / mix( near, far, before ) ) { hit = after; break; }
+			}
+			// Out from behind one thing and straight into the next.
+			if ( behind < along - last + thick ) { hit = s; break; }
+		}
 		done = s;
+		was = behind;
 		last = along;
 	}
 	vec3 sky = stormSky( ray, 0.6 );
@@ -86,10 +103,6 @@ void main() {
 	float reach = 1.0;
 	vec2 uvEnd = ( from + path * limit ) * 0.5 + 0.5;
 	if ( hit >= 0.0 ) {
-		for ( int i = 0; i < 4; i ++ ) {
-			float mid = 0.5 * ( done + hit );
-			if ( 1.0 / mix( near, far, mid ) > sceneAt( ( from + path * mid ) * 0.5 + 0.5 ) ) hit = mid; else done = mid;
-		}
 		uvEnd = ( from + path * hit ) * 0.5 + 0.5;
 		// Lamps get streaks of their own on the road (surface.js); as single
 		// bright pixels here they would only flicker.
@@ -150,7 +163,7 @@ export function createMirror() {
     ...flat, name: 'mirror-trace', fragmentShader: TRACE,
     uniforms: {
       tScene: { value: null }, tDepth: { value: null }, tSpray: { value: null },
-      uSprayOn: { value: 0 },
+      uSprayOn: { value: 0 }, uTexel: { value: new THREE.Vector2() },
       uViewProjection: { value: new THREE.Matrix4() },
       uNearFar: { value: new THREE.Vector2() },
       ...storm,
@@ -173,7 +186,7 @@ export function createMirror() {
     setSize(width, height) {
       const w = Math.max(1, Math.round(width / 2)), h = Math.max(1, Math.round(height / 2));
       sharp.setSize(w, h); soft.setSize(w, h);
-      smear.uniforms.uTexel.value.set(1 / w, 1 / h);
+      smear.uniforms.uTexel.value.set(1 / w, 1 / h); trace.uniforms.uTexel.value.set(1 / w, 1 / h);
     },
     /** Draw both images for the frame held in `from`, then go back to it. */
     render(renderer, camera, from, spray) {

@@ -28,6 +28,7 @@ ${STORM_SKY_GLSL}
 float wetGloss = 0.0;             // 0: thin film over the stones, 1: standing water
 vec2 wetTilt = vec2( 0.0 );       // which way the water leans, world x and z
 vec3 wetAt = vec3( 0.0 );         // where this is in the world
+float wetStill = 0.0;             // 1 where single raindrop rings are drawn, 0 where they are too small
 
 float wetHash( const in vec2 p ) {
 	vec3 q = fract( vec3( p.xyx ) * 0.1031 );
@@ -87,11 +88,13 @@ if ( uWet > 0.0 ) {
 	wetGloss = 0.35;
 	lean *= 0.6;
 	`}
-	float near = 1.0 - smoothstep( 9.0, 24.0, length( vViewPosition ) );
-	if ( near > 0.0 ) {
+	// Rings from the drops, as far off as the picture can still hold them. Past
+	// that they only blur what the water mirrors.
+	wetStill = 1.0 - smoothstep( 0.018, 0.075, max( length( dFdx( wetAt.xz ) ), length( dFdy( wetAt.xz ) ) ) );
+	if ( wetStill > 0.0 ) {
 		vec2 rings = wetRings( wetAt.xz * 2.9, uStormTime * 1.7 )
 			+ wetRings( wetAt.zx * 4.3 + 5.2, uStormTime * 2.1 + 0.37 );
-		lean += rings * near * mix( 0.05, 0.16, wetGloss );
+		lean += rings * wetStill * mix( 0.05, 0.16, wetGloss );
 	}
 	#ifdef WET_LAWN
 		wetGloss *= 1.0 - townLawn;
@@ -122,10 +125,10 @@ if ( uWet > 0.0 ) {
 		vec2 uv = gl_FragCoord.xy * uWetScreen.xy;
 		float reach = texture2D( tMirrorSoft, uv ).a;
 		vec2 shift = 2.0 * reach * uWetFocal * vec2( across * graze, - along );
-		vec4 rough = texture2D( tMirrorSoft, uv + shift ), still = texture2D( tMirror, uv + shift );
+		vec4 rough = texture2D( tMirrorSoft, uv + shift ), still = textureLod( tMirror, uv + shift, 1.0 );
 		// Past the edge of the ground there is nothing to read.
 		if ( min( rough.a, still.a ) < 0.002 ) { rough = texture2D( tMirrorSoft, uv ); still = rough; }
-		seen = mix( rough.rgb, still.rgb, wetGloss * wetGloss );
+		seen = mix( rough.rgb, still.rgb, wetGloss * wetGloss * mix( 0.62, 1.0, wetStill ) );
 	} else {
 		// No mirror: the sky, over a dark band where trees and stands would be.
 		vec3 up = reflect( - toEye, normalize( vec3( wetTilt.x, 1.0, wetTilt.y ) ) );
