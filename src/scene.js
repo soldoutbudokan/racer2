@@ -164,8 +164,31 @@ function aerialFogChunks(sunColor) {
 `,
   };
 }
+/**
+ * Under a rain cloud (fogNear below zero, see above) the light that stands for
+ * the sun is the brighter part of the whole cloud. A sharp glint of it on
+ * chrome or lacquer would be a sun that is not there, so its highlight is as
+ * wide as that part of the sky.
+ */
+function wideCloudLight(chunk) {
+  const from = 'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );\n';
+  const at = chunk.indexOf(from, chunk.indexOf('void RE_Direct_Physical('));
+  if (at < 0) throw new Error('three has changed RE_Direct_Physical');
+  const end = chunk.indexOf('void RE_IndirectDiffuse_Physical', at);
+  return `${chunk.slice(0, at)}PhysicalMaterial lit = material;
+	#if defined( USE_FOG ) && ! defined( FOG_EXP2 )
+		if ( fogNear < 0.0 ) {
+			lit.roughness = max( lit.roughness, 0.55 );
+			#ifdef USE_CLEARCOAT
+				lit.clearcoatRoughness = max( lit.clearcoatRoughness, 0.55 );
+			#endif
+		}
+	#endif
+	${chunk.slice(at, end).replaceAll('geometryNormal, material )', 'geometryNormal, lit )').replaceAll('geometryClearcoatNormal, material )', 'geometryClearcoatNormal, lit )')}${chunk.slice(end)}`;
+}
 if (!THREE.ShaderChunk.fog_fragment.includes('aerialHazeColor')) {
   Object.assign(THREE.ShaderChunk, aerialFogChunks(new THREE.Color(SKY_DEFAULTS.sun)));
+  THREE.ShaderChunk.lights_physical_pars_fragment = wideCloudLight(THREE.ShaderChunk.lights_physical_pars_fragment);
 }
 
 /**
