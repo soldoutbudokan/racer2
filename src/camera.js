@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import { createTvCamera } from './tvCamera.js';
 
 /**
- * Cinematic chase camera with two modes:
+ * A player's camera. Four modes, in the order the key goes through them:
  *   0 - chase (behind & above, lag for speed feel)
  *   1 - hood (close-to-bumper view)
  *   2 - cinematic (wider, slightly orbital)
+ *   3 - television (from beside the track, tvCamera.js)
  *
  * Smoothing uses critically-damped springs for both position and look-at.
  */
@@ -15,9 +17,12 @@ import * as THREE from 'three';
 // car's centre-of-mass height, so the camera adds back the difference and
 // frames every car from the same height over the road.
 export const CAMERA_DATUM = 0.677;
+export const TV = 3;
 
-export function createChaseCamera(camera, { hoodForward = 0.25, chassisHeight = CAMERA_DATUM } = {}) {
+/** @param {() => object} track  the circuit being driven, for the cameras beside it */
+export function createChaseCamera(camera, { hoodForward = 0.25, chassisHeight = CAMERA_DATUM, track = null } = {}) {
   let mode = 0;
+  const tv = createTvCamera(camera);
   const targetPos = new THREE.Vector3();
   const targetLook = new THREE.Vector3();
   const currentPos = new THREE.Vector3();
@@ -37,6 +42,7 @@ export function createChaseCamera(camera, { hoodForward = 0.25, chassisHeight = 
   ];
 
   function update(dt, body, speed) {
+    if (mode === TV) { tv.update(dt, track(), body); return; }
     const p = presets[mode];
     camera.fov += (p.fov - camera.fov) * Math.min(1, dt * 6);
     camera.updateProjectionMatrix();
@@ -80,10 +86,14 @@ export function createChaseCamera(camera, { hoodForward = 0.25, chassisHeight = 
     camera.lookAt(currentLook);
   }
 
-  function cycle() {
-    mode = (mode + 1) % presets.length;
+  function setMode(to) {
+    mode = to;
     initialised = false;
+    tv.cut();
+    // Out of a long lens there is nothing to ease from.
+    if (presets[mode]) camera.fov = presets[mode].fov;
   }
+  const cycle = () => setMode((mode + 1) % (track ? TV + 1 : TV));
 
-  return { update, cycle, getMode: () => mode };
+  return { update, cycle, setMode, getMode: () => mode };
 }

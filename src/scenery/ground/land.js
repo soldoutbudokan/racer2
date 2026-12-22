@@ -66,7 +66,7 @@ export function makeLand(kind) {
   // Own properties, so taking the circuit down finds and frees them.
   material.coverMap = cover.texture; material.gritMap = grit;
   const uniforms = {
-    uSunWorld: forest.uSunWorld, uDeep: turfDepth, uWet: wet.uWet, coverMap: { value: cover.texture }, gritMap: { value: grit }, uMean: { value: vec(cover.mean) },
+    uSunWorld: forest.uSunWorld, uDeep: { value: turfDepth.value.clone() }, uWet: wet.uWet, coverMap: { value: cover.texture }, gritMap: { value: grit }, uMean: { value: vec(cover.mean) },
     uMoist: { value: vec(look.moist) }, uDry: { value: vec(look.dry) }, uWander: { value: look.wander }, uEarth: { value: vec(look.earth) }, uStone: { value: vec(look.stone) },
     tGround: { value: null }, uGround: { value: new THREE.Vector4() },
   };

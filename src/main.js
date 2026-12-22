@@ -15,7 +15,7 @@ import {
   WASD_BINDINGS,
   ARROW_BINDINGS,
 } from './controls.js';
-import { createChaseCamera } from './camera.js';
+import { createChaseCamera, TV } from './camera.js';
 import { createHud, formatMs, formatDelta } from './hud.js';
 import { createAIDriver } from './ai.js';
 import { createRacingLine } from './racingLine.js';
@@ -726,6 +726,7 @@ function addPlayerCar(ctx, bindings, color, gridIdx, archetype = 'gt') {
   const chase = createChaseCamera(playerIdx === 0 ? ctx.camera : ctx.camera2, {
     hoodForward: car.spec.hoodForward ?? 0.25,
     chassisHeight: car.stance.chassisHeight,
+    track: () => ctx.track,
   });
   ctx.cars.push({
     car, color, gridIdx,
@@ -1022,10 +1023,11 @@ function tick(ctx, dt, now) {
   ctx.weather.update(dt, allCars, (car) => sprayScale(ctx, car));
 
   // Keep the tight shadow frustum on the primary car, led up the road the
-  // camera is looking along. Split screen aims it for each view as it draws.
-  const focusCar = ctx.cars[ctx.primaryPlayerIdx];
+  // camera is looking along; television looks at the car itself. Split screen
+  // aims it for each view as it draws.
+  const focusCar = ctx.cars[ctx.primaryPlayerIdx], onTv = focusCar?.chase?.getMode() === TV;
   if (focusCar && ctx.mode !== 'two-player') {
-    ctx.updateShadowTarget(focusCar.car.pose.position, ctx.camera);
+    ctx.updateShadowTarget(focusCar.car.pose.position, onTv ? null : ctx.camera);
   }
 
   // Sound, from this frame's driving state, heard from the primary camera.
@@ -1043,6 +1045,7 @@ function tick(ctx, dt, now) {
     // Perfect-line aid: recolour the line against the player's current speed
     // and show the ideal speed for where they are right now.
     if (ctx.lineAid) {
+      ctx.racingLine.setVisible(!onTv);     // painted for the driver alone
       const v = primary.car.body.velocity;
       const speedMs = Math.hypot(v.x, v.z);
       ctx.racingLine.update(speedMs, primary.car.body.position, carHeading(primary.car.body.quaternion));
@@ -1099,7 +1102,7 @@ function tick(ctx, dt, now) {
 // own car's plume, where the full amount would hide the race.
 function sprayScale(ctx, car) {
   const own = ctx.cars.find((c) => c.car === car);
-  return own?.isPlayer ? 0.35 : 1;
+  return own?.isPlayer && own.chase.getMode() !== TV ? 0.35 : 1;
 }
 
 function render(ctx) {

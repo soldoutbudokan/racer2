@@ -14,11 +14,14 @@ import { DESERT } from './desertFoliage.js';
 import { TOWN } from './townFoliage.js';
 import { buildSpecies } from './species.js';
 import { makePictures } from './pictures.js';
-import { forest, handoverShare, makeTreeMaterial, packTint } from './crownLight.js';
+import { lensOf } from '../thin.js';
+import { forest, handoverShare, makeTreeMaterial, nearTrees, packTint } from './crownLight.js';
 
 const BATCH = 340;         // m, side of the square whose trees are drawn together
 const CELL = 30;           // m, grid the near trees are looked up in
 const POOL = 256;          // models of one species in view at once
+const BAND = 12;           // m, over which a model and its picture cross-fade
+const THROUGH_LENS = 170;  // models at most when a long lens looks into the distance
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -80,22 +83,35 @@ export function makeForest(parent, type) {
   }
 
   const frustum = new THREE.Frustum(), view = new THREE.Matrix4(), ball = new THREE.Sphere(), found = [];
+  let calm = Infinity;
   function show(renderer, camera) {
     pictures.draw(renderer);
     if (!grid) survey();
-    const reach = forest.uHandover.value.x + forest.uHandover.value.y, eye = camera.matrixWorld.elements, ex = eye[12], ez = eye[14];
+    // A tree is swapped for its picture when it has become small, and through a
+    // long lens that is far away.
+    const lens = lensOf(camera), eye = camera.matrixWorld.elements, ex = eye[12], ez = eye[14];
+    let reach = (nearTrees.metres + BAND) * lens;
     frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     found.length = 0;
     for (let i = Math.floor((ex - reach) / CELL); i <= Math.floor((ex + reach) / CELL); i++) for (let j = Math.floor((ez - reach) / CELL); j <= Math.floor((ez + reach) / CELL); j++) {
       const square = grid.get(i * 4096 + j);
       if (square) for (const t of square) {
-        t.d = (t.x - ex) ** 2 + (t.z - ez) ** 2; t.near ||= handoverShare(t.tall) ** 2;
-        if (t.d > reach * reach * t.near) continue;
+        // How far off it would be if it were as tall as most.
+        t.near ||= handoverShare(t.tall) ** 2; t.d = ((t.x - ex) ** 2 + (t.z - ez) ** 2) / t.near;
+        if (t.d > reach * reach) continue;
         ball.center.set(t.x, t.y + t.tall / 2, t.z); ball.radius = Math.max(t.tall / 2, t.wide) * 1.2;
         if (frustum.intersectsSphere(ball)) found.push(t);
       }
     }
     found.sort((a, b) => a.d - b.d);               // nearest first, so what it hides is not shaded
+    if (lens > 1.5) {
+      // As many as a frame can take. When the pan clears some of them the reach
+      // grows again slowly, or a whole wood would change at once.
+      calm = Math.min(reach, calm * 1.02, found.length > THROUGH_LENS ? Math.sqrt(found[THROUGH_LENS].d) : Infinity);
+      reach = calm; while (found.length && found[found.length - 1].d > reach * reach) found.pop();
+    } else calm = Infinity;
+    const band = Math.min(BAND * lens, reach * 0.3);
+    forest.uHandover.value.set(reach - band, band);
     for (const pool of pools) pool.count = 0;
     for (const t of found) {
       const pool = pools[t.kind], { half, height } = species[t.kind], n = pool.count;

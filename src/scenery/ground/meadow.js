@@ -14,7 +14,8 @@ import { makeRandom } from '../rng.js';
 import { forest, KEEP_COVERAGE_GLSL } from '../forest/crownLight.js';
 import { makeTuftTexture } from './textures.js';
 import { MAP_GLSL } from './map.js';
-import { TINT_GLSL } from './land.js';
+import { TINT_GLSL, turfDepth } from './land.js';
+import { lensOf } from '../thin.js';
 
 const PATCH = 12, CARDS = 1200, MOST = 110;
 
@@ -50,10 +51,10 @@ function squareOfTufts() {
  * @returns {{ show(camera) }}  to be called before each view is drawn
  */
 export function makeMeadow(parent, { land, terrain }) {
-  const { texture, match } = makeTuftTexture(land.mean), geometry = squareOfTufts();
+  const { texture, match } = makeTuftTexture(land.mean), geometry = squareOfTufts(), uReach = { value: 0 };
   const material = new THREE.MeshStandardMaterial({ map: texture, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.96, metalness: 0, envMapIntensity: 0.3 });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, forest, land.uniforms, { uReach: meadowReach, uMatch: { value: new THREE.Vector3(...match) } });
+    Object.assign(shader.uniforms, forest, land.uniforms, { uReach, uMatch: { value: new THREE.Vector3(...match) } });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', /* glsl */`#include <common>
 attribute vec3 root;
@@ -137,7 +138,10 @@ ${TINT_GLSL}`)
   return {
     mesh,
     show(camera) {
-      const x = camera.matrixWorld.elements[12], z = camera.matrixWorld.elements[14], reach = meadowReach.value, r = Math.ceil(reach / PATCH), ci = Math.floor(x / PATCH), cj = Math.floor(z / PATCH);
+      // Through a long lens the grass far off is as large as what is at one's feet.
+      const lens = lensOf(camera);
+      land.uniforms.uDeep.value.set(turfDepth.value.x, turfDepth.value.y * lens);
+      const x = camera.matrixWorld.elements[12], z = camera.matrixWorld.elements[14], reach = uReach.value = meadowReach.value * lens, r = Math.ceil(reach / PATCH), ci = Math.floor(x / PATCH), cj = Math.floor(z / PATCH);
       frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       let n = 0;
       for (let j = cj - r; j <= cj + r; j++) for (let i = ci - r; i <= ci + r; i++) {

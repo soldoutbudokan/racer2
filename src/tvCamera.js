@@ -1,0 +1,112 @@
+/**
+ * Cameras beside the track, the way a race looks on television.
+ *
+ * Posts stand round the lap just inside the barrier, each where it can see a
+ * long stretch of road with nothing in the way. The lens is long and zooms to
+ * hold the car at one size, so what is far behind it comes up large. The
+ * operator pans with it by hand. Before the car goes by too fast to follow,
+ * the next post takes over.
+ */
+import * as THREE from 'three';
+import { makeRandom } from './scenery/rng.js';
+import { SUN_DIR } from './sun.js';
+import { placeOnLap } from './surfaces.js';
+
+const FAR = 235, OVERLAP = 30;        // m: the longest a post watches, and what two posts share
+const WIDTH = 12.5;                   // m of the scene across the picture, where the car is
+const LONGEST = 7.5, WIDEST = 46;     // degrees, bottom to top
+const FASTEST_PAN = 1.25;             // rad/s
+
+/** Where the posts stand: { x, y, z, from, to, away }, metres round the lap. */
+export function planPosts(track) {
+  const { frames } = track, n = frames.length, r = makeRandom(`tv ${track.id}`), out = track.armcoOffset - 0.8, arc = [0];
+  for (let i = 1; i <= n; i++) arc.push(arc[i - 1] + frames[i % n].pos.distanceTo(frames[i - 1].pos));
+  const total = arc[n], at = (i) => frames[((i % n) + n) % n], metres = (i) => arc[((i % n) + n) % n] + Math.floor(i / n) * total;
+  const stand = (i, side) => { const f = at(i); return { x: f.pos.x + f.left.x * side * out, z: f.pos.z + f.left.z * side * out }; };
+  // Trees, stands and buildings keep off the strip between the barriers. If the
+  // line of sight stays in the strip, the car can be seen. From a high post it
+  // may also go over the barrier, a little way.
+  function sees(p, i, k, most) {
+    const car = at(k).pos, a = Math.min(i, k), b = Math.max(i, k);
+    for (let t = 0.125; t < 1; t += 0.125) {
+      const x = p.x + (car.x - p.x) * t, z = p.z + (car.z - p.z) * t; let near = Infinity;
+      for (let j = a; j <= b; j += 2) { const f = at(j).pos; near = Math.min(near, (f.x - x) ** 2 + (f.z - z) ** 2); }
+      if (near > most * most) return false;
+    }
+    return true;
+  }
+  /** How many metres of road before (-1) or after it a post can watch. */
+  function watch(p, i, way, most = out + 0.3) {
+    let k = i; while (Math.abs(metres(k + 2 * way) - metres(i)) < FAR && sees(p, i, k + 2 * way, most)) k += 2 * way;
+    return Math.abs(metres(k) - metres(i));
+  }
+  const step = Math.max(1, Math.round(9 / (total / n))), places = [];
+  for (let i = 0; i < n; i += step) for (const side of [1, -1]) { const p = stand(i, side); places.push({ ...p, i, side, s: metres(i), before: watch(p, i, -1), after: watch(p, i, 1), over: watch(p, i, -1, out + 4) }); }
+
+  const posts = []; let from = 0, last = 0;
+  /** The best place for a camera that has the car from `from` on. */
+  function choose(from, away, high) {
+    const f = at(Math.floor(from / total * n)); let best = null, most = -Infinity;
+    for (const p of places) for (const lap of [0, total]) {
+      const s = p.s + lap; let seen;
+      if (away) { if (s > from - 12 || s < from - 24) continue; seen = Math.min(p.after - (from - s), 130); if (seen < 70) continue; }
+      else { seen = s - from; if (seen < 28 || (high ? p.over : p.before) < seen - 1) continue; }
+      const sunny = (p.x - f.pos.x) * SUN_DIR.x + (p.z - f.pos.z) * SUN_DIR.z > 0, score = seen + (sunny ? 18 : 0) + (p.side !== last ? 14 : 0) + r() * 26;
+      if (score > most) { most = score; best = { ...p, s, seen, y: high ? 4.4 : 1.15 + r() ** 2 * 2.1 }; }
+    }
+    return best;
+  }
+  while (from < total && posts.length < 120) {
+    let away = posts.length % 4 === 3, best = away ? choose(from, true) : null;
+    if (!best) {
+      away = false; best = choose(from, false);
+      if (!best || best.seen < 75) { const high = choose(from, false, true); if (high && high.seen > (best?.seen ?? 0) + 15) best = high; }
+      best ??= { ...stand(Math.floor((from + 45) / total * n), 1), s: from + 45, y: 4.4, side: 1 };
+    }
+    const to = away ? from + best.seen : best.s;
+    posts.push({ x: best.x, z: best.z, y: best.y, from, to, away });
+    last = best.side; from = Math.max(from + 24, to - OVERLAP);
+  }
+  return { posts, total };
+}
+
+/** Moves `camera` for a car, frame by frame. */
+export function createTvCamera(camera) {
+  let plan = null, planned = null, post = null, clock = 0;
+  const look = new THREE.Vector3(), aim = new THREE.Vector3(), before = new THREE.Vector3(), moved = new THREE.Vector3();
+  /** Start again: the next frame picks a post and points straight at the car. */
+  function cut() { post = null; }
+
+  function update(dt, track, body) {
+    if (planned !== track) { planned = track; plan = planPosts(track); post = null; }
+    const { posts, total } = plan, s = placeOnLap(track, body.position) * total;
+    const along = (p) => ((s - p.from) % total + total) % total, holds = (p) => along(p) <= p.to - p.from;
+    clock += dt;
+    if (post) {
+      moved.copy(body.position).sub(before);
+      const dx = body.position.x - post.x, dz = body.position.z - post.z, pan = dt > 0 ? Math.abs(dx * moved.z - dz * moved.x) / (dx * dx + dz * dz) / dt : 0;
+      const next = posts[(posts.indexOf(post) + 1) % posts.length];
+      if (!holds(post) || (!post.away && pan > FASTEST_PAN && holds(next))) post = null;
+    }
+    const fresh = !post;
+    // The post whose stretch has only just begun has the longest look at the car.
+    if (fresh) post = posts.filter(holds).sort((a, b) => along(a) - along(b))[0] ?? posts[0];
+    before.copy(body.position);
+
+    aim.copy(body.position); aim.y += 0.25;
+    if (fresh) look.copy(aim);
+    else look.add(moved).lerp(aim, 1 - Math.exp(-dt / 0.3));
+    const far = Math.max(4, Math.hypot(look.x - post.x, look.y - post.y, look.z - post.z));
+    const want = Math.min(WIDEST, Math.max(LONGEST, THREE.MathUtils.radToDeg(2 * Math.atan(WIDTH / (2 * camera.aspect * far)))));
+    camera.fov = fresh ? want : camera.fov * (want / camera.fov) ** (1 - Math.exp(-dt / 0.35));
+    camera.updateProjectionMatrix();
+    camera.position.set(post.x, post.y, post.z);
+    camera.lookAt(look);
+    // A hand on the pan bar: always a little on the move, less with a long lens.
+    const sway = camera.fov * 0.00009;
+    camera.rotateY(sway * (Math.sin(clock * 1.7) + 0.6 * Math.sin(clock * 4.1 + 1) + 0.22 * Math.sin(clock * 11.3 + 2)));
+    camera.rotateX(sway * (0.8 * Math.sin(clock * 1.3 + 4) + 0.5 * Math.sin(clock * 3.7) + 0.2 * Math.sin(clock * 9.1 + 1)));
+    camera.updateMatrixWorld();
+  }
+  return { update, cut };
+}

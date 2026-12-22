@@ -28,6 +28,8 @@ export const forest = {
   // the width of the band in which it does.
   uHandover: { value: new THREE.Vector2(56, 12) },
 };
+/** The same distance as the graphics setting has it, for the driver's view. */
+export const nearTrees = { metres: 56 };
 
 // Measured from the sky each weather lights the scene with (scene.environment).
 export const SKYLIGHT = {

@@ -9,7 +9,7 @@ import { STORM_FALLOFF } from './rain/shared.js';
 import { SUN_DIR } from './sun.js';
 import { createStandingShade } from './standingShade.js';
 import { createSkyline } from './skyline.js';
-import { forest } from './scenery/forest/crownLight.js';
+import { forest, nearTrees } from './scenery/forest/crownLight.js';
 import { meadowReach } from './scenery/ground/meadow.js';
 import { turfDepth } from './scenery/ground/land.js';
 
@@ -355,7 +355,7 @@ export function createScene(canvas) {
       gtao.dispose(); bloom.dispose();
       gtao = null; bloom = null;
     }
-    forest.uHandover.value.x = GRAPHICS[preset].trees;
+    nearTrees.metres = GRAPHICS[preset].trees;
     meadowReach.value = GRAPHICS[preset].grass;
     turfDepth.value.set(...GRAPHICS[preset].turf);
     const shadowSize = GRAPHICS[preset].shadow;

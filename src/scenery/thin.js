@@ -18,6 +18,9 @@ export function measurePixel(renderer, camera) {
   thin.uPixel.value = 2 / (Math.max(1, view.w) * camera.projectionMatrix.elements[5]);
 }
 
+/** How much larger a long lens shows a thing than the driver's own view would. */
+export const lensOf = (camera) => Math.max(1, camera.projectionMatrix.elements[5] * 0.6);
+
 /** Metres to add to a radius `r` at `p` in the view. */
 export const THIN_GLSL = /* glsl */`
 uniform float uPixel;
