@@ -155,7 +155,7 @@ function paintGrit() {
 export const PAVING_M = 4.8;
 function paintPaving() {
   const S = 512, data = new Uint8Array(S * S * 4), random = makeRandom('paving'), stain = tiledNoise('paving stain', 4, 4), pores = tiledNoise('paving pores', 90, 2), N = 8, M = 40;
-  const flags = Array.from({ length: N * N }, () => random()), setts = Array.from({ length: M * M }, () => random());
+  const flags = Array.from({ length: N * N }, () => random()), tilts = flags.map((v) => (v * 7.31) % 1), setts = Array.from({ length: M * M }, () => random());
   const gum = Array.from({ length: 70 }, () => [random() * S, random() * S, 1 + random() * 2.2, 0.5 + random() * 0.4]);
   // Distance to the nearest joint of a stretcher bond, in cells.
   const bond = (x, y, n) => { const row = Math.floor(y * n), u = (x * n + (row % 2) * 0.5) % n, col = Math.floor(u), fx = u - col, fy = y * n - row; return [Math.min(fx, 1 - fx), Math.min(fy, 1 - fy), row * n + col]; };
@@ -165,7 +165,7 @@ function paintPaving() {
     v = mix(v, 0.26, joint * 0.85);
     data[o] = 255 * clamp(v);
     data[o + 1] = 255 * clamp((0.6 + (setts[g] - 0.5) * 0.34 + (pores(y, x) - 0.5) * 0.2) * mix(1, 0.42, 1 - smooth(0.06, 0.17, Math.min(gx, gy))));
-    data[o + 2] = 255 * clamp((stain(y, x) - 0.5) * 1.7 + 0.5); data[o + 3] = 255;
+    data[o + 2] = 255 * clamp((stain(y, x) - 0.5) * 1.7 + 0.5); data[o + 3] = 255 * mix(tilts[f], 0.5, joint);
   }
   for (const [x, y, r, k] of gum) for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) if (a * a + b * b < r * r) data[(((y + b) & 511) * S + ((x + a) & 511)) * 4] *= k;
   return { data, width: S, height: S };

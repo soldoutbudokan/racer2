@@ -104,9 +104,18 @@ if ( uWet > 0.0 ) {
 	// No road is quite flat: every couple of metres it leans a little more or less.
 	lean += toward * ( wetGrain * mix( 0.17, 0.076, film ) * ( 1.0 - 0.6 * low ) + ( texture2D( tStormNoise, wetAt.xz * 0.11 ).g - 0.5 ) * 0.045 );
 	` : kind === 'paving' ? /* glsl */`
+	// Stone drains into its joints. What stays is a film that its pores break
+	// up, no two slabs lying quite level, and a puddle where some have sunk.
 	film = 0.5;
-	wetGloss = smoothstep( 0.50, 0.66, texture2D( tStormNoise, wetAt.xz * 0.043 ).r );
-	lean *= 0.4 * ( 1.0 - wetGloss );
+	wetGloss = smoothstep( 0.60, 0.70, texture2D( tStormNoise, wetAt.xz * 0.043 ).r * 0.72 + texture2D( tStormNoise, wetAt.zx * 0.17 ).g * 0.28 );
+	vec2 toward = normalize( cameraPosition.xz - wetAt.xz );
+	float graze = ( vec4( normalize( vViewPosition ), 0.0 ) * viewMatrix ).y;
+	wetGrain = grain( tStormNoise, wetAt.xz, toward, 0.6 / max( graze, 0.004 ), 32.0 ) * ( 1.0 - wetGloss );
+	wetFilm = mix( 0.58, 1.0, wetGloss );
+	lean = lean * 0.4 * ( 1.0 - wetGloss ) + toward * wetGrain * 0.11;
+	#ifdef WET_LAWN
+		lean += ( townFlag - 0.5 ) * vec2( 0.05, 0.03 ) * ( 1.0 - 0.8 * wetGloss );
+	#endif
 	` : /* glsl */`
 	film = 0.5;
 	wetGloss = 0.35;

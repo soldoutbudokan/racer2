@@ -76,7 +76,7 @@ varying vec3 vLand;
 uniform sampler2D gritMap, pavingMap, coverMap, tGround;
 uniform vec4 uGround;
 uniform vec3 uMean;
-float townLawn = 0.0;
+float townLawn = 0.0, townFlag = 0.5;
 // A line from a to b, as much of it as falls in a pixel w wide.
 float line( const in float x, const in float a, const in float b, const in float w ) { return clamp( ( min( x + 0.5 * w, b ) - max( x - 0.5 * w, a ) ) / w, 0.0, 1.0 ); }
 `)
@@ -87,7 +87,7 @@ float line( const in float x, const in float a, const in float b, const in float
 	vec2 q = vec2( p.x * 0.9818 - p.y * 0.1899, p.x * 0.1899 + p.y * 0.9818 );       // square with the town
 	vec4 grit = texture2D( gritMap, vec2( p.x * 0.87 + p.y * 0.5, p.y * 0.87 - p.x * 0.5 ) / 2.3 ), field = texture2D( gritMap, vec2( p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8 ) / 31.0 );
 	vec4 flags = texture2D( pavingMap, q / ${PAVING_M.toFixed(1)} );
-	float stained = texture2D( pavingMap, q.yx / 13.7 + 0.21 ).b;
+	float stained = texture2D( pavingMap, q.yx / 13.7 + 0.21 ).b; townFlag = flags.a;
 
 	// Pavement: flags along the kerbs, and out in the open flags in bays, each
 	// bay a shade of its own, with a course of small setts between them.
@@ -104,7 +104,7 @@ float line( const in float x, const in float a, const in float b, const in float
 	float chipped = 0.55 + 0.45 * smoothstep( 0.3, 0.5, grit.b + 0.2 * grit.r );
 	tar = mix( tar, vec3( 0.55, 0.38, 0.055 ), ( line( - at.r, 0.42, 0.52, w ) + line( - at.r, 0.66, 0.76, w ) ) * 0.85 * chipped );
 	tar = mix( tar, vec3( 0.5, 0.49, 0.46 ), line( at.a, -0.06, 0.06, w ) * 0.75 * chipped );
-	float street = line( at.r, -99.0, 0.0, w );
+	float street = line( at.r, -99.0, 0.0, w ); townFlag = mix( townFlag, 0.5, street );
 	vec3 colour = mix( stone, tar, street );
 	// Kerb stones, and the dark joint in front of them.
 	colour = mix( colour, vec3( 0.43, 0.42, 0.395 ) * ( 0.72 + 0.4 * grit.r ), line( at.r, 0.0, 0.26, w ) );

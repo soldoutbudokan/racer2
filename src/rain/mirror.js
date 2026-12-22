@@ -74,7 +74,7 @@ void main() {
 	float pixels = limit * length( path * 0.5 / uTexel );
 	int steps = int( clamp( pixels / STRIDE, 12.0, 96.0 ) );
 	float jitter = dither( gl_FragCoord.xy );
-	float done = 0.0, hit = - 1.0, was = 0.0, last = a.w;
+	float done = 0.0, hit = - 1.0, was = 0.0, last = a.w, went = limit;
 	for ( int i = 0; i < steps; i ++ ) {
 		float t = ( float( i ) + 0.35 + 0.65 * jitter ) / float( steps );
 		float s = limit * t * ( 0.55 + 0.45 * t );
@@ -90,6 +90,7 @@ void main() {
 					if ( m > 0.0 ) { after = mid; gap = m; } else before = mid;
 				}
 				if ( gap < thick + 1.0 / mix( near, far, after ) - 1.0 / mix( near, far, before ) ) { hit = after; break; }
+				went = after;
 			}
 			// Out from behind one thing and straight into the next.
 			if ( behind < along - last + thick ) { hit = s; break; }
@@ -108,8 +109,20 @@ void main() {
 		// bright pixels here they would only flicker.
 		seen = min( texture2D( tScene, uvEnd ).rgb, vec3( 1.6 ) );
 		reach = clamp( 1.0 - a.w * mix( near, far, hit ), 0.0, 1.0 );
-		// Tall things run off the top of the picture: hand over to the sky.
-		seen = mix( seen, sky, smoothstep( 0.93, 1.0, uvEnd.y ) );
+	} else {
+		// Lost sight of, or gone off the picture, before it met anything. What
+		// hid it or stands at the edge there is likely to go on: a wood, a street
+		// of houses, a stand with its roof cut off. The further on it would have
+		// had to go to meet that, the likelier the sky; and behind a mere beam
+		// or a post there is nothing but sky.
+		float stands = sceneAt( uvEnd );
+		if ( stands < 0.9 * uNearFar.y ) {
+			float s = ( 1.0 / stands - near ) / ( far - near );
+			vec2 past = abs( from + path * max( s, limit ) ) - 1.0;
+			float guess = 1.0 - smoothstep( 0.0, 0.7, max( past.x, past.y ) );
+			if ( s < limit ) guess *= smoothstep( 8.0, 36.0, ( limit - went ) * length( path * 0.5 / uTexel ) );
+			seen = mix( sky, min( texture2D( tScene, uvEnd ).rgb, vec3( 1.6 ) ), guess );
+		}
 	}
 	if ( uSprayOn > 0.5 ) {
 		// Last frame's spray stands between the road and whatever was hit.
