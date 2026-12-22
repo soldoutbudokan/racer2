@@ -5,13 +5,19 @@
  * by the grass itself, so tufts stand out into the gravel and the earth shows
  * at the lip of the tarmac first.
  *
- * Seen from a car the blades of the cover tile shrink below a pixel ten metres
- * away and average out to plain green. Growth, thicker here and thinner there
- * at every size from a hand to a field, is what keeps turf looking like turf
- * up the road.
+ * Grass stands up, and from a car you look along it: clumps hide the ground
+ * behind them and show their dark roots in front. So near the camera the turf
+ * is not a picture laid flat. The line of sight is followed down through the
+ * height painted with the blades until it meets one, which is what gives the
+ * clumps their faces and their gaps.
+ *
+ * Further off the blades are smaller than a pixel. There it is growth, thicker
+ * here and thinner there at every size from a hand to a field, that keeps turf
+ * looking like turf up the road.
  */
 import * as THREE from 'three';
 import { forest } from '../forest/crownLight.js';
+import { wet } from '../../rain/shared.js';
 import { makeCover, makeGritTexture } from './textures.js';
 import { MAP_GLSL } from './map.js';
 
@@ -22,6 +28,11 @@ const KINDS = {
   alpine: { moist: [1.08, 1.28, 1.14], dry: [1.62, 1.5, 1.24], earth: [0.235, 0.2, 0.155], stone: [0.5, 0.5, 0.48], wander: 0.8 },
   sand: { moist: [1.0, 0.86, 0.7], dry: [1.16, 1.0, 0.82], earth: [0.42, 0.3, 0.18], stone: [0.6, 0.5, 0.38], wander: 0.7 },
 };
+
+// How the turf is looked into: steps on the way down (0 for a flat picture)
+// and how many metres off it ends. Each graphics preset sets its own.
+export const turfDepth = { value: new THREE.Vector2(8, 30) };
+const TURF_HIGH = 0.05;      // metres from root to tip
 
 /** The colour fields share with the grass that stands on them. */
 export const TINT_GLSL = /* glsl */`
@@ -55,7 +66,7 @@ export function makeLand(kind) {
   // Own properties, so taking the circuit down finds and frees them.
   material.coverMap = cover.texture; material.gritMap = grit;
   const uniforms = {
-    uSunWorld: forest.uSunWorld, coverMap: { value: cover.texture }, gritMap: { value: grit }, uMean: { value: vec(cover.mean) },
+    uSunWorld: forest.uSunWorld, uDeep: turfDepth, uWet: wet.uWet, coverMap: { value: cover.texture }, gritMap: { value: grit }, uMean: { value: vec(cover.mean) },
     uMoist: { value: vec(look.moist) }, uDry: { value: vec(look.dry) }, uWander: { value: look.wander }, uEarth: { value: vec(look.earth) }, uStone: { value: vec(look.stone) },
     tGround: { value: null }, uGround: { value: new THREE.Vector4() },
   };
@@ -69,21 +80,45 @@ export function makeLand(kind) {
 varying vec3 vLand;
 uniform sampler2D coverMap;
 uniform vec3 uMean, uEarth, uStone, uSunWorld;
+uniform vec2 uDeep;
 ${MAP_GLSL}
 ${TINT_GLSL}
-float landGrown = 1.0;
+float landGrown = 1.0, landLit = 1.0;
 `)
       .replace('#include <map_fragment>', /* glsl */`{
 	vec2 p = vLand.xz;
 	vec4 at = groundAt( p );
 	// Each layer lies at its own angle, so no two repeats line up.
 	vec4 grit = texture2D( gritMap, vec2( p.x * 0.87 + p.y * 0.5, p.y * 0.87 - p.x * 0.5 ) / 2.3 ), drift = texture2D( gritMap, vec2( p.x * 0.95 - p.y * 0.31, p.y * 0.95 + p.x * 0.31 ) / 7.9 );
-	vec3 near = texture2D( coverMap, p / ${cover.metres.toFixed(2)} ).rgb;
+	${kind === 'sand' ? `vec3 near = texture2D( coverMap, p / ${cover.metres.toFixed(2)} ).rgb;` : /* glsl */`
+	vec2 q = p / ${cover.metres.toFixed(2)}, qx = dFdx( q ), qy = dFdy( q );
+	vec3 gaze = vLand - cameraPosition;
+	float range = length( gaze ), deep = step( 0.5, uDeep.x ) * ( 1.0 - smoothstep( uDeep.y * 0.5, uDeep.y, range ) ), shade = 1.0;
+	if ( deep > 0.0 ) {
+		vec2 run = gaze.xz / max( - gaze.y, 0.1 * range ) * ${(TURF_HIGH / cover.metres).toFixed(5)} * deep;
+		float lod = max( log2( sqrt( length( qx ) * length( qy ) ) * 1024.0 ) - 0.5, 0.0 ), stride = 1.0 / uDeep.x;
+		float level = 1.0, was = 1.0, high = 0.0, before = 0.0;
+		for ( int i = 0; i < 10; i ++ ) {
+			high = textureLod( coverMap, q + run * ( 1.0 - level ), lod ).a;
+			if ( high >= level || level <= 0.0 ) break;
+			was = level; before = high; level -= stride;
+		}
+		float over = max( high - level, 0.0 ), under = max( was - before, 1e-4 );
+		level = clamp( mix( level, was, over / ( over + under ) ), 0.0, 1.0 );
+		q += run * ( 1.0 - level );
+		// Little sky gets in between the clumps, and the side turned to the sun is the bright one.
+		vec3 sun = normalize( uSunWorld );
+		float toward = textureLod( coverMap, q + sun.xz * ${(0.034 / cover.metres).toFixed(5)}, lod ).a;
+		shade = mix( 1.0, mix( 0.56, 1.20, smoothstep( 0.05, 0.85, level ) ), deep );
+		landLit = mix( 1.0, clamp( 1.0 + ( level - toward ) * 1.4, 0.45, 1.5 ), deep * length( sun.xz ) );
+	}
+	vec3 near = textureGrad( coverMap, q, qx, qy ).rgb * shade;`}
 	const vec3 GREY = vec3( 0.3, 0.6, 0.1 );
 	float tall = dot( near, GREY ) / dot( uMean, GREY );     // light blades are the top ones
 	vec4 field = texture2D( gritMap, vec2( p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8 ) / 29.0 );
 	// Tufts, patches and pools of thicker growth, from a hand across to metres.
-	float growth = 1.0 + ( grit.b - 0.5 ) * 0.34 + ( drift.a - 0.5 ) * 0.36 + ( field.b - 0.5 ) * 0.3;
+	// Under a grey sky they shade each other less.
+	float growth = 1.0 + ( ( grit.b - 0.5 ) * ${kind === 'sand' ? '0.34' : 'mix( 0.30, 0.10, deep )'} + ( drift.a - 0.5 ) * 0.30 + ( field.b - 0.5 ) * 0.28 ) * mix( 1.0, 0.6, uWet );
 	vec3 colour = near * coverTint( p ) * growth;
 
 	${kind === 'sand' ? '' : /* glsl */`
@@ -114,7 +149,7 @@ float landGrown = 1.0;
 	${kind === 'sand' ? '' : /* glsl */`{
 		vec2 look = normalize( vLand.xz - cameraPosition.xz ), sun = normalize( uSunWorld.xz );
 		float into = dot( look, sun );
-		reflectedLight.directDiffuse *= mix( vec3( 1.0 ), vec3( 1.28, 1.26, 1.1 ) + max( into, 0.0 ) * max( into, 0.0 ) * vec3( 0.3, 0.26, 0.0 ), landGrown );
+		reflectedLight.directDiffuse *= mix( vec3( 1.0 ), ( vec3( 1.28, 1.26, 1.1 ) + max( into, 0.0 ) * max( into, 0.0 ) * vec3( 0.3, 0.26, 0.0 ) ) * landLit, landGrown );
 	}`}`);
   };
   material.customProgramCacheKey = () => `land:${kind}`;

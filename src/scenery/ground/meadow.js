@@ -73,8 +73,8 @@ ${TINT_GLSL}`)
 		lean /= max( length( lean ), 1e-3 );
 		if ( here.a < 0.25 ) {
 			if ( seed.x < 0.6 || here.r < 0.0 ) {
-				at -= lean * ( here.r - 0.02 - 0.3 * seed.y * seed.y );
-				tall = 0.045 + 0.07 * seed.z * seed.w; wide = 0.24 + 0.16 * seed.w;
+				at -= lean * ( here.r - 0.05 - 0.3 * seed.y * seed.y );
+				tall = 0.05 + 0.07 * seed.z * seed.w; wide = 0.11 + 0.10 * seed.w;
 			} else {
 				at -= lean * ( here.a - mix( - 0.36, 0.34, seed.y ) );
 				tall = 0.12 + 0.24 * seed.z * seed.z; wide = 0.42 + 0.3 * seed.w; kind = 1.0 + step( 0.86, seed.w );

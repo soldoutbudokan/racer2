@@ -60,32 +60,52 @@ function rgbOf(h, s, l) {
 }
 
 /**
- * Cut turf from above, blade by blade, the shaded ones at the bottom first. A
- * mower leaves blades a few centimetres long, so close that no earth shows,
- * leaning together in patches a hand or two across.
+ * Cut turf from above, blade by blade, the lowest first. A mower leaves blades
+ * a few centimetres long, so close that no earth shows, but never level: grass
+ * grows in clumps a few fingers across, with dark between them. Alpha is how high the
+ * turf stands at each point, for land.js to look into it at a slant.
  */
 const TURF_M = 2.6;
 function paintTurf() {
-  const S = 1024, N = 190000, px = new Float32Array(S * S * 3), random = makeRandom('turf'), rnd = (a, b) => a + random() * (b - a);
-  const tufts = tiledNoise('turf tufts', 24, 3), lean = tiledNoise('turf lean', 8, 2), patch = tiledNoise('turf patches', 3, 3);
-  const greens = Array.from({ length: 48 }, () => rgbOf(rnd(56, 76), rnd(0.24, 0.38), 0.5)), straws = Array.from({ length: 16 }, () => rgbOf(rnd(42, 56), rnd(0.24, 0.36), 0.62));
-  for (let i = 0; i < px.length; i += 3) { px[i] = 58; px[i + 1] = 60; px[i + 2] = 33; }
+  const S = 1024, N = 210000, CLUMPS = 34, px = new Float32Array(S * S * 4), random = makeRandom('turf'), rnd = (a, b) => a + random() * (b - a);
+  const lean = tiledNoise('turf lean', 8, 2), patch = tiledNoise('turf patches', 3, 3), warp = tiledNoise('turf warp', 46, 2), swell = tiledNoise('turf swell', 5, 2);
+  const greens = Array.from({ length: 48 }, () => rgbOf(rnd(57, 78), rnd(0.26, 0.40), 0.5)), straws = Array.from({ length: 16 }, () => rgbOf(rnd(42, 56), rnd(0.24, 0.36), 0.62));
+  const clumps = Array.from({ length: CLUMPS * CLUMPS }, () => ({ x: random(), y: random(), r: rnd(0.62, 1.0), h: rnd(0.55, 1), tone: rnd(0.9, 1.1) }));
+  // How high the turf stands and which clump a point belongs to.
+  const stand = (x, y) => {
+    const u = x * CLUMPS + (warp(x, y) - 0.5) * 1.3, v = y * CLUMPS + (warp(y, x) - 0.5) * 1.3, cu = Math.floor(u), cv = Math.floor(v);
+    let high = 0, best = null;
+    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+      const c = clumps[((cv + b + CLUMPS) % CLUMPS) * CLUMPS + (cu + a + CLUMPS) % CLUMPS], d = Math.hypot(cu + a + c.x - u, cv + b + c.y - v) / c.r, h = d < 1 ? c.h * Math.sqrt(1 - d * d) : 0;
+      if (h > high) { high = h; best = c; }
+    }
+    return [high * (0.7 + 0.6 * swell(x, y)), best ? best.tone : 0.9];
+  };
+  // Roots first, then every blade in order of its height.
+  const G = 256, grid = Array.from({ length: G * G }, (_, i) => stand((i % G + 0.5) / G, (Math.floor(i / G) + 0.5) / G));
+  const BINS = 96, bins = Array.from({ length: BINS }, () => []);
   for (let i = 0; i < N; i++) {
-    const layer = i / N, x0 = random(), y0 = random(), t = tufts(x0, y0), p = patch(x0, y0), len = rnd(7, 16) * mix(0.75, 1.3, t);
-    const colour = random() < 0.05 + 0.22 * smooth(0.5, 0.78, p) ? straws[i % 16] : greens[i % 48];
-    const light = mix(0.44, 0.8, layer) * mix(0.88, 1.12, smooth(0.3, 0.7, t)) * rnd(0.82, 1.18), bend = rnd(-0.05, 0.05);
-    let a = lean(x0, y0) * TAU * 1.5 + rnd(-0.9, 0.9), x = x0 * S, y = y0 * S;
+    const x = random(), y = random(), [c, tone] = grid[Math.floor(y * G) * G + Math.floor(x * G)], h = clamp(0.06 + 0.66 * c + 0.28 * random());
+    bins[Math.min(BINS - 1, Math.floor(h * BINS))].push(x, y, h, tone);
+  }
+  for (let i = 0; i < px.length; i += 4) { px[i] = 44; px[i + 1] = 46; px[i + 2] = 25; px[i + 3] = 0.04; }
+  let n = 0;
+  for (const bin of bins) for (let i = 0; i < bin.length; i += 4) {
+    const x0 = bin[i], y0 = bin[i + 1], h = bin[i + 2], p = patch(x0, y0), len = rnd(8, 17); n++;
+    const colour = random() < 0.04 + 0.2 * smooth(0.5, 0.78, p) ? straws[n % 16] : greens[n % 48];
+    const light = mix(0.42, 0.84, h) * bin[i + 3] * rnd(0.8, 1.2), bend = rnd(-0.05, 0.05);
+    let a = lean(x0, y0) * TAU * 1.5 + rnd(-1.1, 1.1), x = x0 * S, y = y0 * S;
     for (let k = 0; k < len; k++) {
       x += Math.cos(a); y += Math.sin(a); a += bend;
-      const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, v = light * (0.72 + 0.46 * k / len);
+      const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, t = k / len, v = light * (0.70 + 0.48 * t), up = h * (0.72 + 0.28 * t);
       for (let c = 0; c < 4; c++) {
-        const w = (c & 1 ? fx : 1 - fx) * (c & 2 ? fy : 1 - fy), o = ((((yi + (c >> 1)) & 1023) * S) + ((xi + (c & 1)) & 1023)) * 3;
-        px[o] += (colour[0] * v - px[o]) * w; px[o + 1] += (colour[1] * v - px[o + 1]) * w; px[o + 2] += (colour[2] * v - px[o + 2]) * w;
+        const w = (c & 1 ? fx : 1 - fx) * (c & 2 ? fy : 1 - fy), o = ((((yi + (c >> 1)) & 1023) * S) + ((xi + (c & 1)) & 1023)) * 4;
+        px[o] += (colour[0] * v - px[o]) * w; px[o + 1] += (colour[1] * v - px[o + 1]) * w; px[o + 2] += (colour[2] * v - px[o + 2]) * w; px[o + 3] += (up - px[o + 3]) * w;
       }
     }
   }
   const data = new Uint8Array(S * S * 4);
-  for (let i = 0, o = 0; i < px.length; i += 3, o += 4) { data[o] = px[i]; data[o + 1] = px[i + 1]; data[o + 2] = px[i + 2]; data[o + 3] = 255; }
+  for (let i = 0; i < px.length; i += 4) { data[i] = px[i]; data[i + 1] = px[i + 1]; data[i + 2] = px[i + 2]; data[i + 3] = 255 * clamp(px[i + 3]); }
   return { data, width: S, height: S };
 }
 
@@ -191,7 +211,14 @@ function paintTufts() {
       ctx.fillStyle = hsl(46, 0.7, 0.45); ctx.beginPath(); ctx.ellipse(px, py, r * 0.3, r * 0.2, 0, 0, TAU); ctx.fill();
     }
   });
-  return { data: fillGaps(ctx.getImageData(0, 0, W, C).data, W, C, C), width: W, height: C };
+  // Nor do they all start level: a card that met the ground in a straight line
+  // would look like the edge of a mat. Blades further back begin higher up.
+  const image = ctx.getImageData(0, 0, W, C), feet = tiledNoise('tuft feet', 11, 4);
+  for (let x = 0; x < W; x++) {
+    const k = Math.floor(x / C), u = (x % C) / C, side = Math.abs(u * 2 - 1), foot = C * (0.03 + 0.42 * smooth(0.3, 0.78, feet(u, k / 4 + 0.05)) + 0.16 * side * side);
+    for (let y = 0; y < C; y++) image.data[(y * W + x) * 4 + 3] *= smooth(foot - 5, foot + 5, C - y + (feet(u * 3, 0.6) - 0.5) * 26);
+  }
+  return { data: fillGaps(image.data, W, C, C), width: W, height: C };
 }
 
 // The tile that covers most of the ground, how many metres it spans and its

@@ -11,6 +11,7 @@ import { createStandingShade } from './standingShade.js';
 import { createSkyline } from './skyline.js';
 import { forest } from './scenery/forest/crownLight.js';
 import { meadowReach } from './scenery/ground/meadow.js';
+import { turfDepth } from './scenery/ground/land.js';
 
 /**
  * Colour grade, folded into the tone-mapping function so every path gets it
@@ -356,6 +357,7 @@ export function createScene(canvas) {
     }
     forest.uHandover.value.x = GRAPHICS[preset].trees;
     meadowReach.value = GRAPHICS[preset].grass;
+    turfDepth.value.set(...GRAPHICS[preset].turf);
     const shadowSize = GRAPHICS[preset].shadow;
     if (sun.shadow.mapSize.x !== shadowSize) {
       sun.shadow.map?.dispose(); sun.shadow.map = null;

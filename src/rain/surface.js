@@ -63,8 +63,9 @@ vec2 wetRings( const in vec2 p, const in float t ) {
 // darkens most, so the ground gets more even as well as deeper.
 const SOAK = /* glsl */`
 if ( uWet > 0.0 ) {
+	// Water between the blades takes the pale bloom off and leaves the colour.
 	float grey = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
-	diffuseColor.rgb *= 0.86 * pow( max( grey, 0.02 ) / 0.11, - 0.38 );
+	diffuseColor.rgb = max( mix( vec3( grey ), diffuseColor.rgb, 1.04 ), 0.0 ) * 1.02 * pow( max( grey, 0.02 ) / 0.11, - 0.30 );
 	roughnessFactor = min( roughnessFactor, 0.72 );
 }
 `;

@@ -5,9 +5,9 @@
 // `grass` how far its blades stand up, and `clouds` how many pixels wide the
 // picture of the sky is.
 export const GRAPHICS = {
-  performance: { label: 'Performance', pixelRatio: 0.85, pixels: 1280 * 720, shadow: 1024, trees: 38, grass: 26, clouds: 2048 },
-  balanced: { label: 'Balanced', pixelRatio: 1, pixels: 1600 * 900, shadow: 1024, trees: 56, grass: 42, clouds: 3072 },
-  high: { label: 'High', pixelRatio: 1.5, pixels: 1920 * 1080, shadow: 2048, trees: 72, grass: 58, clouds: 4096 },
+  performance: { label: 'Performance', pixelRatio: 0.85, pixels: 1280 * 720, shadow: 1024, trees: 38, grass: 26, turf: [4, 16], clouds: 2048 },
+  balanced: { label: 'Balanced', pixelRatio: 1, pixels: 1600 * 900, shadow: 1024, trees: 56, grass: 42, turf: [6, 24], clouds: 3072 },
+  high: { label: 'High', pixelRatio: 1.5, pixels: 1920 * 1080, shadow: 2048, trees: 72, grass: 58, turf: [8, 32], clouds: 4096 },
 };
 
 export function renderPixelRatio(width, height, dpr, preset, scale = 1) {
