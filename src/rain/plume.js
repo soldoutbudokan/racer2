@@ -123,7 +123,7 @@ export function createPlumes(soft, uSky) {
       uAhead.value.set(v.x / speed, 0, v.z / speed); uRight.value.set(-uAhead.value.z, 0, uAhead.value.x);
       uRoad.value.addVectors(left.position, right.position).multiplyScalar(0.5).setY(0);
       uFlow.value.set(amount, plume.far, plume.bend, left.position.distanceTo(right.position) / 2);
-      uGrow.value.set((0.45 + 0.55 * amount) * (car.spec?.spray?.lift ?? 1), (uGrow.value.y + 5) % 251);
+      uGrow.value.set((0.45 + 0.55 * amount) * (car.spec?.spray?.lift ?? 1), (uGrow.value.y + 1) % 987);
       const { position, quaternion } = car.pose, lamps = car.visual.lamps?.tail ?? [];
       uGlowAt.value.forEach((glow, i) => {
         if (!lamps[i]) { glow.w = 0; return; }

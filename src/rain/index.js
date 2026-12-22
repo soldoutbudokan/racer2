@@ -213,7 +213,10 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
       soft.uNearFar.value.set(camera.near, camera.far);
       over.uNearFar.value.copy(soft.uNearFar.value);
       finish.mist.uNearFar.value.copy(soft.uNearFar.value);
-      finish.mist.uSpeck.value.set(now * 7.31 % 1, now * 11.17 % 1);
+      // The grain in the mist is somewhere else each frame, and never by the same
+      // step twice, or it slides over the picture like a sheet of glass.
+      const anywhere = (k) => { const v = Math.sin(now * 7919 + k) * 43758.547; return v - Math.floor(v); };
+      finish.mist.uSpeck.value.set(anywhere(0), anywhere(2));
       // Through a long lens there is a hundred metres of wet air before the car.
       // An operator sets the blacks by the car, not by the air.
       const { focus = 0 } = camera.userData, air = focus > 0 ? 0.8 * (1 - Math.exp(-focus / RAIN.visibility)) : 0, c = rainFog.color;
