@@ -71,10 +71,11 @@ void main() {
 	if ( b.w < 1.0 ) { float k = clamp( ( a.w - 1.0 ) / max( a.w - b.w, 1e-3 ), 0.0, 1.0 ); b = mix( a, b, k ); whole *= k; }
 	vec2 from = a.xy / a.w, path = b.xy / b.w - from;
 	float near = 1.0 / a.w, far = 1.0 / b.w;
-	// Stop at the edge of the picture.
+	// Stop at the top of the picture. A little way past its sides things are
+	// taken to go on as they are at the edge: the pictures are clamped there.
 	float limit = 1.0;
 	if ( from.y + path.y > 1.0 ) limit = min( limit, ( 1.0 - from.y ) / path.y );
-	if ( abs( from.x + path.x ) > 1.0 ) limit = min( limit, ( sign( path.x ) - from.x ) / path.x );
+	if ( abs( from.x + path.x ) > 1.6 ) limit = min( limit, ( sign( path.x ) * 1.6 - from.x ) / path.x );
 	limit = clamp( limit, 0.0, 1.0 );
 
 	// How far behind a surface the ray may already be and still count as having
@@ -123,9 +124,8 @@ void main() {
 		// bright pixels here they would only flicker.
 		seen = min( texture2D( tScene, uvEnd ).rgb, vec3( 1.6 ) );
 		reach = clamp( 1.0 - a.w * mix( near, far, hit ), 0.0, 1.0 );
-		// It leaves the picture by degrees, not all at once.
-		vec2 rim = min( uvEnd, 1.0 - uvEnd );
-		seen = mix( seen, round_, 0.75 * smoothstep( 0.09, 0.0, rim.x ) );
+		// The further past the edge, the less that is worth.
+		seen = mix( seen, round_, 0.75 * smoothstep( 0.04, 0.30, max( - uvEnd.x, uvEnd.x - 1.0 ) ) );
 	} else {
 		// Lost sight of, or gone off the picture, before it met anything. What
 		// hid it or stands at the edge there is likely to go on: a wood, a street
