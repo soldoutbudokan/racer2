@@ -1,6 +1,7 @@
 import { bell, clamp01, curve, cut, ease, heightOf, hump, join, mix, outline, Skin, tucked } from './clay.js';
 import { fine, FINISH } from './kit.js';
 import { cockpit, pipe, ring, Shell } from './shell.js';
+import { fitWiper } from './wetSkin.js';
 
 // A front-engined GT3 coupe: long bonnet between tall wings, cabin well back,
 // box flares, swan-necked wing.
@@ -138,7 +139,7 @@ export function build() {
 
   // Mirrors, wiper, aerial, bonnet pins, roof vent.
   car.mirrors([0.975, 0.57, 0.40], [0.74, 0.495, 0.44], { turn: [0, -0.12, 0.06] });
-  kit.tube([[0.06, 0.437, 0.79], [0.30, 0.515, 0.62], [0.42, 0.60, 0.455]], 0.007, FINISH.black, { sides: 5 });
+  fitWiper(car, top, 'screen', { feet: [0], y: 0.455, reach: 0.56, inner: 0.10, from: 12, to: 168 });
   kit.rod(0.004, 0.20, FINISH.black, { at: [0.0, 0.93, -0.62], turn: [-0.35, 0, 0] }, 5);
   kit.box([0.20, 0.035, 0.16], FINISH.carbon, { at: [0, 0.852, -0.12], turn: [0.06, 0, 0] });
   car.inside();

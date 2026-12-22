@@ -1,6 +1,7 @@
 import { bell, clamp01, curve, cut, ease, hump, join, mix, outline, Skin, tucked } from './clay.js';
 import { fine, FINISH } from './kit.js';
 import { cockpit, pipe, Shell } from './shell.js';
+import { fitWiper } from './wetSkin.js';
 
 // A big-engined fastback of the late sixties, prepared for the track: long flat
 // bonnet, upright nose, hips over the back wheels, roof running to a ducktail.
@@ -89,7 +90,7 @@ export function build() {
   // Louvres over the quarter windows.
   for (let i = 0; i < 4; i++) kit.box([0.014, 0.225 - i * 0.034, 0.055], FINISH.black, { at: [0.705 - i * 0.006, 0.605 - i * 0.010, -0.605 - i * 0.088], turn: [0, 0.55, -0.40], both: true });
   car.mirrors([0.895, 0.555, 0.42], [0.755, 0.475, 0.44], { size: [0.062, 0.050, 0.085], square: 0.85 });
-  for (const s of [1, -1]) kit.tube([[s * 0.16 + 0.08, 0.445, 0.70], [s * 0.05 + 0.20, 0.53, 0.55], [s * 0.05 + 0.26, 0.62, 0.40]], 0.006, FINISH.steel, { sides: 5 });
+  fitWiper(car, top, 'screen', { feet: [0.48, -0.06], y: 0.440, reach: 0.50, inner: 0.12, from: 173, to: 86 });
   kit.plate([[-0.60, -2.0], [0.60, -2.0], [0.55, -2.34], [-0.55, -2.34]], 0.01, (u, v, w) => [u, -0.15 + 0.10 * ease(-2.0, -2.4, v) + w, v], FINISH.satin);
   car.inside();
   cockpit(kit, { x: 0.34, floor: -0.16, seat: -0.45, dash: 0.30, sill: 0.40, roof: 0.80, width: 0.62, back: -1.05, hoop: -0.85, helmet: FINISH.yellow });

@@ -2,6 +2,7 @@ import { bell, clamp01, curve, cut, ease, frontOf, heightOf, hump, join, mix, ou
 import { fine, FINISH } from './kit.js';
 import { patchUv } from './livery.js';
 import { cockpit, pipe, ring, Shell } from './shell.js';
+import { fitWiper } from './wetSkin.js';
 
 // A mid-engined hypercar: the cabin a bubble pushed far forward, tall front
 // wings, doors scooped out to feed the engine, a wide flat tail.
@@ -108,7 +109,7 @@ export function build() {
   for (const x of [0.40]) kit.plate([[-1.93, 0.43], [-2.02, 0.655], [-2.17, 0.672], [-2.13, 0.43]], 0.014, (u, v, w) => [x + w, v, u], FINISH.carbon, { both: true });
 
   car.mirrors([0.955, 0.500, 0.74], [0.665, 0.420, 0.80], { size: [0.090, 0.040, 0.050], square: 0.5, patch: 'second' });
-  kit.tube([[0.05, 0.300, 1.115], [0.22, 0.395, 0.94], [0.27, 0.505, 0.72]], 0.007, FINISH.black, { sides: 5 });
+  fitWiper(car, top, 'screen', { feet: [0], y: 0.315, reach: 0.60, inner: 0.12, from: 33, to: 147 });
   paint.pebble([0.120, 0.050, 0.24], 0.55, dark, { at: [0, 0.742, -0.46] }, 18); kit.pebble([0.098, 0.032, 0.010], 0.5, FINISH.hole, { at: [0, 0.752, -0.242] }, 12);
   car.inside();
   cockpit(kit, { x: 0.31, floor: -0.20, seat: -0.10, dash: 0.62, sill: 0.33, roof: 0.70, width: 0.58, back: -0.68, hoop: -0.52, helmet: FINISH.gold });

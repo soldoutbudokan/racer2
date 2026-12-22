@@ -4,6 +4,7 @@ import { skyline, STEEPEST } from '../skyline.js';
 import { storm, STORM_SKY_GLSL, wet } from '../rain/shared.js';
 import { thin } from '../scenery/thin.js';
 import { SHEET_GLSL } from './livery.js';
+import { SWEPT_GLSL, WET_SKIN_GLSL, WIPER_VERTEX, wiperUniforms } from './wetSkin.js';
 
 /**
  * What a car is seen by: paint, glass, bolt-on parts.
@@ -37,7 +38,7 @@ uniform vec3 uRoadSun, uRoadSky;
 uniform vec2 uStandLight;           // from the sun, from the sky
 uniform vec2 uFoot;                 // half the width and length of the car
 uniform float uStorm, uPlace, uWet;
-varying vec3 vCarAt;                // in the car's own frame, wheel centres at y 0
+varying vec3 vCarAt, vCarN;         // in the car's own frame, wheel centres at y 0
 varying vec3 vAhead;                // the car's nose, in the world
 ${STORM_SKY_GLSL}
 ${CLEAR_SKY_GLSL}
@@ -65,10 +66,13 @@ vec3 carSees( const in vec3 dir ) {
 }
 // How much sky a spot low on the car can see.
 float carOpen( const in vec3 n ) { return mix( 0.30, 1.0, smoothstep( - 0.85, 0.45, n.y + clamp( vCarAt.y, - 0.4, 0.4 ) * 0.9 ) ); }
+${WET_SKIN_GLSL}
+// A tilt of the skin, from the car's frame to the camera's.
+vec3 tilted( const in vec3 t ) { vec3 ahead = normalize( vAhead ); return ( viewMatrix * vec4( normalize( vec3( ahead.z, 0.0, - ahead.x ) ) * t.x + vec3( 0.0, t.y, 0.0 ) + ahead * t.z, 0.0 ) ).xyz; }
 `;
-const VERTEX = (s, pars = '', body = '') => s.replace('#include <common>', `#include <common>\nvarying vec3 vCarAt; varying vec3 vAhead;${pars}`)
-  .replace('#include <begin_vertex>', `#include <begin_vertex>\nvCarAt = position; vAhead = modelMatrix[ 2 ].xyz;${body}`);
-const shares = (place) => ({ ...skyLook, ...storm, ...around, ...place, tSkyline: skyline, uWet: wet.uWet });
+const VERTEX = (s, pars = '', body = '') => s.replace('#include <common>', `#include <common>\nvarying vec3 vCarAt, vCarN, vAhead;${pars}`)
+  .replace('#include <begin_vertex>', `#include <begin_vertex>\nvCarN = normal; vAhead = modelMatrix[ 2 ].xyz;${body}\nvCarAt = transformed;`);
+const shares = (place) => ({ ...skyLook, ...storm, ...around, ...place, tSkyline: skyline, uWet: wet.uWet, uPixel: thin.uPixel });
 
 /** What the materials of one car share: where it is on the lap (-1: in a studio) and its size. */
 export const carPlace = (width = 1, length = 2.3) => ({ uPlace: { value: -1 }, uFoot: { value: new THREE.Vector2(width, length) } });
@@ -81,9 +85,9 @@ export function paintMaterial(map, place, flake = 0) {
   const m = new THREE.MeshPhysicalMaterial({ map, roughness: 0.46, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 0.55, side: THREE.DoubleSide, shadowSide: THREE.BackSide });
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, shares(place), { uFlake: { value: flake } });
-    shader.vertexShader = VERTEX(shader.vertexShader, ' varying vec3 vCarN;', ' vCarN = normal;');
+    shader.vertexShader = VERTEX(shader.vertexShader);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${PARS}\nvarying vec3 vCarN; uniform float uFlake;`)
+      .replace('#include <common>', `#include <common>\n${PARS}\nuniform float uFlake;`)
       .replace('#include <map_pars_fragment>', `#include <map_pars_fragment>\n${SHEET_GLSL}`)
       .replace('#include <map_fragment>', /* glsl */`
 	vec4 ink = vMapUv.x < 0.0 ? carSheet( normalize( vCarN ), vCarAt ) : texture2D( map, vMapUv );
@@ -101,6 +105,17 @@ export function paintMaterial(map, place, flake = 0) {
 		vec3 spot = vCarAt * 520.0; float near = 1.0 - smoothstep( 0.4, 1.4, length( fwidth( spot ) ) );
 		if ( near > 0.0 ) { vec3 q = fract( floor( spot ) * vec3( 0.1031, 0.1030, 0.0973 ) ); q += dot( q, q.yxz + 33.33 ); normal = normalize( normal + ( fract( ( q.xxy + q.yxx ) * q.zyx ) - 0.5 ) * 0.34 * uFlake * near * gloss ); }
 	}`)
+      .replace('#include <clearcoat_normal_fragment_maps>', /* glsl */`#include <clearcoat_normal_fragment_maps>
+	vec4 rained = vec4( 0.0 );
+	if ( uWet > 0.0 && gl_FrontFacing ) { rained = rainedOn( normalize( vCarN ), 1.0, length( vViewPosition ) );
+		// A bead is a lens: the side toward you gathers the light, the far side has none.
+		vec3 lean = tilted( rained.xyz ); clearcoatNormal = normalize( clearcoatNormal + lean * 0.30 ); diffuseColor.rgb *= 1.0 + 0.42 * dot( lean, normalize( vViewPosition ) ); }`)
+      .replace('#include <opaque_fragment>', /* glsl */`
+	if ( uWet > 0.0 ) {
+		float edge = 1.0 - saturate( dot( nonPerturbedNormal, normalize( vViewPosition ) ) );
+		outgoingLight += mix( uStormHigh, uStormLow, 0.7 ) * rained.w * ( 0.13 + 0.30 * edge * edge * edge );
+	}
+	#include <opaque_fragment>`)
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= gl_FrontFacing ? mix( 0.16, 1.0, gloss ) : 0.0;\nif ( uWet > 0.0 && gl_FrontFacing ) material.clearcoat = max( material.clearcoat, 0.6 );')
       .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace(
         'clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );',
@@ -112,23 +127,37 @@ export function paintMaterial(map, place, flake = 0) {
   return m;
 }
 
-/** Windows and lamp covers: dark or clear, mirroring the world by Fresnel's law. */
-export function glassMaterial(place) {
+/** Windows and lamp covers: dark or clear, mirroring the world by Fresnel's law. The wipers are drawn with them. */
+export function glassMaterial(place, wiper = null) {
   const m = new THREE.MeshPhysicalMaterial({ color: 0x04060a, roughness: 0.08, transparent: true, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false, envMapIntensity: 0.5 });
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, shares(place));
-    shader.vertexShader = VERTEX(shader.vertexShader, '\nattribute float tint; varying float vTint;', ' vTint = tint;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${PARS}\nvarying float vTint;`)
+    Object.assign(shader.uniforms, shares(place), wiperUniforms(wiper));
+    shader.vertexShader = VERTEX(shader.vertexShader, `\nattribute float tint; varying float vTint;${WIPER_VERTEX.pars}`, ` vTint = tint; ${WIPER_VERTEX.position}`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${WIPER_VERTEX.normal}`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${PARS}\n${SWEPT_GLSL}\nvarying float vTint, vThin;`)
       .replace('#include <opaque_fragment>', /* glsl */`
-		vec3 dir = inverseTransformDirection( reflect( - geometryViewDir, geometryNormal ), viewMatrix );
-		float facing = saturate( dot( geometryNormal, geometryViewDir ) ), share = 0.075 + 0.925 * pow( 1.0 - facing, 5.0 );
-		#ifdef ENVMAP_TYPE_CUBE_UV
-			vec3 seen = uPlace < 0.0 ? textureCubeUV( envMap, dir, 0.05 ).rgb * envMapIntensity : carSees( dir );
-		#else
-			vec3 seen = carSees( dir );
-		#endif
-		diffuseColor.a = 1.0 - ( 1.0 - vTint ) * ( 1.0 - share );
-		outgoingLight = ( seen * share + reflectedLight.directSpecular + diffuse * vTint * 0.2 ) / diffuseColor.a;
+		if ( vTint > 2.5 ) {
+			outgoingLight = vec3( 0.010 ) + reflectedLight.directSpecular * 0.2; diffuseColor.a = vThin;
+		} else {
+			vec4 rained = vec4( 0.0 ); float hides = vTint;
+			vec3 faced = geometryNormal;
+			if ( uWet > 0.0 ) { rained = rainedOn( normalize( vCarN ), leftWet(), length( vViewPosition ) ); faced = normalize( faced + tilted( rained.xyz ) * 0.7 ); }
+			vec3 dir = inverseTransformDirection( reflect( - geometryViewDir, faced ), viewMatrix );
+			float facing = saturate( dot( faced, geometryViewDir ) ), share = 0.075 + 0.925 * pow( 1.0 - facing, 5.0 );
+			#ifdef ENVMAP_TYPE_CUBE_UV
+				vec3 seen = uPlace < 0.0 ? textureCubeUV( envMap, dir, 0.05 ).rgb * envMapIntensity : carSees( dir );
+			#else
+				vec3 seen = carSees( dir );
+			#endif
+			vec3 pale = vec3( 0.0 );
+			if ( uWet > 0.0 ) {
+				// Both faces of the glass and the water on it send light back.
+				share = 0.12 + 0.88 * pow( 1.0 - facing, 3.6 ); hides = mix( hides, 0.9, 0.5 * saturate( rained.w ) );
+				pale = mix( uStormHigh, uStormLow, 0.75 ) * rained.w * 0.26;
+			}
+			diffuseColor.a = 1.0 - ( 1.0 - hides ) * ( 1.0 - share );
+			outgoingLight = ( seen * share + pale + reflectedLight.directSpecular + diffuse * hides * 0.2 ) / diffuseColor.a;
+		}
 		#include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => 'car-glass';

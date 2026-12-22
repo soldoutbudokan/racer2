@@ -1,6 +1,7 @@
 import { clamp01, curve, cut, ease, heightOf, hump, join, mix, outline, Skin } from './clay.js';
 import { fine, FINISH } from './kit.js';
 import { cockpit, pipe, ring, Shell } from './shell.js';
+import { fitWiper } from './wetSkin.js';
 
 // A rally hatchback: short, tall and square, on fat bolted-on arches, with a
 // lamp pod on the nose and a wing over the back window.
@@ -106,7 +107,7 @@ export function build() {
   for (const s of [0.25]) kit.plate([[-1.44, 0.89], [-1.52, 1.04], [-1.68, 1.03], [-1.66, 0.86]], 0.012, (u, v, w) => [s + w, v, u], FINISH.carbon, { both: true });
 
   car.mirrors([0.915, 0.60, 0.50], [0.77, 0.545, 0.53], { size: [0.085, 0.065, 0.055], square: 0.5 });
-  for (const s of [1, -1]) kit.tube([[s * 0.10 + 0.05, 0.49, 0.90], [s * 0.05 + 0.22, 0.60, 0.72], [s * 0.05 + 0.28, 0.70, 0.555]], 0.007, FINISH.black, { sides: 5 });
+  fitWiper(car, top, 'screen', { feet: [0.50, -0.04], y: 0.500, reach: 0.56, inner: 0.12, from: 173, to: 84 });
   kit.rod(0.004, 0.34, FINISH.black, { at: [0.0, 1.11, -1.15], turn: [-0.6, 0, 0] }, 5);
   kit.add(ring(0.034, 0.009), FINISH.yellow, { at: [0.40, 0.095, -1.93] });
   kit.add(ring(0.034, 0.009), FINISH.yellow, { at: [-0.62, -0.16, 1.915] });

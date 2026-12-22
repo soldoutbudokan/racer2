@@ -41,8 +41,8 @@ varying float vRange;
 void main() {
 	float r = length( vAt );
 	if ( r > 1.0 ) discard;
-	// A hot core and a long thin skirt, like a lamp seen through wet air.
-	float glow = 0.055 / ( r * r + 0.045 ) - 0.0526;
+	// A hot core no bigger than the lamp and a thin skirt, for the air is wet.
+	float glow = 1.5 * exp( - r * r * 90.0 ) + 0.018 / ( r * r + 0.05 ) - 0.0171;
 	#ifdef SOFT
 		float z = texture2D( tDepth, gl_FragCoord.xy * uTexel ).x;
 		float behind = uNearFar.x * uNearFar.y / ( uNearFar.y - z * ( uNearFar.y - uNearFar.x ) );
@@ -133,8 +133,8 @@ export function createLamps(soft) {
         uniforms.uLampGlow.value[i].set(c.r * streak, c.g * streak * (head ? 0.88 : 1), c.b * streak * (head ? 0.64 : 1), seen);
         uniforms.uLampTint.value[i].set(c.r, c.g, c.b, 1);
         uniforms.uLampAim.value[i].set(l.ax, l.ay, l.az, (l.kind === 'head' ? 0.55 : l.single ? 1.7 : 0.5) * l.strength);
-        aLamp.array.set([l.x, l.y, l.z, (l.kind === 'head' ? 0.55 : 0.5) * (0.6 + 0.4 * seen)], i * 4);
-        aTint.array.set([c.r, c.g, c.b, (l.kind === 'head' ? 0.42 : 0.42) * seen], i * 4);
+        aLamp.array.set([l.x, l.y, l.z, (l.kind === 'head' ? 0.52 : 0.46) * (0.6 + 0.4 * seen)], i * 4);
+        aTint.array.set([c.r, c.g, c.b, (l.kind === 'head' ? 0.50 : 0.62) * seen], i * 4);
       }
       uniforms.uLampCount.value = n;
       geometry.instanceCount = n;
