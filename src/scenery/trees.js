@@ -82,7 +82,7 @@ export function scatterTrees(group, frames, { type = 'broadleaf', count = 600, b
     && fromTrack(x, z) >= nearMin + margin && !onBuilt(x, z, 7) && (!terrain || terrain.slope(x, z) <= wood.steepest);
 
   const trees = species.map((s, i) => ({ ...s, i })).filter((s) => !s.under), bushes = species.map((s, i) => ({ ...s, i })).filter((s) => s.under);
-  const choose = (list) => { let r = rand() * list.reduce((sum, s) => sum + s.share, 0); return (list.find((s) => (r -= s.share) <= 0) ?? list[0]).i; };
+  const choose = (list, by = (s) => s.share) => { let r = rand() * list.reduce((sum, s) => sum + by(s), 0); return (list.find((s) => (r -= by(s)) <= 0) ?? list[0]).i; }, alone = (s) => s.alone ?? s.share;
   const named = (name) => species.findIndex((s) => s.name === name);
 
   const sites = [], normal = new THREE.Vector3();
@@ -139,7 +139,7 @@ export function scatterTrees(group, frames, { type = 'broadleaf', count = 600, b
       if (!allowed(x, z, 6)) continue;
       if (row) { stand(x, z, named('poplar'), { size: rnd(0.8, 1.0), tint, crowd: 0.1 }); continue; }
       stand(x, z, rand() < 0.7 ? named('thorn') : named('hazel'), { size: rnd(0.55, 0.95), tint, crowd: 0.15 });
-      if (s > tree) { stand(x, z, choose(trees), { size: rnd(0.6, 0.95), tint }); tree += rnd(24, 60); }
+      if (s > tree) { stand(x, z, choose(trees, alone), { size: rnd(0.6, 0.95), tint }); tree += rnd(24, 60); }
     }
   }
   if (hedges.length) {
@@ -148,7 +148,7 @@ export function scatterTrees(group, frames, { type = 'broadleaf', count = 600, b
   }
   for (let k = 0; k < count * 0.022; k++) {
     const x = rnd(bounds.minX, bounds.maxX), z = rnd(bounds.minZ, bounds.maxZ);
-    if (allowed(x, z, 4)) stand(x, z, choose(trees), { size: rnd(0.8, 1.2), tint: standTint(wood.tints) });
+    if (allowed(x, z, 4)) stand(x, z, choose(trees, alone), { size: rnd(0.8, 1.2), tint: standTint(wood.tints) });
   }
 
   // Nearest the track first: that is front to back from where the cameras are,
