@@ -13,8 +13,10 @@ import { SUN_DIR } from './sun.js';
 import { placeOnLap } from './surfaces.js';
 
 const FAR = 235, OVERLAP = 30;        // m: the longest a post watches, and what two posts share
-const WIDTH = 12.5;                   // m of the scene across the picture, where the car is
-const LONGEST = 7.5, WIDEST = 46;     // degrees, bottom to top
+const WIDTH = [9.6, 12.5];            // m of the scene across the picture where the car is: seen from its nose or tail, and from its side
+const LONGEST = 3.2, WIDEST = 46;     // degrees, bottom to top
+const LOW = 0.09;                     // how far below the middle the car is held, of the picture's height: what is behind it is worth more than the road before it
+const WIDER = Math.tan(THREE.MathUtils.degToRad(LONGEST / 2)) * 1.96;      // half of what the longest lens still takes in, for a metre away
 const FASTEST_PAN = 1.25;             // rad/s
 const SHUTTER = 1 / 140;              // s it stays open
 
@@ -54,7 +56,7 @@ export function planPosts(track) {
       const car = at(Math.floor(s / total * n)).pos, dx = car.x - p.x, dz = car.z - p.z, d = Math.hypot(dx, dz); if (d < 12) continue;
       all++;
       let big = 0;
-      for (const [x, z] of p.boards) { const bx = x - p.x, bz = z - p.z, along = (bx * dx + bz * dz) / d; if (along > 0.5 && along < 0.75 * d && Math.abs(bx * dz - bz * dx) / d < 0.8 + along * WIDTH * 0.55 / d) big = Math.max(big, Math.min(1, 1.6 * d / (along * WIDTH))); }
+      for (const [x, z] of p.boards) { const bx = x - p.x, bz = z - p.z, along = (bx * dx + bz * dz) / d; if (along > 0.5 && along < 0.75 * d && Math.abs(bx * dz - bz * dx) / d < 0.8 + along * Math.max(WIDTH[1] * 0.55 / d, WIDER)) big = Math.max(big, Math.min(1, 1.6 * d / (along * WIDTH))); }
       shut += big;
     }
     return shut / Math.max(1, all);
@@ -136,12 +138,14 @@ export function createTvCamera(camera, poses = null) {
     if (fresh) look.copy(aim);
     else look.add(moved).lerp(aim, 1 - Math.exp(-dt / 0.3));
     const far = Math.max(4, Math.hypot(look.x - post.x, look.y - post.y, look.z - post.z));
-    const want = Math.min(WIDEST, Math.max(LONGEST, THREE.MathUtils.radToDeg(2 * Math.atan(WIDTH / (2 * camera.aspect * far)))));
+    const { tan } = track.frames[Math.floor(s / total * track.frames.length) % track.frames.length], side = Math.abs(tan.x * (look.z - post.z) - tan.z * (look.x - post.x)) / far;
+    const wide = THREE.MathUtils.lerp(...WIDTH, Math.min(1, side * 1.25)), want = Math.min(WIDEST, Math.max(LONGEST, THREE.MathUtils.radToDeg(2 * Math.atan(wide / (2 * camera.aspect * far)))));
     camera.fov = fresh ? want : camera.fov * (want / camera.fov) ** (1 - Math.exp(-dt / 0.35));
     camera.updateProjectionMatrix();
     camera.userData.focus = far;       // metres (longLens.js)
     camera.position.set(post.x, post.y, post.z);
     camera.lookAt(look);
+    camera.rotateX(LOW * THREE.MathUtils.degToRad(camera.fov));
     // A hand on the pan bar: always a little on the move, less with a long lens.
     const sway = camera.fov * 0.00009;
     camera.rotateY(sway * (Math.sin(clock * 1.7) + 0.6 * Math.sin(clock * 4.1 + 1) + 0.22 * Math.sin(clock * 11.3 + 2)));
