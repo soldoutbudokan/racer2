@@ -179,7 +179,7 @@ float landGrown = 1.0, landLit = 1.0, sidelong = 0.0, landPool = 0.0;
 	float bed = at.g + ragged * 1.1, stones = smoothstep( -0.05, 0.12, bed - smoothstep( 1.0, 2.0, tall ) * 0.25 );
 	stones = max( stones, smoothstep( -1.1, 0.0, bed ) * step( 0.74, grit.g ) );
 	vec2 far = p / 0.62;
-	vec3 gravel = uStone * ( 0.5 + 0.72 * texture2D( gritMap, far ).g ) * ( 0.86 + 0.28 * drift.b ) * ( 1.0 + 0.06 * sin( at.g * 11.0 + drift.a * 5.0 ) );
+	vec3 gravel = uStone * ( 0.5 + 0.72 * texture2D( gritMap, far ).g ) * ( 0.86 + 0.28 * drift.b ) * ( 1.0 + 0.06 * sin( at.g * 11.0 + drift.a * 5.0 ) ) * mix( 1.0, 0.50, uWet );
 	colour = mix( colour, gravel, stones );
 
 	// Close in under the barrier it is dark, and nothing keeps it clear.

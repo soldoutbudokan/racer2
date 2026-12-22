@@ -70,7 +70,13 @@ void main() {
 	// Rain and haze between here and there take the shapes away.
 	float shown = exp( - seen / 9500.0 ), lit = pow( light / MEAN, 1.2 );
 	lit /= 1.0 + 0.30 * max( lit - 1.0, 0.0 );
-	result = vec4( vec3( mix( 1.0, lit, shown ) * 0.5 ), 1.0 );
+	lit = mix( 1.0, lit, shown );
+	// Here and there it comes down harder: a grey curtain hangs from the cloud to
+	// the ground, drawn out sideways by the wind. It hides the lumps behind it.
+	float slant = at.x + 0.09 * at.y, fall = textureLod( tVolume, vec3( slant * 5.0, 0.17, 0.5 ), 0.0 ).b, threads = textureLod( tVolume, vec3( slant * 41.0, 0.03 * at.y, 0.21 ), 0.0 ).r;
+	float curtain = smoothstep( 0.47, 0.66, fall ) * smoothstep( 0.70, 0.36, at.y );
+	lit = mix( lit, 0.76 + 0.30 * ( threads - 0.5 ), 0.80 * curtain ) * ( 1.0 + 0.06 * smoothstep( 0.45, 0.28, fall ) * smoothstep( 0.55, 0.10, at.y ) );
+	result = vec4( vec3( lit * 0.5 ), 1.0 );
 }`;
 
 /** @returns {THREE.Texture} dispose() of it frees everything */

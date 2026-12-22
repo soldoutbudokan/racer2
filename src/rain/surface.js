@@ -68,7 +68,7 @@ vec3 wetDrops( const in vec2 p, const in float t, const in vec2 toEye, const in 
 const SOAK = /* glsl */`
 if ( uWet > 0.0 ) {
 	float grey = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
-	diffuseColor.rgb = max( mix( vec3( grey ), diffuseColor.rgb, 0.84 ), 0.0 ) * 1.08 * pow( max( grey, 0.02 ) / 0.11, - 0.06 );
+	diffuseColor.rgb = max( mix( vec3( grey ), diffuseColor.rgb, 0.86 ), 0.0 ) * vec3( 0.80, 0.84, 0.86 ) * pow( max( grey, 0.02 ) / 0.11, - 0.10 );
 	roughnessFactor = min( roughnessFactor, 0.60 );
 }
 `;

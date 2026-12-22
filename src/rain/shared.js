@@ -17,6 +17,7 @@ export const CAR_ORDER = GROUND_ORDER - 0.5;
 export const storm = {
   tStormNoise: { value: null },
   tDeck: { value: null },                             // the cloud's underside (deck.js)
+  uDeckTurn: { value: 0 },                            // and how far round it is turned over this circuit
   uStormLow: { value: new THREE.Color(0x9aa3a8) },    // at the horizon; also the fog colour
   uStormHigh: { value: new THREE.Color(0x4f585f) },   // straight up
   uStormTime: { value: 0 },
@@ -58,9 +59,10 @@ vec3 stormLight( const in vec3 dir ) { return mix( uStormLow, uStormHigh, 1.0 - 
 `;
 export const STORM_SKY_GLSL = /* glsl */`
 uniform sampler2D tDeck;
+uniform float uDeckTurn;
 ${STORM_LIGHT_GLSL}
 vec3 stormSky( const in vec3 dir, const in float detail ) {
-	float lit = texture2D( tDeck, vec2( atan( dir.x, dir.z ) * 0.15915494, sqrt( max( dir.y, 0.0 ) ) ) ).r * 2.0;
+	float lit = texture2D( tDeck, vec2( atan( dir.x, dir.z ) * 0.15915494 + uDeckTurn, sqrt( max( dir.y, 0.0 ) ) ) ).r * 2.0;
 	// Bluer where it is thick, as rain clouds are.
 	return stormLight( dir ) * mix( vec3( 1.0 ), lit * mix( vec3( 0.975, 0.995, 1.025 ), vec3( 1.015, 1.0, 0.98 ), smoothstep( 0.6, 1.5, lit ) ), detail );
 }

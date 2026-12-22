@@ -98,7 +98,7 @@ function aerialFogChunks(sunColor) {
 		uniform float fogNear;
 		uniform float fogFar;
 	#endif
-	float rainOnLand( const in float metres ) { return 1.0 - 0.17 * smoothstep( 140.0, 950.0, metres ) + 0.11 * smoothstep( 1000.0, 2600.0, metres ); }
+	float rainOnLand( const in float metres ) { return 1.0 - 0.22 * smoothstep( 140.0, 900.0, metres ) + 0.08 * smoothstep( 1000.0, 3000.0, metres ); }
 	const vec3 AERIAL_SUN_DIR = ${v3(SUN_DIR)};
 	const vec2 AERIAL_SUN_FLAT = vec2( ${flat.x.toFixed(5)}, ${flat.y.toFixed(5)} );
 	const vec3 AERIAL_SUN_COLOR = ${c3(sunColor)};

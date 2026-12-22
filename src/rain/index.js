@@ -175,6 +175,9 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     fitTrack(next) {
       track = next;
       wet.uWetHigh.value = next?.closedIn ?? 0.16;
+      // The same cloud, but no two circuits are under the same side of it.
+      let far = 7; for (const c of next?.id ?? '') far = (far * 31 + c.charCodeAt(0)) % 997;
+      storm.uDeckTurn.value = far / 997;
       apply();
       this.clear();
     },
