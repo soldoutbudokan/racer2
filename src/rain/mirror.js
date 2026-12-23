@@ -176,8 +176,12 @@ void main() {
 		}
 	}
 	if ( uSprayOn > 0.5 ) {
-		// Last frame's spray stands between the road and whatever was hit.
-		vec4 mist = texture2D( tSpray, clamp( uvEnd, 0.0, 0.995 ) ) * sprayed;
+		// Last frame's spray stands between the road and whatever was hit. The ray
+		// goes all the way up through it, so what glows low down, by a tail lamp,
+		// counts as well as what hangs in front of the far end.
+		vec2 start = from * 0.5 + 0.5;
+		vec4 mist = ( 0.5 * texture2D( tSpray, clamp( uvEnd, 0.0, 0.995 ) ) + 0.2 * texture2D( tSpray, clamp( mix( start, uvEnd, 0.12 ), 0.0, 0.995 ) )
+			+ 0.3 * texture2D( tSpray, clamp( mix( start, uvEnd, 0.35 ), 0.0, 0.995 ) ) ) * sprayed;
 		seen = seen * exp( - mist.a ) + mist.rgb * ( mist.a > 1e-3 ? ( 1.0 - exp( - mist.a ) ) / mist.a : 0.0 );
 	}
 	gl_FragColor = vec4( seen, max( reach, 0.004 ) );
