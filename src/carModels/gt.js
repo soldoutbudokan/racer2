@@ -1,6 +1,6 @@
 import { bell, clamp01, curve, cut, ease, heightOf, hump, join, mix, outline, Skin, tucked } from './clay.js';
 import { fine, FINISH } from './kit.js';
-import { cockpit, pipe, ring, Shell } from './shell.js';
+import { cockpit, pipe, ring, Shell, slats } from './shell.js';
 import { fitWiper } from './wetSkin.js';
 
 // A front-engined GT3 coupe: long bonnet between tall wings, cabin well back,
@@ -114,7 +114,7 @@ export function build() {
   for (const [y, z] of [[-0.10, 2.02], [0.045, 1.96]]) kit.plate([[0, 0], [0.095, -0.05], [0.10, -0.24], [0, -0.25]], 0.007, (u, v, w) => [0.90 + u + (v < -0.1 ? 0.045 : 0), y + w - v * 0.32, z + v], FINISH.carbon, { both: true });
   kit.plate([[0.80, 0.93], [1.015, 0.90], [0.985, 0.0], [1.02, -0.90], [0.80, -0.93]], 0.014, (u, v, w) => [u, -0.27 + w, v], FINISH.satin, { both: true });
   // Louvres in the bonnet vents, a vane in the side vents.
-  for (let i = 0; i < 4; i++) kit.box([0.27, 0.006, 0.055], FINISH.carbon, { at: [0.315, 0.394 + (1.1 - i * 0.075) * -0.02 + 0.016, 1.275 - i * 0.072], turn: [0.45, 0, 0], both: true });
+  slats(kit, ABOVE.vent, heightOf(solid), [1.275, 1.215, 1.155, 1.095]);
   kit.box([0.075, 0.33, 0.010], FINISH.carbon, { at: [0.885, 0.03, 0.835], turn: [0.24, 0.35, 0], both: true });
   for (const z of [0.60, 0.50]) kit.add(pipe(0.036, 0.10), FINISH.steel, { at: [0.95, -0.212, z], turn: [0, 0, Math.PI / 2], both: true });
 

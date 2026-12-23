@@ -137,6 +137,22 @@ export const ring = (r, t) => new TorusGeometry(r, t, 6, 16);
 /** The same stuff with less light on it: `light`, a share, by height. */
 const inShade = (look, light) => (light ? (_, p) => { const k = light(p.y); return { ...look, color: look.color.map((c) => c * k) }; } : look);
 
+/**
+ * Slats across a vent in the bonnet, `at` metres along the car, each as wide as
+ * the vent is where it lies, with its rear edge up. They stay just under the
+ * skin: standing proud, they cut steps into whatever is painted beside the vent
+ * for anyone who sees the car from the side.
+ */
+export function slats(kit, vent, height, at) {
+  const half = 0.025, lift = 0.012, under = 0.004;
+  for (const z of at) {
+    const fits = Array.from({ length: 200 }, (_, i) => i * 0.005).filter((x) => [-half, 0, half].every((v) => vent.distance(x, z + v) < -0.006));
+    if (!fits.length) continue;
+    const a = fits[0], b = fits[fits.length - 1];
+    kit.plate([[a, -half], [b, -half], [b, half], [a, half]], 0.005, (u, v, w) => [u, height(u, z + v) - under - lift * (1 + v / half) + w, z + v], FINISH.carbon, { both: true });
+  }
+}
+
 /** A driver in helmet and harness, seated with the hips at `at`. `light` as for inShade. */
 export function driver(kit, [x, y, z], { helmet = FINISH.white, band = FINISH.dark, suit = FINISH.dark, lean = 0.42, light = null } = {}) {
   const head = { at: [x, y + 0.66, z - 0.20], scale: [0.92, 1.02, 1.12] };

@@ -1,7 +1,7 @@
 import { bell, clamp01, curve, cut, ease, frontOf, heightOf, hump, join, mix, outline, Skin, tucked } from './clay.js';
 import { fine, FINISH } from './kit.js';
 import { patchUv } from './livery.js';
-import { cockpit, pipe, ring, Shell } from './shell.js';
+import { cockpit, pipe, ring, Shell, slats } from './shell.js';
 import { fitWiper } from './wetSkin.js';
 
 // A mid-engined hypercar: the cabin a bubble pushed far forward, tall front
@@ -88,7 +88,7 @@ export function build() {
   // Slats: engine cover, bonnet vents, tail mesh, and a blade in each intake.
   const height = heightOf(solid, 0);
   for (let i = 0; i < 7; i++) { const z = -0.87 - i * 0.108, half = 0.262 - i * 0.0085; paint.box([half * 2, 0.012, 0.072], dark, { at: [0, height(0, z) - 0.024, z], turn: [-0.34, 0, 0] }); }
-  for (let i = 0; i < 3; i++) kit.box([0.23, 0.006, 0.055], FINISH.carbon, { at: [0.265, height(0.265, 1.54 - i * 0.075) - 0.022, 1.54 - i * 0.075], turn: [0.45, 0, 0], both: true });
+  slats(kit, ABOVE.vent, height, [1.55, 1.485, 1.42]);
   for (let i = 0; i < 8; i++) kit.box([1.52 - i * 0.022, 0.004, 0.006], fine(FINISH.dark, 4), { at: [0, 0.302 - i * 0.027, -2.262 + Math.max(0, i * 0.0075)] });
   for (let i = -9; i <= 9; i++) kit.box([0.004, 0.215, 0.006], fine(FINISH.dark, 4), { at: [i * 0.075, 0.205, -2.235], turn: [-0.28, 0, 0] });
   kit.plate([[-0.56, 0.23], [-0.60, 0.235], [-0.70, -0.045], [-0.665, -0.055]], 0.10, (u, v, w) => [0.845 + w, v, u], FINISH.carbon, { both: true });

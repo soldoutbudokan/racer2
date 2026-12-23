@@ -1,6 +1,6 @@
 import { clamp01, curve, cut, ease, heightOf, hump, join, mix, outline, Skin } from './clay.js';
 import { fine, FINISH } from './kit.js';
-import { cockpit, pipe, ring, Shell } from './shell.js';
+import { cockpit, pipe, ring, Shell, slats } from './shell.js';
 import { fitWiper } from './wetSkin.js';
 
 // A rally hatchback: short, tall and square, on fat bolted-on arches, with a
@@ -98,7 +98,7 @@ export function build() {
   for (const [z, h] of [[AXLE - 0.47, 0.17], [-AXLE - 0.47, 0.19]]) kit.box([0.255, h, 0.008], FINISH.rubber, { at: [0.875, -0.20 - h / 2 + 0.045, z], turn: [0.12, 0, 0], both: true });
   kit.pebble([0.17, 0.045, 0.17], 0.5, FINISH.black, { at: [0, 0.965, -0.02], turn: [0.10, 0, 0] }, 18);
   kit.box([0.26, 0.045, 0.02], FINISH.hole, { at: [0, 0.978, 0.135], turn: [0.10, 0, 0] });
-  for (let i = 0; i < 4; i++) kit.box([0.25, 0.006, 0.055], FINISH.carbon, { at: [0.31, 0.432 + i * 0.008, 1.24 - i * 0.062], turn: [0.45, 0, 0], both: true });
+  slats(kit, VENT, heightOf(solid), [1.24, 1.182, 1.124, 1.066]);
   // Wing over the back window.
   const span = [-1, -0.5, 0, 0.5, 1].map((s) => ({ at: [s * 0.70, 1.045, -1.50], chord: 0.30, pitch: 6, thick: 0.12, camber: 0.05 }));
   car.wing(span);
