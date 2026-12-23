@@ -463,6 +463,21 @@ typeface on."
 
 ## Changelog (accepted to `main`)
 
+- **2026-12-23** (fix to the entry below, reported by the owner: "This is what
+  i see when i start a race", a white view under a working HUD) — **Races
+  start again in Chrome on Windows.** The noise in `scenery/paint.js` divided
+  by its repeat even when that was a constant nought (`c % n`, behind a check
+  of `n`). Direct3D works out both sides of such a check and refuses the
+  shader, but only at the first draw, and ANGLE then drops the whole context.
+  Phones and the software renderer here never go through Direct3D.
+  - **Checked** with ANGLE and Microsoft's own `d3dcompiler_47` under wine: the
+    old shader for the distant woods fails there as it did for the owner, and
+    all 215 different shaders of the six circuits (dry and rain, three presets,
+    four cameras, split screen) now build and draw. The three painted textures
+    that use this noise are the same to the byte.
+  - **Lesson:** a clean run in the software renderer says nothing about
+    Direct3D. No script in `scripts/` covers it yet.
+
 - **2026-12-23** (accepted → `main` 2026-12-23, owner: "Finish the checks and
   then push"; was branch `claude/funny-clarke-8ji4yy`, cb93a67..f77d4f7;
   owner-directed, not a routine run: "the level of quality where someone who

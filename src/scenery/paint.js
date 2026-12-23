@@ -52,7 +52,9 @@ export const NOISE_GLSL = /* glsl */`
 uint mixed( ivec2 c ) { uvec2 q = uvec2( c ) * uvec2( 1597334673u, 3812015801u ); uint n = ( q.x ^ q.y ) * 1597334673u; return n ^ ( n >> 15 ); }
 float chance( ivec2 c ) { return float( mixed( c ) >> 8 ) / 16777216.0; }
 vec2 spoke( ivec2 c ) { float a = float( mixed( c ) ) * 1.46291808e-9; return vec2( cos( a ), sin( a ) ); }
-ivec2 wrapped( ivec2 c, ivec2 n ) { return n.x > 0 ? ( c % n + n ) % n : c; }
+// Direct3D works out both sides of a choice, and will not build a shader that
+// divides by a constant nought on either: hence the max.
+ivec2 wrapped( ivec2 c, ivec2 n ) { ivec2 m = max( n, ivec2( 1 ) ); return n.x > 0 ? ( c % m + m ) % m : c; }
 // Value, -0.7 to 0.7, and slope. Repeats every n units if n is given.
 vec3 waves( vec2 p, ivec2 n ) {
 	vec2 i = floor( p ), f = p - i;
