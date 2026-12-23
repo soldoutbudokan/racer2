@@ -351,7 +351,7 @@ const FACE = /* glsl */`{
 			// A blind hangs from the head of the pane, down as far as someone left it.
 			float down = fract( r.x * 7.3 + r.y ) * 0.9 + 0.1, y = fract( at.y / size.y );
 			blind = mix( room.x * 0.5, step( 1.0 - room.x, r.x ) * clamp( ( y - 1.0 + down ) * size.y / w.y + 0.5, 0.0, 1.0 ), close );
-			body = mix( body, vec3( 0.3, 0.29, 0.265 ), blind * 0.62 );
+			body = mix( body, vec3( 0.24, 0.235, 0.22 ), blind * 0.5 );
 		}
 		vec3 glow = vec3( 0.0 ), rear = vec3( 0.0 ); float sheen = 1.0 - framing;
 		if ( room.w < 0.5 ) {

@@ -50,7 +50,11 @@ vec4 sheetInk( const in int face, const in vec3 p, const in vec3 px, const in ve
 }
 vec4 carSheet( const in vec3 n, const in vec3 p ) {
 	vec3 px = dFdx( p ), py = dFdy( p );
-	float side = abs( n.x ) * 1.2, up = n.y, end = abs( n.z ) * 1.05, best = max( side, max( up, end ) );
+	float side = abs( n.x ) * 1.2, up = n.y, end = abs( n.z ) * 1.05;
+	// What faces forward or back out on the flanks, such as the lip of an arch,
+	// carries on what the side has there, not a piece of the car's face.
+	if ( end > max( side, up ) && abs( p.z ) < 1.25 && abs( p.x ) > ( p.y < 0.40 ? 0.50 : 0.70 ) ) { side = end; up = end = 0.0; }
+	float best = max( side, max( up, end ) );
 	int flank = n.x > 0.0 ? 0 : 1, tip = n.z > 0.0 ? 3 : 4, first = best == up ? 2 : best == side ? flank : tip;
 	float next = first == 2 ? max( side, end ) : first < 2 ? max( up, end ) : max( up, side ), blend = 0.5 - 0.5 * smoothstep( 0.0, 0.035, best - next );
 	vec4 ink = sheetInk( first, p, px, py );

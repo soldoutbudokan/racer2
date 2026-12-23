@@ -137,7 +137,7 @@ export function livery(ink, { base, second, third, dark }) {
     for (const o of [SIDE.door, SIDE.quarter]) pen.line([...o.path, o.path[0]], 0.05, dark, true);
     pen.fill([[-0.31, 0.53], [-0.31, 0.90], [-0.42, 0.90], [-0.42, 0.53]], dark);
     pen.gap([[0.74, 0.47], [0.69, 0.25], [0.69, -0.145], [-0.36, -0.145], [-0.39, 0.12], [-0.365, 0.52]]);
-    pen.line([[-0.21, 0.42], [-0.32, 0.42]], 0.024, dark).disc([-1.22, 0.455], 0.05, '#1a1b1e', 'rgba(255,255,255,0.3)');
+    pen.line([[-0.21, 0.42], [-0.32, 0.42]], 0.024, dark).disc([-1.24, 0.512], 0.042, '#1a1b1e', 'rgba(255,255,255,0.3)');
   });
   ink.top((pen) => {
     for (const s of [1, -1]) {
