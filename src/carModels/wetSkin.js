@@ -72,9 +72,11 @@ vec3 bead( const in vec2 q, const in float cell, const in float wide, const in f
 	float life = uStormTime * ( 0.16 + 0.22 * h.x ) + h.y, age = fract( life ); h = dice( id + 7.0 * mod( floor( life ), 61.0 ) );
 	if ( h.w > much ) return vec3( 0.0 );
 	float r = mix( 0.13, 0.42, h.z * h.z ) * min( 1.0, age * 5.0 ), soft = wide / ( cell * r );
+	if ( r < 0.01 ) return vec3( 0.0 );       // it has only just landed
 	vec2 d = ( g - id - 0.5 - ( h.xy - 0.5 ) * ( 1.0 - 2.0 * r ) ) / r;
-	float on = 1.0 - smoothstep( 0.9 - soft, 1.0 + soft, length( d ) );
-	return vec3( mat2( 0.829, - 0.559, 0.559, 0.829 ) * d * on, on ) * near;
+	// One smaller than the pixel tilts only its share of it.
+	float far = length( d ), on = ( 1.0 - smoothstep( 0.9 - soft, 1.0 + soft, far ) ) / max( 1.0, soft );
+	return vec3( mat2( 0.829, - 0.559, 0.559, 0.829 ) * d / max( 1.0, far ) * on, on ) * near;
 }
 // Water on the skin where it faces n. much: 1 where nothing wipes it. xyz: how
 // it tilts the skin, in the car's frame (at a bead's rim by 1); w: how pale it
