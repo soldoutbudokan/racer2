@@ -136,7 +136,14 @@ export function villa({ f, out, r }) {
 export function clubhouse({ f, out, r }) {
   const x = 13, d = 11, one = 3.9, two = 7.6, white = 0xeceae3, slat = 0x9b7650;
   f.lid(rect(-x - 3, -d - 3, x + 3, 6.5), 0.03, 'planks', { colour: 0xbdb9ae }); f.box(-x + 1, 0, -d, x - 6.5, one, -2.6, 'lobby', { colour: white, bay: 2.2, floor: one, top: null }); f.walls(rect(x - 6.5, -d - 0.5, x, -1.2), 0, two + 0.9, 'plaster', { colour: 0x6d5239 });
-  for (let c = x - 6.42; c < x - 0.1; c += 0.3) f.box(c, 0, -1.2, c + 0.16, two + 0.9, -1.04, 'plaster', { colour: slat, top: null });
+  // Battens over the core on the three sides that show; on its flank a window
+  // as tall as the stair, a door under a small roof, and the name again.
+  const high = two + 0.9, rear = -d - 0.5, batten = { colour: slat, top: null };
+  for (let c = x - 6.42; c < x - 0.1; c += 0.3) { f.box(c, 0, -1.2, c + 0.16, high, -1.04, 'plaster', batten); f.box(c, 0, rear - 0.16, c + 0.16, high, rear, 'plaster', batten); }
+  for (let c = rear + 0.1; c < -1.3; c += 0.3) if (c < -5.0 || c > -3.4) f.box(x, c > -7.6 && c < -6.4 ? 2.6 : 0, c, x + 0.16, high, c + 0.16, 'plaster', batten);
+  f.box(x, 0.45, -4.84, x + 0.09, high - 0.4, -3.34, 'smoke', { bay: 1.5, floor: 1.34, top: null });
+  f.dim = 0.35; f.box(x, 0, -7.56, x + 0.05, 2.3, -6.42, 'plaster', { colour: 0x23272a, top: null }); f.dim = 0; f.box(x, 2.45, -7.9, x + 1.1, 2.6, -6.1, 'plaster', { colour: white, under: true });
+  out.sign([x + 0.2, two - 0.55, -5.5], [x + 0.2, two - 0.55, -11.0], [x + 0.2, two + 0.13, -11.0], [x + 0.2, two + 0.13, -5.5], placeName(2));
   f.lid(rect(x - 6.5, -d - 0.5, x, -1.2), two + 0.9);
   // The upper floor sails out over the terrace, and the roof over that.
   f.box(-x - 1.5, one, -d - 0.6, x - 6.5, one + 0.42, 1.8, 'plaster', { colour: white, under: true }); f.walls(rect(-x, -d, x - 6.5, -1.4), one + 0.42, two, 'smoke', { bay: 1.85, floor: two - one - 0.42 }); f.box(-x - 2.4, two, -d - 1.2, x - 5.4, two + 0.4, 2.5, 'plaster', { colour: white, top: 'roof' }); f.dim = 0.5; f.lid(rect(-x - 2.4, -d - 1.2, x - 5.4, 2.5), two, 'boards', { colour: 0xb08a5e, up: false }); f.dim = 0;

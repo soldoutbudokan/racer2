@@ -89,7 +89,7 @@ export function build() {
     for (let i = -2; i <= 2; i++) kit.tube([[x + i * 0.062, -0.08, -0.270], [x + i * 0.062, 0.10, -0.286], [x + i * 0.060, 0.29, -0.325]], 0.012, FINISH.tan, { sides: 6 });
   }
   kit.pebble([0.53, 0.060, 0.070], 0.4, FINISH.dark, { at: [0, 0.235, 0.335] }, 18);
-  for (const [x, r] of [[0.20, 0.036], [0.29, 0.046], [0.385, 0.036], [0.0, 0.030], [-0.10, 0.030]]) { kit.add(pipe(r, 0.02).rotateX(Math.PI / 2), FINISH.chrome, { at: [x, 0.240, 0.268] }); kit.rod(r * 0.92, 0.01, FINISH.hole, { at: [x, 0.240, 0.268], turn: [Math.PI / 2, 0, 0] }, 14); }
+  for (const [x, r] of [[0.20, 0.036], [0.29, 0.046], [0.385, 0.036], [0.0, 0.030], [-0.10, 0.030]]) { kit.add(pipe(r, 0.02).rotateX(Math.PI / 2), fine(FINISH.steel, 2), { at: [x, 0.240, 0.268] }); kit.rod(r * 0.92, 0.01, FINISH.hole, { at: [x, 0.240, 0.268], turn: [Math.PI / 2, 0, 0] }, 14); }
   driver(kit, [0.29, -0.215, -0.120], { helmet: FINISH.white, suit: FINISH.dark, lean: 0.30 });
   kit.tube([[0.290, 0.055, 0.165], [0.290, 0.12, 0.30]], 0.016, FINISH.dark, { sides: 6, straight: true });
   const wheel = Array.from({ length: 24 }, (_, i) => { const a = i / 24 * Math.PI * 2; return [0.29 + Math.cos(a) * 0.165, 0.115 + Math.sin(a) * 0.150, 0.135 + Math.sin(a) * -0.060]; });
