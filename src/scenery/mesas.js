@@ -4,10 +4,11 @@
  * Each is what is left of the plateau behind it (mountains.js), so they carry
  * the same beds at the same heights. From the top down:
  *
- *   wall    hard rock, split by upright joints into blocks. Every block stands
- *           a little in front of or behind the next, the joints between them
- *           are cracks, and here and there the upper part of one has fallen
- *           and left a shelf
+ *   wall    hard rock: one or two great beds that stand sheer, with thin ones
+ *           between that have weathered back. Upright joints split it into
+ *           blocks, each a little in front of or behind the next, but few run
+ *           through more than one bed, and here and there the upper part of a
+ *           block has fallen and left a shelf
  *   apron   everything the wall has shed, lying as steep as it will lie, with
  *           the edges of harder beds showing through it and gullies run down it
  *
@@ -39,9 +40,16 @@ const REPOSE = 1.75;          // metres out for each metre down the apron
 function design(kind, x, z, ground) {
   const K = KINDS[kind], R = rnd(...K.R), long = rnd(...K.long), seed = rand() * 60, yaw = rand() * TAU;
   const wall = rnd(...K.wall), apron = rnd(...K.apron);
-  // Beds in the wall, as fractions of its height, and how far each juts out.
-  const beds = [0]; while (beds[beds.length - 1] < 0.93) beds.push(beds[beds.length - 1] + rnd(0.09, 0.2)); beds[beds.length - 1] = 1;
-  const proud = beds.map((_, i) => rnd(-0.32, 0.32) * K.jut - i * 0.12 * K.jut);
+  // Beds in the wall, as fractions of its height, and how far each juts out:
+  // `proud[i]` for the one that ends at `beds[i]`. Laid evenly they are courses
+  // of masonry.
+  const beds = [0], proud = [0];
+  const bed = (high, out) => { beds.push(beds[beds.length - 1] + high); proud.push((out - 0.09 * beds.length) * K.jut); };
+  while (beds[beds.length - 1] < 0.86) {
+    if (beds.length > 1 || rand() < 0.5) for (let k = 1 + Math.floor(rand() * 2.6); k > 0; k--) bed(rnd(0.018, 0.055), k % 2 ? rnd(-0.75, -0.35) : rnd(-0.1, 0.25));
+    bed(rnd(0.2, 0.5), rnd(-0.22, 0.22));
+  }
+  const top = beds[beds.length - 1]; beds.forEach((v, i) => { beds[i] = v / top; });
   const rim = (a) => R * (0.8 + 0.44 * fractalNoise(Math.cos(a) * 1.5 + seed, Math.sin(a) * 1.5 + seed * 0.7, 3)) / Math.hypot(Math.cos(a), Math.sin(a) / long);
 
   const columns = [];
@@ -49,10 +57,13 @@ function design(kind, x, z, ground) {
     let b = a + rnd(...K.block) / rim(a); if (TAU - b < 0.4 * (b - a)) b = TAU;
     const out = rnd(-1, 1) * K.jut, gap = Math.min(0.2 * (b - a), 0.35 * K.joint / rim(a)), n = Math.max(1, Math.round((b - a) * rim(a) / K.step));
     const fallen = rand() < K.broken ? beds[Math.floor(rnd(beds.length * 0.4, beds.length - 1))] : 2;
+    // Bed by bed it has weathered back differently.
+    const own = beds.map(() => rnd(-0.42, 0.42) * K.jut);
     // Its own height: weather has had more off the top of one than of the next.
     const lost = 0.10 * rand() ** 2.4;
-    for (let i = 0; i <= n; i++) { const t = i / n, at = a + gap + (b - a - 2 * gap) * t; columns.push({ a: at, wall: rim(at) + out + 0.5 * K.jut * Math.sin(Math.PI * t), fallen, joint: 0, lost }); }
-    columns.push({ a: b, wall: rim(b) - K.joint * rnd(0.5, 1.3), fallen: Math.min(fallen, rand() < 0.3 ? beds[beds.length - 2] : 2), joint: 1, lost: lost + 0.05 * rand() });
+    for (let i = 0; i <= n; i++) { const t = i / n, at = a + gap + (b - a - 2 * gap) * t; columns.push({ a: at, wall: rim(at) + out + 0.5 * K.jut * Math.sin(Math.PI * t), fallen, joint: 0, lost, own }); }
+    // A crack: deep in one bed, all but closed in the next.
+    columns.push({ a: b, wall: rim(b), fallen: Math.min(fallen, rand() < 0.3 ? beds[beds.length - 2] : 2), joint: 1, lost: lost + 0.05 * rand(), own: beds.map(() => (rand() < 0.36 ? rnd(-0.1, 0.1) : -rnd(0.5, 1.35)) * K.joint) });
     a = b;
   }
   const F = { kind, x, z, yaw, R, long, seed, wall, apron, beds, proud, columns, rim, shelf: K.shelf, ground, wide: apron * REPOSE };
@@ -88,7 +99,10 @@ function build(F, near) {
   // How each block along a ledge has weathered.
   const chips = Float32Array.from({ length: columns.length * (F.ledges.length + 1) }, () => rand());
   const N = columns.length, position = new Float32Array((N * rows.length + 1) * 3), face = new Float32Array((N * rows.length + 1) * 3), lie = new Uint8Array((N * rows.length + 1) * 4), index = [];
-  const arc = [0]; for (let i = 1; i < N; i++) arc.push(arc[i - 1] + (columns[i].a - columns[i - 1].a) * F.rim(columns[i].a));
+  // Metres along the face, in and out of the cracks too, or the stone would be
+  // drawn out sideways in them.
+  const deep = columns.map((c) => c.wall + c.own.reduce((sum, v) => sum + v, 0) / c.own.length);
+  const arc = [0]; for (let i = 1; i < N; i++) arc.push(arc[i - 1] + Math.hypot((columns[i].a - columns[i - 1].a) * F.rim(columns[i].a), deep[i] - deep[i - 1]));
   const put = (o, r, a, y, u, v, dust, spread = 0) => {
     const x = F.x + Math.cos(a + F.yaw) * r, z = F.z + Math.sin(a + F.yaw) * r;
     position.set([x, y, z], o * 3); face.set([u, v, spread], o * 3); lie[o * 4 + 2] = Math.round(Math.max(0, Math.min(1, dust)) * 255);
@@ -110,13 +124,14 @@ function build(F, near) {
     } else {
       const gone = row.part === 'top' ? 1 : beds[row.bed];
       const above = c.fallen < 2 && (row.part === 'top' || gone > c.fallen || (gone === c.fallen && row.over === 1));
-      const jut = row.part === 'top' ? proud[beds.length - 1] : proud[row.over ? row.bed + 1 : row.bed];
+      const layer = row.part === 'top' ? beds.length - 1 : row.over ? row.bed + 1 : row.bed, jut = proud[layer] + c.own[layer];
       let r = c.wall + jut + nib * 0.5 * (row.part === 'wall' ? 1 : 0) - (above ? F.shelf : 0), worn = c.lost + 0.13 * Math.max(0, fractalNoise(Math.cos(c.a) * 1.3 - F.seed, Math.sin(c.a) * 1.3 + F.seed, 2) - 0.42), y = base + F.wall * (gone - worn * gone ** 3) + (row.over ? 0.12 : 0);
       if (row.part === 'top') { r *= row.k; y += F.wall * 0.02 * (1 - row.k) + nib; }
       put(o, r, c.a, y, arc[i], y, 0);
     }
   }));
-  const crown = N * rows.length; put(crown, 0, 0, F.y0 + F.apron + F.wall * 1.02, 0, 0, 0);
+  let level = 0; for (let i = 0; i < N; i++) level += position[i * 3 + 1] / N;
+  const crown = N * rows.length; put(crown, 0, 0, level + 0.004 * F.wall, 0, 0, 0);
   // A spot on the apron, and how much of the sun reaches it: `turn` round it
   // and `s` down it, both 0 to 1.
   const first = rows.findIndex((row) => row.part === 'apron');
@@ -182,16 +197,25 @@ function wallMaterial() {
 	vec4 grain = texture2D( tRock, vFace.xy / 13.0 + 0.37 ), lain = texture2D( tRock, vAt.xz / 11.0 + 0.2 ), fine = mix( lain, grain, steep ), close = mix( texture2D( tRock, vAt.xz / 3.1 ), texture2D( tRock, vFace.xy / 3.7 ), steep );
 	float stain = coarse.a * 0.6 + fine.a * 0.4, bare = smoothstep( 0.84, 0.66, n.y + ( stain - 0.5 ) * 0.3 );
 	// Rubble has run down over the edges on the apron and hangs on them.
-	float hung = ( 1.0 - vLie.w ) * smoothstep( 0.40, 0.58, grain.a * 0.55 + close.a * 0.25 + coarse.a * 0.2 );
+	float slope = 1.0 - vLie.w, hung = slope * smoothstep( 0.40, 0.58, grain.a * 0.55 + close.a * 0.25 + coarse.a * 0.2 );
 	bare *= 1.0 - 0.75 * hung; n = normalize( n + vec3( 0.0, 0.9 * hung * steep, 0.0 ) );
 	// Water off the top leaves dark streaks down a wall.
 	float streak = smoothstep( 0.5, 0.8, texture2D( tRock, vec2( vFace.x / 34.0, vAt.y / 300.0 ) ).a ) * vLie.w;
-	vec3 stone = strata( vAt.y, stain ) * mix( 1.0, 0.58, streak );
-	vec3 rubble = mix( strata( vAt.y - 4.0, coarse.a ), mix( SAND_LOW, SAND_HIGH, fine.a ), 0.35 ) * ( 0.62 + 0.46 * fine.a + 0.30 * close.a );
+	// Thin beds are lines along the face: some soft and worn back into it, each
+	// with a lip over it, and gone for a stretch where a slab has come away.
+	float line = vAt.y / mix( 3.1, 1.7, vLie.w ) + ( stain - 0.5 ) * 0.7 + ( coarse.a - 0.5 ) * 0.5, within = fract( line ), wide = fwidth( line );
+	float soft = smoothstep( 0.35, 0.95, fract( sin( floor( line ) * 91.7 ) * 437.5 ) ) * smoothstep( 0.32, 0.52, grain.a * 0.6 + coarse.a * 0.4 ) * ( 1.0 - smoothstep( 0.2, 0.7, wide ) );
+	float under = soft * smoothstep( 0.0, 0.05 + wide, within ) * ( 1.0 - smoothstep( 0.20, 0.30 + wide, within ) ), lip = soft * smoothstep( 0.24, 0.34, within ) * ( 1.0 - smoothstep( 0.34, 0.62 + wide, within ) );
+	vec3 stone = strata( vAt.y, stain ) * mix( 1.0, 0.68, streak ) * ( 1.0 - 0.42 * under * vLie.w );
+	// What lies on a slope is stones of every size, not a cloth over it.
+	float stones = smoothstep( 0.5, 0.72, close.a * 0.6 + fine.a * 0.4 ), gaps = smoothstep( 0.44, 0.26, close.a * 0.5 + fine.a * 0.5 );
+	vec3 rubble = mix( strata( vAt.y - 4.0, 0.3 + 0.4 * coarse.a ), mix( SAND_LOW, SAND_HIGH, fine.a ), 0.35 ) * ( 0.84 + 0.34 * stones - 0.30 * gaps );
+	// Harder beds come through it, all at one height round the hill.
+	rubble = mix( rubble, strata( vAt.y, stain ) * 0.92, slope * lip * 0.85 ) * ( 1.0 - 0.38 * slope * under );
 	vec3 ground = mix( mix( rubble, stone, bare ), mix( SAND_LOW, SAND_HIGH, coarse.a ), vLie.z );
-	vec2 lean = ( coarse.rg - 0.5 ) * 1.3 + ( grain.rg - 0.5 ) * 1.1 * steep, lies = ( lain.rg - 0.5 ) * 1.3 * ( 1.0 - steep );
+	vec2 lean = ( coarse.rg - 0.5 ) * mix( 0.45, 1.3, vLie.w ) + ( grain.rg - 0.5 ) * 1.1 * steep + vec2( 0.0, 0.55 * lip - 0.35 * under ), lies = ( lain.rg - 0.5 ) * 0.75 * ( 1.0 - steep );
 	n = normalize( n + ( side * lean.x + up * lean.y + vec3( lies.x, 0.0, lies.y ) ) * mix( 0.6, 1.0, bare ) * ( 1.0 - 0.7 * vLie.z ) );
-	float shut = mix( 1.0, coarse.b * mix( fine.b, 1.0, 0.35 ), mix( 0.45, 1.0, bare ) );
+	float shut = mix( 1.0, coarse.b * mix( fine.b, 1.0, 0.35 ), mix( 0.25, 1.0, bare ) );
 	// Rain fills its pores; a wall sheds it, and mirrors a little of the sky.
 	diffuseColor.rgb = ground * mix( 1.0, mix( 0.52, 0.86, vLie.w * steep ), uWet );`)
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( ( viewMatrix * vec4( n, 0.0 ) ).xyz );')

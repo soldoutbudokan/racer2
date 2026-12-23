@@ -349,17 +349,20 @@ const COVER = {
 	// thins out over the rubble rather than stopping at an edge, and is mostly
 	// ground from the rock above it.
 	vec4 close = texture2D( tRock, face / 23.0 + 0.11 ), seams = texture2D( tRock, vec2( face.x / 330.0, face.y / 41.0 ) + 0.43 );
-	float bare = smoothstep( 0.84, 0.64, n.y + ( coarse.a - 0.5 ) * 0.10 + ( fine.a - 0.5 ) * 0.22 + ( close.a - 0.5 ) * 0.24 + ( seams.a - 0.5 ) * 0.26 );
+	float bare = smoothstep( 0.84, 0.64, n.y + ( coarse.a - 0.5 ) * 0.10 + ( fine.a - 0.5 ) * 0.10 + ( close.a - 0.5 ) * 0.07 + ( seams.a - 0.5 ) * 0.44 );
 	// Upright joints split the wall into pillars, some as wide as a house and
-	// some as a door. Every bed has its own, and juts out past the one over it.
-	float bedAt = y / 31.0 + 0.5 * ( coarse.a - 0.5 ), bed = floor( bedAt ), over = fract( bedAt ), metres = length( vec2( dFdx( face.x ), dFdy( face.x ) ) );
-	vec4 broad = pillar( face.x / 52.0 + 0.10 * coarse.a, bed ), slim = pillar( face.x / 15.0 + 0.16 * fine.a, bed + 31.0 );
+	// some as a door. A bed has its own, or shares them with the one under it,
+	// and juts out past the one over it. No two beds are equally thick.
+	float even = y / 34.0; even += 0.30 * sin( 2.1 * even + 1.3 ) + 0.055 * sin( 5.3 * even );
+	float bedAt = even + 0.36 * ( coarse.a - 0.5 ), bed = floor( bedAt ), over = fract( bedAt ), metres = length( vec2( dFdx( face.x ), dFdy( face.x ) ) );
+	float shares = mod( bed, 2.0 ) * step( 0.4, fract( sin( bed * 12.9 ) * 437.5 ) ), worn = smoothstep( 0.34, 0.60, 0.55 * seams.a + 0.45 * coarse.a );
+	vec4 broad = pillar( face.x / 52.0 + 0.10 * coarse.a, bed - shares ), slim = pillar( face.x / 15.0 + 0.16 * fine.a, bed + 31.0 );
 	float wall = bare * smoothstep( 0.62, 0.36, n.y ), showBroad = wall * smoothstep( 16.0, 5.0, metres ), showSlim = wall * smoothstep( 5.0, 1.5, metres );
 	lean = mix( lean, ( coarse.rg - 0.5 ) * 0.5 + ( fine.rg - 0.5 ) * 0.7, wall ) + ( close.rg - 0.5 ) * 0.9;
 	lean.x += showBroad * ( ( broad.z - 0.5 ) * 1.1 + 0.9 * broad.x * broad.x * broad.x ) + showSlim * ( ( slim.z - 0.5 ) * 0.7 + 0.8 * slim.x * slim.x * slim.x );
-	lean.y += wall * ( 0.9 * smoothstep( 0.90, 0.99, over ) - 0.5 * smoothstep( 0.10, 0.02, over ) );
+	lean.y += wall * worn * ( 0.9 * smoothstep( 0.90, 0.99, over ) - 0.5 * smoothstep( 0.10, 0.02, over ) );
 	float split = max( showBroad * smoothstep( 0.055, 0.0, broad.y ), 0.8 * showSlim * smoothstep( 0.09, 0.0, slim.y ) ) * ( 0.55 + 0.9 * close.a );
-	split = max( split, 0.5 * wall * smoothstep( 0.07, 0.0, over ) );
+	split = max( split, 0.5 * wall * worn * smoothstep( 0.07, 0.0, over ) );
 	// Water off the rim has left dark curtains down it.
 	float varnish = wall * smoothstep( 0.50, 0.72, 0.6 * texture2D( tRock, vec2( face.x / 210.0, y / 1900.0 + 0.2 ) ).a + 0.4 * slim.z );
 	vec3 stone = strata( y, mix( coarse.a, 0.5, 0.5 * wall ) ) * ( 0.75 + 0.5 * close.a ) * mix( 1.0, 0.86 + 0.28 * broad.z, showBroad ) * mix( vec3( 1.0 ), vec3( 0.60, 0.56, 0.58 ), varnish );
