@@ -87,13 +87,13 @@ function bed(f, grow, r) {
 }
 
 /**
- * @param {object} kit      { f, shops: boards with the town's lettering, crowd, group }
+ * @param {object} kit      { f, shops: boards with the town's lettering, crowd, group, built: (x, z, room) => whether a stand is there }
  * @param {object} busy     stretches already built on beside the lap, by side
  * @param {Array}  keepOff  [x, z, room] of what stands on the pavement already
  * @param {Array}  trees    { name, x, y, z, square }: `square`, the way its pit is turned
  * @returns {Array}  plants for the planters: { x, y, z, name, size }
  */
-export function dressPavement(plan, lap, { f, shops, crowd, group }, busy, keepOff, trees) {
+export function dressPavement(plan, lap, { f, shops, crowd, group, built }, busy, keepOff, trees) {
   const r = makeRandom('pavement'), town = makeSites({ lap, f, signs: shops, crowd, group }), plants = [], put = [], L = lap.length, { armco } = lap;
   const straight = Math.atan2(0.1899, 0.9818);
   for (const t of trees) {
@@ -103,7 +103,7 @@ export function dressPavement(plan, lap, { f, shops, crowd, group }, busy, keepO
   }
 
   const near = trees.filter((t) => PIT[t.name] && plan.near(t.x, t.z) < armco + 62);
-  const full = (x, z, room) => near.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < (room + PIT[t.name] * 1.05) ** 2) || keepOff.some(([a, b, own]) => (a - x) ** 2 + (b - z) ** 2 < (room + own * 0.7) ** 2) || put.some(([a, b, own]) => (a - x) ** 2 + (b - z) ** 2 < (room + own) ** 2);
+  const full = (x, z, room) => built(x, z, room + 1.2) || near.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < (room + PIT[t.name] * 1.05) ** 2) || keepOff.some(([a, b, own]) => (a - x) ** 2 + (b - z) ** 2 < (room + own * 0.7) ** 2) || put.some(([a, b, own]) => (a - x) ** 2 + (b - z) ** 2 < (room + own) ** 2);
   const free = (side, a, b) => !busy[side].some(([c, d]) => [-L, 0, L].some((k) => a < d + k && b > c + k));
   const paved = (x, z, room) => [[0, 0], [room, 0], [-room, 0], [0, room], [0, -room]].every(([u, v]) => { const k = plan.at(x + u, z + v), away = plan.near(x + u, z + v) - armco; return k !== WATER && k !== BUILT && k !== STREET && away > 1 && (k !== GREEN || away < 5); });
   const grower = (here) => (x, y, z, name = 'shrub', size = 0.42 + r() * 0.16) => { const [px, pz] = here.to(x, z); plants.push({ x: px, y, z: pz, name, size }); };

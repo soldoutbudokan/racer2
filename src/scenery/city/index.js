@@ -39,7 +39,7 @@ export function addTown(group, frames, D, lap, theme) {
   const { footprints, busy, park } = addTrackside(group, lap, theme, D.id, { fabric, signs, crowd }, D), { keepOff, flowers, parkStreets, posts, hang } = furnish(group, plan, lap, { f: fabric, signs, shops, crowd }, busy);
   const built = makeTaken(footprints), bay = addBay(group, plan);
   const forest = plantTown(group, plan, D.armco, { farBank: across.trees, flowers, posts, keepOff: [(x, z) => Math.hypot(x - WHEEL_AT[0], z - WHEEL_AT[1]) < 32, (x, z) => built(x, z, 7), (x, z) => keepOff.some(([a, b, room]) => (x - a) ** 2 + (z - b) ** 2 < room * room)],
-    dress: (trees) => { hang(trees); return dressPavement(plan, lap, { f: fabric, shops, crowd, group }, busy, keepOff, trees); } });
+    dress: (trees) => { hang(trees); return dressPavement(plan, lap, { f: fabric, shops, crowd, group, built }, busy, keepOff, trees); } });
   fabric.finish(group, 'town'); signs.finish(group); shops.finish(group); crowd.finish();
   group.userData.pitFootprints = footprints;
   // What stands where, for the checks in scripts/world-audit.mjs: the middle
