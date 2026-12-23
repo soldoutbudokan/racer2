@@ -152,11 +152,11 @@ vec3 townSun = vec3( 1.0 ), townSky = vec3( 1.0 ), townGlow = vec3( 0.0 );
 // every per metres.
 vec2 covered( const in vec2 x, const in vec2 w, const in vec2 a, const in vec2 b, const in vec2 per ) {
 	vec2 l = max( b - a, 0.0 ), lo = x - 0.5 * w, hi = x + 0.5 * w, k0 = floor( lo / per ), k1 = floor( hi / per );
-	return ( ( k1 - k0 ) * l + clamp( hi - k1 * per - a, vec2( 0.0 ), l ) - clamp( lo - k0 * per - a, vec2( 0.0 ), l ) ) / w;
+	return clamp( ( ( k1 - k0 ) * l + clamp( hi - k1 * per - a, vec2( 0.0 ), l ) - clamp( lo - k0 * per - a, vec2( 0.0 ), l ) ) / w, 0.0, 1.0 );
 }
 float covered( const in float x, const in float w, const in float a, const in float b, const in float per ) {
 	float l = max( b - a, 0.0 ), lo = x - 0.5 * w, hi = x + 0.5 * w, k0 = floor( lo / per ), k1 = floor( hi / per );
-	return ( ( k1 - k0 ) * l + clamp( hi - k1 * per - a, 0.0, l ) - clamp( lo - k0 * per - a, 0.0, l ) ) / w;
+	return clamp( ( ( k1 - k0 ) * l + clamp( hi - k1 * per - a, 0.0, l ) - clamp( lo - k0 * per - a, 0.0, l ) ) / w, 0.0, 1.0 );
 }
 vec4 chances( const in ivec3 c ) {
 	uvec3 q = uvec3( c ) * uvec3( 1597334673u, 3812015801u, 2798796415u );
@@ -293,7 +293,7 @@ const FACE = /* glsl */`{
 		vec2 size = max( joint.xy, vec2( 1e-3 ) ), q = p; vec2 cell = floor( p / size );
 		if ( joint.y > 0.0 ) q.x += 0.5 * size.x * mod( cell.y, 2.0 );
 		vec2 line = clamp( size * 0.09, 0.012, 0.03 ), J = covered( q, w, vec2( 0.0 ), line, size ) * step( vec2( 1e-3 ), joint.xy );
-		paint *= 1.0 - joint.z * 2.4 * ( 1.0 - ( 1.0 - J.x ) * ( 1.0 - J.y ) );
+		paint *= 1.0 - min( 0.9, joint.z * 2.4 ) * ( 1.0 - ( 1.0 - J.x ) * ( 1.0 - J.y ) );
 		float seen = 1.0 - smoothstep( 0.25, 0.8, max( w.x / size.x, joint.y > 0.0 ? w.y / size.y : 0.0 ) );
 		paint *= 1.0 + ( chances( ivec3( floor( q / size ), seed ) ).x - 0.5 ) * joint.z * 0.9 * seen;
 	}
@@ -401,7 +401,7 @@ const FACE = /* glsl */`{
 		townGlow = glow * glass;
 		if ( room.w > 0.5 && room.w < 1.5 ) {
 			// The front of the balcony stands in the plane of the wall.
-			float front = covered( p.y, w.y, 0.0, band.a, per.y ) * A.x, rail = covered( p.y, w.y, band.a - 0.05, band.a, per.y ) * A.x;
+			float front = covered( p.y, w.y, 0.0, band.a, per.y ) * A.x, rail = covered( p.y, w.y, max( band.a - 0.05, 0.0 ), band.a, per.y ) * A.x;
 			if ( room.z > 0.5 ) {
 				float f = 0.07 + 0.93 * pow( 1.0 - clamp( dot( V, N ), 0.0, 1.0 ), 5.0 );
 				vec3 sheet = townMirror( reflect( - V, N ), 1.5 ) * f, through = band.rgb * 0.16;
