@@ -7,27 +7,21 @@
  */
 import * as THREE from 'three';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
 import { makeRandom } from './scenery/rng.js';
 import { MIST_GLSL } from './rain/spray.js';
 import { FOCUS_GLSL, focusUniforms, LongLens } from './longLens.js';
 import { Shutter, SHUTTER_GLSL, shutterUniforms } from './shutter.js';
+import { SmoothEdges } from './smoothEdges.js';
 
 /** Replace text in a three shader, loudly if an upgrade has moved it. */
 function patch(source, from, to) {
   if (!source.includes(from)) throw new Error(`postfx: shader text not found: ${from}`);
   return source.replaceAll(from, to);
 }
-
-// Colour step between neighbouring pixels, 0-1 on screen, that counts as an
-// edge. Three ships 0.2, which skips most edges on this game's dark road and
-// foliage; below about 0.1 the search starts working on texture grain.
-const EDGE_STEP = 0.125;
 
 /**
  * Three's bloom, but no pixel may light up its surroundings by itself. The sun
@@ -45,16 +39,16 @@ export class GlowPass extends UnrealBloomPass {
 }
 
 /**
- * Tone-map and encode the frame, then anti-alias the result onto the screen.
+ * Tone-map and encode the frame, then smooth its edges onto the screen.
  *
- * FXAA finds edges by comparing neighbouring colours against a fixed step, so
- * it has to see the colours the eye will. Run on the linear HDR scene, as it
- * used to be, the step was blind to edges in shade (two dark greys a viewer
- * can tell apart differ by almost nothing in linear light) and what it did
- * blend could be pulled apart again by the tone curve.
+ * Edges are found by comparing neighbouring colours against a fixed step
+ * (smoothEdges.js), so that has to see the colours the eye will. Run on the
+ * linear HDR scene, as it used to be, the step was blind to edges in shade (two
+ * dark greys a viewer can tell apart differ by almost nothing in linear light)
+ * and what it did blend could be pulled apart again by the tone curve.
  *
- * The buffer between the two is 8-bit with no depth: a third of the size of
- * the HDR target the passes used to share, and FXAA reads it many times over.
+ * The buffer between the two is 8-bit with no depth: a third of the size of the
+ * HDR target the passes used to share, and the edge search reads it many times.
  */
 export class FinishPass extends Pass {
   constructor(camera) {
@@ -89,11 +83,7 @@ export class FinishPass extends Pass {
       if ( uLens.w > 0.0 ) gl_FragColor.rgb = lensRest + left * gl_FragColor.rgb + ( uMist > 0.5 ? ( 1.0 - left ) * glowOf( vUv ) : vec3( 0.0 ) );
       gl_FragColor.rgb = max( gl_FragColor.rgb - uAir.rgb, 0.0 ) * uAir.a;`);
     this.weather = null;
-    this.fxaa = new ShaderPass({
-      ...FXAAShader,
-      fragmentShader: patch(FXAAShader.fragmentShader,
-        'edgeDetectionQuality = .2;', `edgeDetectionQuality = ${EDGE_STEP};`),
-    });
+    this.edges = new SmoothEdges();
     this.graded = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
   }
 
@@ -101,7 +91,7 @@ export class FinishPass extends Pass {
     this.graded.setSize(width, height);
     this.size.set(width, height); this.lens?.setSize(width, height); this.shutter?.setSize(width, height);
     this.weather?.setSize(width, height);
-    this.fxaa.uniforms.resolution.value.set(1 / width, 1 / height);
+    this.edges.setSize(width, height);
   }
 
   render(renderer, writeBuffer, readBuffer) {
@@ -113,13 +103,13 @@ export class FinishPass extends Pass {
     this.shutter?.render(renderer, this.camera, readBuffer);
     this.output.render(renderer, this.graded, readBuffer);
     this.weather?.overlay(renderer, this.graded);
-    this.fxaa.renderToScreen = this.renderToScreen;
-    this.fxaa.render(renderer, writeBuffer, this.graded);
+    this.edges.renderToScreen = this.renderToScreen;
+    this.edges.render(renderer, writeBuffer, this.graded);
   }
 
   dispose() {
     this.output.dispose();
-    this.fxaa.dispose();
+    this.edges.dispose();
     this.graded.dispose();
     this.lens?.dispose();
     this.shutter?.dispose();
