@@ -18,20 +18,21 @@ import { turfDepth } from './scenery/ground/land.js';
  * at no cost: Performance tone-maps in each material, Balanced and High in
  * the OutputPass, and both call ACESFilmicToneMapping. Applied after ACES, in
  * display-linear: a little saturation back (ACES greys out bright colour),
- * cool shadows and warm highlights for the afternoon light, and a gentle
- * S-curve so the frame has a black and a white in it.
+ * cool shadows and warm highlights for the afternoon light (under a rain cloud
+ * white is white), and a gentle S-curve so the frame has a black and a white in
+ * it.
  */
 const GRADE_GLSL = /* glsl */`
 vec3 ACESFilmicToneMapping( vec3 color ) {
   vec3 c = ACESFilmicToneMappingBase( color );
   float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
   c = max( vec3( 0.0 ), mix( vec3( l ), c, 1.025 ) );
-  c *= mix( vec3( 0.975, 1.0, 1.035 ), vec3( 1.025, 1.0, 0.965 ), smoothstep( 0.04, 0.55, l ) );
+  float rain = smoothstep( 1.0, 1.25, toneMappingExposure );
+  c *= mix( vec3( 0.975, 1.0, 1.035 ), mix( vec3( 1.025, 1.0, 0.965 ), vec3( 1.0 ), rain ), smoothstep( 0.04, 0.55, l ) );
   vec3 s = c * c * ( 3.0 - 2.0 * c );
   // Rain is shot with the lens opened up (rain/index.js) and printed harder:
   // under a cloud, through grey air, nothing is black or white by itself. But
   // a wet lens spreads some of that light over everything.
-  float rain = smoothstep( 1.0, 1.25, toneMappingExposure );
   c = mix( c, s, 0.18 + 0.40 * rain ) + 0.0034 * rain;
   return clamp( c, 0.0, 1.0 );
 }
@@ -346,8 +347,8 @@ export function createScene(canvas) {
   const envScene = new THREE.Scene();
   envScene.add(new THREE.Mesh(sky.mesh.geometry, sky.mesh.material).copy(sky.mesh));
   const ENV = { uIntensity: 3.2, uDisc: 6, uSaturation: 0.45, uGroundMix: 1 }, CLOUDS_IN_ENV = 0.5;
-  function captureEnv(settings = ENV) {
-    const shown = {};
+  function captureEnv(change) {
+    const shown = {}, settings = { ...ENV, ...change };
     for (const k in settings) { shown[k] = sky.uniforms[k].value; sky.uniforms[k].value = settings[k]; }
     // Clouds belong in the reflections but add little to the light: the
     // materials were tuned without them.

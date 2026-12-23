@@ -71,11 +71,13 @@ void main() {
 	float shown = exp( - seen / 9500.0 ), lit = pow( light / MEAN, 1.2 );
 	lit /= 1.0 + 0.30 * max( lit - 1.0, 0.0 );
 	lit = mix( 1.0, lit, shown );
-	// Here and there it comes down harder: a grey curtain hangs from the cloud to
-	// the ground, drawn out sideways by the wind. It hides the lumps behind it.
-	float slant = at.x + 0.09 * at.y, fall = textureLod( tVolume, vec3( slant * 5.0, 0.17, 0.5 ), 0.0 ).b, threads = textureLod( tVolume, vec3( slant * 41.0, 0.03 * at.y, 0.21 ), 0.0 ).r;
-	float curtain = smoothstep( 0.47, 0.66, fall ) * smoothstep( 0.70, 0.36, at.y );
-	lit = mix( lit, 0.76 + 0.30 * ( threads - 0.5 ), 0.80 * curtain ) * ( 1.0 + 0.06 * smoothstep( 0.45, 0.28, fall ) * smoothstep( 0.55, 0.10, at.y ) );
+	// Here and there it comes down harder: a broad grey curtain hangs from the
+	// cloud to the ground, a little slanted by the wind, and hides the lumps
+	// behind it. It is only ever darker than the sky, with no edge to be seen:
+	// thin and pale, it would be a beam of light.
+	float slant = at.x + 0.06 * at.y, fall = textureLod( tVolume, vec3( slant * 3.0, 0.17, 0.5 ), 0.0 ).b, threads = textureLod( tVolume, vec3( slant * 17.0, 0.02 * at.y, 0.21 ), 0.0 ).r;
+	float curtain = smoothstep( 0.40, 0.74, fall ) * smoothstep( 0.72, 0.30, at.y );
+	lit = mix( lit, 0.74 + 0.10 * ( threads - 0.5 ), 0.72 * curtain );
 	result = vec4( vec3( lit * 0.5 ), 1.0 );
 }`;
 

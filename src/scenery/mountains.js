@@ -419,7 +419,7 @@ export function addDistantMountains(scene, kind = 'far', terrain = null) {
       .replace('#include <fog_fragment>', /* glsl */`if ( uWet > 0.5 ) {
 		float far_ = length( vFogRay );
 		float hung = smoothstep( ${K.cloud[0].toFixed(1)}, ${K.cloud[1].toFixed(1)}, vPlace.y + 190.0 * ( coarse.a - 0.5 ) + 70.0 * ( fine.a - 0.5 ) );
-		vec4 air = vec4( mix( stormLight( vFogRay / far_ ) * rainOnLand( far_ ), stormSky( vFogRay / far_, 1.0 ), hung ), 1.0 ), dim = vec4( uStormLow * 0.17, 1.0 );
+		vec4 air = vec4( mix( stormLight( vFogRay / far_ ) * rainOnLand( far_ ), stormSky( vFogRay / far_, 1.0 ), hung ), 1.0 ), dim = vec4( uStormLow * 0.10, 1.0 );
 		#ifdef TONE_MAPPING
 			air.rgb = toneMapping( air.rgb ); dim.rgb = toneMapping( dim.rgb );
 		#endif

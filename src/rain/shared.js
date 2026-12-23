@@ -19,8 +19,10 @@ export const storm = {
   tStormNoise: { value: null },
   tDeck: { value: null },                             // the cloud's underside (deck.js)
   uDeckTurn: { value: 0 },                            // and how far round it is turned over this circuit
-  uStormLow: { value: new THREE.Color(0x9aa3a8) },    // at the horizon; also the fog colour
-  uStormHigh: { value: new THREE.Color(0x4f585f) },   // straight up
+  // As bright as the light it gives says it must be: nothing it falls on can
+  // outshine it, whatever its colour.
+  uStormLow: { value: new THREE.Color(0xc8ced3) },    // at the horizon; also the fog colour
+  uStormHigh: { value: new THREE.Color(0x9ba1a7) },   // straight up
   uStormTime: { value: 0 },
 };
 
@@ -33,6 +35,7 @@ export const wet = {
   uWetScreen: { value: new THREE.Vector4(1, 1, 0, 0) },
   uWetFocal: { value: new THREE.Vector2(1, 1) },      // screen heights/widths per unit of slope
   uWetHigh: { value: 0.16 },                          // how high what stands round the circuit hides the sky, for want of a mirror
+  uWetPlace: { value: 0 },                            // how far round the lap this view is, 0 to 1 (skyline.js)
 };
 
 /** The car lamps that matter to this frame (lamps.js), nearest first. */

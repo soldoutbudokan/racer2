@@ -121,7 +121,7 @@ export function paintMaterial(map, place, flake = 0) {
       .replace('#include <opaque_fragment>', /* glsl */`
 	if ( uWet > 0.0 ) {
 		float edge = 1.0 - saturate( dot( nonPerturbedNormal, normalize( vViewPosition ) ) );
-		outgoingLight += mix( uStormHigh, uStormLow, 0.7 ) * rained.w * ( 0.13 + 0.30 * edge * edge * edge );
+		outgoingLight += mix( uStormHigh, uStormLow, 0.7 ) * rained.w * ( 0.07 + 0.16 * edge * edge * edge );
 	}
 	#include <opaque_fragment>`)
       .replace('#include <lights_physical_fragment>', /* glsl */`#include <lights_physical_fragment>
@@ -167,7 +167,7 @@ export function glassMaterial(place, wiper = null) {
 			if ( uWet > 0.0 ) {
 				// Both faces of the glass and the water on it send light back.
 				share = 0.12 + 0.88 * pow( 1.0 - facing, 3.6 ); hides = mix( hides, 0.9, 0.5 * saturate( rained.w ) );
-				pale = mix( uStormHigh, uStormLow, 0.75 ) * rained.w * 0.26;
+				pale = mix( uStormHigh, uStormLow, 0.75 ) * rained.w * 0.14;
 			}
 			diffuseColor.a = 1.0 - ( 1.0 - hides ) * ( 1.0 - share );
 			outgoingLight = ( seen * share + pale + reflectedLight.directSpecular + diffuse * hides * 0.2 ) / diffuseColor.a;

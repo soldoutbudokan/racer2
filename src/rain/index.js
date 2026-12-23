@@ -41,7 +41,7 @@ const RAIN = {
   hemiSky: 0xc2ccd3, hemiGround: 0x34372f, hemi: 0.95,
   ground: 0x2b2e2c,
   // Metres of falling rain that hide 63 % of what is behind them.
-  visibility: 1050,
+  visibility: 1900,
   // How far the lens is opened. The grade gets steeper with it (scene.js).
   exposure: 1.55,
 };
@@ -89,11 +89,11 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     drops.add(rainfall.thrown, rainfall.streaks);
     fx = { lamps, spray, plumes, mirror, rainfall, drops };
     // Spray is lit by the cloud from every side, and by its own neighbours.
-    spray.uniforms.uSky.value.copy(storm.uStormLow.value).lerp(storm.uStormHigh.value, 0.10).multiplyScalar(1.45);
+    spray.uniforms.uSky.value.copy(storm.uStormLow.value).multiplyScalar(0.84);
     if (!wetEnv) {
       const ground = sky.uniforms.uGround.value, was = ground.getHex();
       ground.setHex(RAIN.ground);
-      wetEnv = captureEnv();
+      wetEnv = captureEnv({ uIntensity: 0.95, uSaturation: 1 });
       ground.setHex(was);
     }
     resize();
@@ -185,12 +185,12 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     /**
      * Once per frame, after the cars and cameras have moved. `deep`: the frame
      * will have a depth to look through. `followed`: the car the camera travels
-     * with, if it does.
+     * with, if it does. `place`: how far round the lap the view is.
      */
-    update(dt, cars, sprayScale, { deep = false, followed = null } = {}) {
+    update(dt, cars, sprayScale, { deep = false, followed = null, place = 0 } = {}) {
       forest.uForestTime.value += dt;
       if (!fx) return;
-      now += dt;
+      now += dt; wet.uWetPlace.value = place;
       storm.uStormTime.value = now;
       field = cars;
       // Close by, or as good as close through a long lens.
