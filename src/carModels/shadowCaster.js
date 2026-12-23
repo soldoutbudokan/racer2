@@ -68,11 +68,11 @@ export function appendShadowCaster(geometry, moulds, hubs, core = null) {
   geometry.computeBoundingBox(); geometry.computeBoundingSphere();
   const first = geometry.getAttribute('position').count, count = geometry.index.count;
   for (const [name, attribute] of Object.entries(geometry.attributes)) {
-    const array = new Float32Array((first + kept.length) * attribute.itemSize);
+    const array = new attribute.array.constructor((first + kept.length) * attribute.itemSize);
     array.set(attribute.array);
     if (name === 'position') array.set(kept.flat(), first * 3);
     if (name === 'normal') for (let i = first; i < first + kept.length; i++) array[i * 3 + 1] = 1;
-    geometry.setAttribute(name, new THREE.BufferAttribute(array, attribute.itemSize));
+    geometry.setAttribute(name, new THREE.BufferAttribute(array, attribute.itemSize, attribute.normalized));
   }
   const all = new Uint32Array(count + index.length);
   all.set(geometry.index.array); index.forEach((i, k) => { all[count + k] = i + first; });

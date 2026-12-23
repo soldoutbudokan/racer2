@@ -1,6 +1,7 @@
-import { clamp01, curve, cut, ease, heightOf, hump, join, LAP, mix, outline, Skin } from './clay.js';
-import { fine, FINISH } from './kit.js';
-import { cockpit, exhaust, pipe, ring, Shell, slats } from './shell.js';
+import { clamp01, curve, cut, ease, frontOf, heightOf, hump, join, LAP, mix, outline, Skin } from './clay.js';
+import { fine, FINISH, mesh } from './kit.js';
+import { patchUv } from './livery.js';
+import { cockpit, exhaust, LENS, pipe, ring, Shell, slats } from './shell.js';
 import { fitWiper } from './wetSkin.js';
 
 // A rally hatchback: short, tall and square, on fat bolted-on arches, with a
@@ -54,7 +55,7 @@ const FRONT = {
 const REAR = {
   glass: outline([[-0.56, 0.615, 0.06], [0.56, 0.615, 0.06], [0.50, 0.855, 0.05], [-0.50, 0.855, 0.05]]),
   lamp: outline([[0.62, 0.30, 0.03], [0.80, 0.305, 0.04], [0.785, 0.545, 0.05], [0.665, 0.545, 0.03]]),
-  led: outline([[0.65, 0.33, 0.015], [0.77, 0.333, 0.02], [0.762, 0.46, 0.02], [0.672, 0.46, 0.015]]),
+  led: [[0.638, 0.318], [0.670, 0.475], [0.768, 0.475], [0.783, 0.322]],
   mesh: outline([[-0.52, 0.02, 0.03], [0.52, 0.02, 0.03], [0.56, -0.07, 0.03], [-0.56, -0.07, 0.03]]),
 };
 const VENT = outline([[0.16, 1.30, 0.03], [0.46, 1.26, 0.04], [0.44, 1.02, 0.04], [0.18, 1.04, 0.03]]);
@@ -72,12 +73,13 @@ export function build() {
   for (const name of ['door', 'quarter']) top.carve('side', (x, y, z) => (x > 0.45 ? SIDE[name].distance(z, y) : 1));
   top.carve('screen', (x, y, z) => (z > -0.1 ? FRONT.screen.distance(x, y) : 1)).carve('back', rear(REAR.glass));
   body.carve('grille', front(FRONT.grille)).carve('mouth', front(FRONT.mouth)).carve('duct', front(FRONT.duct)).carve('lamp', front(FRONT.lamp));
-  body.carve('vent', (x, y, z) => (y > 0.2 ? VENT.distance(x, z) : 1)).carve('tailLamp', rear(REAR.lamp)).carve('tailLed', rear(REAR.led), { from: 'tailLamp', fine: 0.015 }).carve('mesh', rear(REAR.mesh));
+  body.carve('vent', (x, y, z) => (y > 0.2 ? VENT.distance(x, z) : 1)).carve('tailLamp', rear(REAR.lamp)).carve('mesh', rear(REAR.mesh));
 
   const car = new Shell(), { kit } = car;
   car.painted(body).painted(top).glazed(top, 'screen', 0.34).glazed(top, 'side', 0.55).glazed(top, 'back', 0.42);
   car.pocket(body, 'grille', 0.05).pocket(body, 'mouth', 0.09).pocket(body, 'duct', 0.07).pocket(body, 'vent', 0.045).pocket(body, 'mesh', 0.05);
-  car.lamp(body, 'lamp', [], { depth: 0.075 }).lamp(body, 'tailLamp', ['tailLed'], { kind: 'tail', depth: 0.04, sink: 0.014, tint: 0.35 });
+  const back = frontOf((x, y, z) => solid(x, y, -z));
+  car.lamp(body, 'lamp', { depth: 0.075 }).lamp(body, 'tailLamp', { depth: 0.04, tint: 0.22 }).shiner('tail', REAR.led, back, { lens: LENS.block, sink: 0.012, steps: 8 });
   for (const rim of body.rims('skin')) for (const hub of [AXLE, -AXLE]) { const on = rim.filter((v) => Math.abs(arch(hub)(...body.at[v])) < 0.002); if (on.length > 6) car.lip(on, body, 0.05); }
   for (const hub of [AXLE, -AXLE]) car.well(hub, solid, { outer: 0.98, inner: 0.56, radius: 0.445 });
   car.round('head', [0.595, 0.245, 1.785], 0.060, { turn: [-0.08, 0.14, 0], bulb: 0.45, dome: 0.4 }).round('head', [0.735, 0.262, 1.700], 0.048, { turn: [-0.08, 0.35, 0], bulb: 0.45, dome: 0.4 });
@@ -95,7 +97,12 @@ export function build() {
   // Skid plate, sills, mudflaps, scoop, louvres.
   kit.plate([[-0.62, 1.93], [0.62, 1.93], [0.56, 1.25], [-0.56, 1.25]], 0.012, (u, v, w) => [u, -0.215 + w + (v - 1.25) * 0.075, v], FINISH.alloy);
   kit.plate([[0.72, 0.80], [0.90, 0.77], [0.90, -0.77], [0.72, -0.80]], 0.02, (u, v, w) => [u, -0.215 + w, v], FINISH.satin, { both: true });
-  for (const [z, h] of [[AXLE - 0.47, 0.17], [-AXLE - 0.47, 0.19]]) kit.box([0.255, h, 0.008], FINISH.rubber, { at: [0.875, -0.20 - h / 2 + 0.045, z], turn: [0.12, 0, 0], both: true });
+  for (const [z, h] of [[AXLE - 0.47, 0.17], [-AXLE - 0.47, 0.19]]) {
+    // Flaps of coloured plastic hung from a bar, cut round at the bottom.
+    const y0 = -0.150, flap = outline([[0.755, y0], [0.995, y0], [1.0, y0 - h, 0.045], [0.75, y0 - h, 0.045]]).path;
+    car.paint.plate(flap, 0.006, (u, v, w) => [u, v, z + (v - y0) * 0.14 + w], () => ({ uv: patchUv('third') }), { both: true });
+    kit.box([0.25, 0.024, 0.014], FINISH.dark, { at: [0.875, y0 - 0.006, z], both: true });
+  }
   kit.pebble([0.17, 0.045, 0.17], 0.5, FINISH.black, { at: [0, 0.965, -0.02], turn: [0.10, 0, 0] }, 18);
   kit.box([0.26, 0.045, 0.02], FINISH.hole, { at: [0, 0.978, 0.135], turn: [0.10, 0, 0] });
   slats(kit, VENT, heightOf(solid), [1.24, 1.182, 1.124, 1.066]);
@@ -106,14 +113,14 @@ export function build() {
   car.endPlates([[-1.38, 0.86], [-1.45, 1.06], [-1.86, 1.12], [-1.88, 0.98], [-1.66, 0.83]], 0.705);
   for (const s of [0.25]) kit.plate([[-1.44, 0.89], [-1.52, 1.04], [-1.68, 1.03], [-1.66, 0.86]], 0.012, (u, v, w) => [s + w, v, u], FINISH.carbon, { both: true });
 
-  car.mirrors([0.915, 0.60, 0.50], [0.77, 0.545, 0.53], { size: [0.085, 0.065, 0.055], square: 0.5 });
+  car.mirrors([0.915, 0.60, 0.50], [0.77, 0.545, 0.53], { solid, size: [0.085, 0.065, 0.055], square: 0.5 });
   fitWiper(car, top, 'screen', { feet: [0.50, -0.04], y: 0.500, reach: 0.56, inner: 0.12, from: 173, to: 84 });
   kit.rod(0.004, 0.34, FINISH.black, { at: [0.0, 1.11, -1.15], turn: [-0.6, 0, 0] }, 5);
   // Tow eyes, half out of the bumpers.
   for (const at of [[0.44, 0.075, -1.945], [-0.62, -0.10, 1.935]]) kit.add(ring(0.030, 0.007), FINISH.yellow, { at, turn: [0, Math.PI / 2, 0] });
   exhaust(kit, 0.048, 0.16, { at: [0.34, -0.11, -2.0] });
   kit.plate([[-0.62, -1.45], [0.62, -1.45], [0.58, -1.94], [-0.58, -1.94]], 0.01, (u, v, w) => [u, -0.205 + 0.085 * ease(-1.45, -2.0, v) + w, v], FINISH.satin);
-  for (let i = 0; i < 5; i++) kit.box([1.04, 0.004, 0.006], fine(FINISH.dark, 4), { at: [0, -0.055 + i * 0.019, -1.905] });
+  kit.plate(REAR.mesh.path, 0.002, (u, v, w) => [u, v, 0.022 - back(Math.abs(u), v) + w], mesh(FINISH.dark, 17));
   car.inside();
   cockpit(kit, { x: 0.33, floor: -0.12, seat: -0.35, dash: 0.50, sill: 0.47, roof: 0.92, width: 0.64, back: -1.30, hoop: -0.62 });
   return car;

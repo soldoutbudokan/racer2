@@ -46,7 +46,7 @@ export function build() {
   body.carve('vent', (x, y, z) => (x > 0.55 ? VENT.distance(z, y) : 1));
 
   const car = new Shell(), { kit, glass } = car, height = heightOf(solid, 0), reach = frontOf(solid);
-  car.painted(body).pocket(body, 'mouth', 0.10).pocket(body, 'vent', 0.07).lamp(body, 'lamp', [], { depth: 0.10, floor: FINISH.alloy, tint: 0.05 }).pocket(body, 'spot', 0.03);
+  car.painted(body).pocket(body, 'mouth', 0.10).pocket(body, 'vent', 0.07).lamp(body, 'lamp', { depth: 0.10, floor: FINISH.alloy, tint: 0.05 }).pocket(body, 'spot', 0.03);
   for (const rim of body.rims('skin')) for (const hub of [AXLE, -AXLE]) { const on = rim.filter((v) => Math.abs(arch(hub)(...body.at[v])) < 0.002); if (on.length > 6) car.lip(on, body, 0.05); }
   for (const hub of [AXLE, -AXLE]) car.well(hub, solid, { outer: 0.93, inner: 0.56, radius: 0.415, to: hub > 0 ? -0.12 : 0.04 });
   car.belly(body);
@@ -76,7 +76,7 @@ export function build() {
   kit.rod(0.052, 0.030, FINISH.chrome, { at: [-0.295, height(0.295, -0.92) + 0.006, -0.92], turn: [-0.12, 0, 0] }, 20); kit.box([0.085, 0.012, 0.020], FINISH.chrome, { at: [-0.295, height(0.295, -0.92) + 0.026, -0.92], turn: [-0.12, 0.3, 0] });
   for (const x of [0.10, 0.19]) exhaust(kit, 0.030, 0.22, { at: [x, -0.155, -2.01] });
   kit.plate([[-0.60, -1.40], [0.60, -1.40], [0.50, -1.86], [-0.50, -1.86]], 0.01, (u, v, w) => [u, -0.205 + 0.085 * ease(-1.40, -1.9, v) + w, v], FINISH.satin);
-  car.mirrors([0.655, height(0.655, 0.52) + 0.095, 0.52], [0.625, height(0.625, 0.54), 0.54], { size: [0.056, 0.046, 0.036], square: 0.85, patch: 'dark' });
+  car.mirrors([0.655, height(0.655, 0.52) + 0.095, 0.52], [0.625, height(0.625, 0.54), 0.54], { solid, size: [0.056, 0.046, 0.036], square: 0.85, patch: 'dark' });
 
   car.inside();
   // The cockpit, open to the sky.

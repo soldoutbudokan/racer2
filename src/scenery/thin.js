@@ -27,6 +27,19 @@ uniform float uPixel;
 float fatten( const in vec3 p, const in float r ) { return max( 0.0, uPixel * 0.56 * length( p ) - r ); }
 `;
 
+/**
+ * The same for the bolt-on parts of a car, whose corners carry the way out and
+ * half how thick the part is there (carModels/kit.js). A bar so thin that it
+ * would be a speck even so is left out: it could only come and go.
+ */
+export const SWELL_GLSL = /* glsl */`
+attribute vec4 swell;
+vec3 swollen( const in vec3 p ) {
+	float r = abs( swell.w ) * 0.0635, want = uPixel * 0.56 * length( ( modelViewMatrix * vec4( p, 1.0 ) ).xyz );
+	return r > 0.0 && r < want ? p + swell.xyz * 1.4142 * ( swell.w > 0.0 && r < 0.008 && r < 0.2 * want ? - r : want - r ) : p;
+}
+`;
+
 /** Let a standard material keep instanced square posts, `r` from the middle to each face, a pixel wide. */
 export function keepVisible(material, r) {
   material.onBeforeCompile = (shader) => {

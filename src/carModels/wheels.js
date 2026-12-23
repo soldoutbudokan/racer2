@@ -186,7 +186,7 @@ const STYLES = {
 };
 
 class WheelKit extends Kit {
-  constructor() { super({ color: 3, surface: 3, uv: 2 }); this.part = TURNS; }
+  constructor() { super({ color: 3, surface: 3, uv: 2 }, { swells: false }); this.part = TURNS; }
   corner(p, n, look) { return super.corner(p, n, { color: look.color, surface: [look.surface[0], look.surface[1], this.part], uv: look.uv ?? WHITE }); }
 
   /** Turn a [radius, x] line about the axle. `look(k, j, a)`: share of the way round, point of the line, angle. */

@@ -46,7 +46,9 @@ function bodyOf(key) {
   const core = key === 'open-wheel' ? null : [[-wide, -0.25 - lift, box.min.z + 0.07], [wide, 0.10, box.max.z - 0.12]];
   appendShadowCaster(parts.paint, [paint, { position: glass.position, index: glass.index, until: shell.glazedTo }, { position: kit.position, index: kit.index, until: shell.outside }], [[x, -lift, z], [-x, -lift, z], [x, -lift, -z], [-x, -lift, -z]], core);
   const half = [Math.max(box.max.x, -box.min.x), (box.max.z - box.min.z) / 2], middle = (box.max.z + box.min.z) / 2;
-  const body = { parts, lamps, wiper: shell.wiper, outside: shell.glass.count ? shell.outside : Infinity, half, middle, axles: [z - middle, z + middle], track: x };
+  // The bodywork as a box, for what sits close behind or under it.
+  const block = core && [wide, box.min.z + 0.04, box.max.z - 0.14, 0.34];
+  const body = { parts, block, lamps, wiper: shell.wiper, outside: shell.glass.count ? shell.outside : Infinity, half, middle, axles: [z - middle, z + middle], track: x };
   bodies.set(key, body);
   return body;
 }
@@ -82,8 +84,8 @@ export function buildVisualCar(archetypeKey = 'gt', bodyColor = 0xc8161d, { hubL
   body.position.y = hubLocalY + (LOOK.lift ?? 0);
   root.add(body);
 
-  const own = { paint: paintMaterial(livery.map, place, LOOK.flake), glass: glassMaterial(place, made.wiper), tail: taillampMaterial() };
-  const materials = { ...own, kit: kitMaterial(), head: headlampMaterial() }, meshes = {};
+  const own = { paint: paintMaterial(livery.map, place, LOOK.flake), glass: glassMaterial(place, made.wiper), kit: kitMaterial(made.block), tail: taillampMaterial() };
+  const materials = { ...own, head: headlampMaterial() }, meshes = {};
   for (const [name, geometry] of Object.entries(made.parts)) {
     const mesh = meshes[name] = new THREE.Mesh(geometry, materials[name]);
     mesh.name = `car-${name}`;
@@ -110,7 +112,7 @@ export function buildVisualCar(archetypeKey = 'gt', bodyColor = 0xc8161d, { hubL
     brakeLights: meshes.tail,
     _brakeLevel: 0,
     place(t) { place.uPlace.value = t; },
-    // Bodies, the wheels' shapes and the parts' material are shared by every car.
+    // Bodies and the wheels' shapes are shared by every car.
     dispose() {
       for (const m of Object.values(own)) m.dispose();
       for (const wheel of wheels) wheel.userData.dispose();

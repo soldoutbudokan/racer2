@@ -365,7 +365,7 @@ export class Mould {
   }
 
   /** A band between two chains of points, each corner [p, q]; faces the side from which p-to-q runs left when walking the chain. */
-  band(pairs, extra, { closed = false, both = false, normalOf = null } = {}) {
+  band(pairs, extra, { closed = false, both = false, normalOf = null, outOf = null } = {}) {
     for (const side of both ? [1, -1] : [1]) {
       const start = this.count, n = pairs.length, on = (p) => [p[0] * side, p[1], p[2]];
       pairs.forEach(([p, q], i) => {
@@ -373,8 +373,8 @@ export class Mould {
         const t = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], s = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
         let m = normalOf ? normalOf(i) : [t[1] * s[2] - t[2] * s[1], t[2] * s[0] - t[0] * s[2], t[0] * s[1] - t[1] * s[0]];
         const l = Math.hypot(...m) || 1; m = [m[0] / l * side, m[1] / l, m[2] / l];
-        const e = typeof extra === 'function' ? extra(i) : extra;
-        this.corner(on(p), m, e); this.corner(on(q), m, e);
+        const e = typeof extra === 'function' ? extra(i) : extra, [o, u] = outOf ? outOf(i).map(([a, b, c, r]) => [a * side, b, c, r]) : [];
+        this.corner(on(p), m, e, o); this.corner(on(q), m, e, u);
       });
       for (let i = 0; i < (closed ? n : n - 1); i++) {
         const a = start + i * 2, b = start + ((i + 1) % n) * 2;

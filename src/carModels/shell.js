@@ -1,16 +1,21 @@
-import { CircleGeometry, CylinderGeometry, RingGeometry, SphereGeometry, TorusGeometry } from 'three';
-import { chains, mix } from './clay.js';
+import { BoxGeometry, CatmullRomCurve3, CircleGeometry, CylinderGeometry, SphereGeometry, TorusGeometry, Vector3 } from 'three';
+import { mix } from './clay.js';
 import { ON_SHEET, patchUv } from './livery.js';
 import { FINISH, Kit } from './kit.js';
+
+/** How a lamp's light is spread (lampMaterial in lacquer.js): a bare bulb, a row of LEDs, a ribbed block, a ringed lens, one LED in its cell, a square of many. */
+export const LENS = { bulb: 1, strip: 2, block: 3, rings: 4, cell: 5, grid: 6 };
 
 /** The moulds a car is poured into, one for each material: a car is a handful of draws. */
 export class Shell {
   constructor() {
     this.paint = new Kit({ uv: 2 });         // body colour, with the livery on it
     this.kit = new Kit();
-    this.glass = new Kit({ tint: 1 });       // tint: how much the glass hides
-    this.head = new Kit({});                 // lamps that shine white
-    this.tail = new Kit({});                 // and red, brighter under braking
+    this.glass = new Kit({ tint: 1 }, { swells: false });    // tint: how much the glass hides
+    // Lamps that shine white, and red, brighter under braking. `lens`: metres
+    // along, -1 to 1 across, half its width, and which LENS (tens) and length.
+    this.head = new Kit({ lens: 4 });
+    this.tail = new Kit({ lens: 4 });
     this.lamps = { head: [], tail: [] };
     this.outside = Infinity;
   }
@@ -50,19 +55,47 @@ export class Shell {
     return this;
   }
 
-  /** A lamp behind a clear cover: zone `cover` is the glass, and each zone in `lit` shines, sunk below it. */
-  lamp(skin, cover, lit, { depth = 0.05, sink = 0.035, kind = 'head', tint = 0.12, floor = FINISH.black } = {}) {
-    if (lit.includes(cover)) lit = [cover];
-    for (const name of lit) this[kind].skin(skin, name, { sink });
-    const all = [...new Set([cover, ...lit])];
-    for (const name of all) this.glass.skin(skin, name, { dress: () => ({ tint: [tint] }) });
-    // The rim of the whole opening: edges that belong to one of its zones only.
-    const edges = new Map();
-    for (const name of all) { const t = skin.zones.get(name); for (let i = 0; i < t.length; i += 3) for (let k = 0; k < 3; k++) edges.set(`${t[i + k]},${t[i + (k + 1) % 3]}`, [t[i + k], t[i + (k + 1) % 3]]); }
-    const rims = chains([...edges.values()].filter(([a, b]) => !edges.has(`${b},${a}`) && !(skin.at[a][0] < 1e-4 && skin.at[b][0] < 1e-4)));
+  /** The housing of a lamp behind a clear cover, zone `cover`. */
+  lamp(skin, cover, { depth = 0.05, tint = 0.12, floor = FINISH.black } = {}) {
+    this.glass.skin(skin, cover, { dress: () => ({ tint: [tint] }) });
+    const rims = skin.rims(cover);
     const down = (v) => { const p = skin.at[v], n = skin.normal(v); return [p[0] - n[0] * depth, p[1] - n[1] * depth, p[2] - n[2] * depth]; };
     for (const rim of rims) this.kit.band(rim.map((v) => [down(v), skin.at[v]]), FINISH.black, { both: true });
     this.floor(skin, rims, depth, floor);
+    return this;
+  }
+
+  /**
+   * What shines in there: a band between two chains of [across, up] points,
+   * `path` going along one and coming back along the other, `sink` metres
+   * under the skin that `reach(x, y)` gives. `both` is off if it runs right
+   * across the car.
+   */
+  shiner(kind, path, reach, { lens = LENS.strip, sink = 0.014, both = true, steps = 16, rows = 4 } = {}) {
+    const n = path.length / 2, face = kind === 'head' ? 1 : -1, mould = this[kind], line = (list) => new CatmullRomCurve3(list.map(([x, y]) => new Vector3(x, y, 0)), false, 'centripetal');
+    const [low, high] = [path.slice(0, n), path.slice(n).reverse()].map(line), h = 0.01, z = (x, y) => reach(Math.abs(x), y);
+    const pairs = Array.from({ length: steps + 1 }, (_, k) => [low.getPoint(k / steps), high.getPoint(k / steps)]);
+    let along = 0; const at = pairs.map(([a, b], k) => { if (k) { const [c, d] = pairs[k - 1]; along += Math.hypot(a.x + b.x - c.x - d.x, a.y + b.y - c.y - d.y) / 2; } return along; });
+    for (const side of both ? [1, -1] : [1]) {
+      const start = mould.count;
+      pairs.forEach(([a, b], k) => {
+        const half = Math.hypot(b.x - a.x, b.y - a.y) / 2, way = [(b.x - a.x) / 2 / half, (b.y - a.y) / 2 / half];
+        for (let j = 0; j <= rows; j++) {
+          const t = j / rows * 2 - 1, x = mix(a.x, b.x, (t + 1) / 2), y = mix(a.y, b.y, (t + 1) / 2), g = [(z(x + h, y) - z(x - h, y)) / 2 / h, (z(x, y + h) - z(x, y - h)) / 2 / h], l = Math.hypot(g[0], g[1], 1);
+          mould.corner([x * side, y, face * (z(x, y) - sink)], [-g[0] / l * side, -g[1] / l, face / l], { lens: [at[k], t, half, lens * 10 + along] }, [way[0] * t * side, way[1] * t, 0, -half]);
+        }
+      });
+      // Which way round shows it to someone standing off its front.
+      const [[a, b], [c]] = pairs, out = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) * side * face > 0;
+      for (let k = 0; k < steps; k++) for (let j = 0; j < rows; j++) { const p = start + k * (rows + 1) + j, q = p + rows + 1; if (out) mould.index.push(p, q, p + 1, p + 1, q, q + 1); else mould.index.push(p, p + 1, q, p + 1, q + 1, q); }
+    }
+    return this;
+  }
+
+  /** One flat lit block, [across, up, deep]. */
+  panel(kind, [w, h, d], where, lens = LENS.cell) {
+    const g = new BoxGeometry(w, h, d), pos = g.getAttribute('position'), r = Math.min(w, h) / 2;
+    this[kind].add(g, ([u, v]) => ({ lens: h > w ? [v * h, u * 2 - 1, w / 2, lens * 10 + h] : [u * w, v * 2 - 1, h / 2, lens * 10 + w] }), where, (i) => [Math.sign(pos.getX(i)), Math.sign(pos.getY(i)), 0, -r]);
     return this;
   }
 
@@ -71,7 +104,7 @@ export class Shell {
     const to = { at, turn, both };
     this.kit.add(new TorusGeometry(r, r * 0.12, 5, 18), bezel, to);
     this.kit.add(new SphereGeometry(r, 14, 4, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(-Math.PI / 2).scale(1, 1, 0.7), bowl, to);
-    this[kind].add(new CircleGeometry(r * bulb, 14).translate(0, 0, -r * 0.18), {}, to);
+    this[kind].add(new CircleGeometry(r * bulb, 20).translate(0, 0, -r * 0.18), ([u, v]) => ({ lens: [u * 2 - 1, v * 2 - 1, r * bulb, (kind === 'head' ? LENS.bulb : LENS.rings) * 10 + 0.1] }), to);
     this.glass.add(new SphereGeometry(r, 16, 5, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2).scale(1, 1, dome), { tint: [tint] }, to);
     return this;
   }
@@ -98,12 +131,14 @@ export class Shell {
     return this;
   }
 
-  /** A door mirror: shell, glass and arm. */
-  mirrors(at, root, { size = [0.095, 0.052, 0.052], square = 0.55, patch = 'base', turn = [0, 0, 0] } = {}) {
+  /** A door mirror: shell, glass and arm, which goes from `root` on into the bodywork of `solid`. */
+  mirrors(at, root, { solid, size = [0.095, 0.052, 0.052], square = 0.55, patch = 'base', turn = [0, 0, 0] } = {}) {
     const uv = patchUv(patch), [x, y, z] = at;
+    root = [...root];
+    for (let i = 0; i < 80 && solid(...root) > -0.012; i++) { root[0] -= 0.005; root[1] -= 0.0025; }
     this.paint.pebble(size, square, () => ({ uv }), { at, turn, both: true }, 18);
     this.kit.pebble([size[0] * 0.86, size[1] * 0.80, 0.006], 0.45, FINISH.mirror, { at: [x, y, z - size[2] * 0.98], turn, both: true }, 14);
-    this.kit.tube([root, [mix(root[0], x, 0.7), mix(root[1], y, 0.5), mix(root[2], z, 0.6)], [x - size[0] * 0.5, y - size[1] * 0.7, z]], 0.011, FINISH.carbon, { sides: 6, both: true });
+    this.kit.tube([root, [mix(root[0], x, 0.7), mix(root[1], y, 0.5), mix(root[2], z, 0.6)], [x - size[0] * 0.5, y - size[1] * 0.7, z]], 0.013, FINISH.carbon, { sides: 6, both: true });
     return this;
   }
 
@@ -134,12 +169,33 @@ export class Shell {
 export const pipe = (r, l) => new CylinderGeometry(r, r, l, 14, 1, true);
 export const ring = (r, t) => new TorusGeometry(r, t, 6, 16);
 /** An exhaust `l` metres long with its mouth `at` a spot, to the rear unless turned: a thin wall, and soot inside. */
-export function exhaust(kit, r, l, where, look = FINISH.steel) {
-  const bore = r * 0.86, deep = Math.min(l, 3 * r);
-  kit.add(new CylinderGeometry(r, r, l, 16, 1, true).rotateX(Math.PI / 2).translate(0, 0, l / 2), look, where);
-  kit.add(new RingGeometry(bore, r, 16).rotateY(Math.PI), look, where);
-  kit.add(new CylinderGeometry(bore, bore, deep, 16, 1, true).rotateX(Math.PI / 2).translate(0, 0, deep / 2), FINISH.hole, where);
-  kit.add(new CircleGeometry(bore, 16).rotateY(Math.PI).translate(0, 0, deep), FINISH.hole, where);
+export function exhaust(kit, r, l, where, { look = FINISH.steel, deep = Math.min(l, 3 * r) } = {}) {
+  const bore = r * 0.86, soot = { color: [0.030, 0.027, 0.025], surface: [0.8, 0.3] };
+  // From the bottom of the bore out, over a rolled lip, and back along the
+  // wall, which the heat has browned near the mouth.
+  const browned = { color: look.color.map((c, k) => c * [0.62, 0.50, 0.42][k]), surface: look.surface };
+  const line = [[0, deep], [bore, deep], [bore, r * 0.9], [bore, r * 0.25], [mix(bore, r, 0.25), 0.002], [mix(bore, r, 0.7), -0.001], [r * 1.015, r * 0.12], [r, r * 0.3], [r, Math.min(l, r * 1.2)], [r, Math.max(l, r * 1.21)]];
+  const looks = [FINISH.hole, FINISH.hole, FINISH.hole, soot, look, look, look, browned, look, look];
+  kit.lathe(line, (j) => looks[j], where);
+}
+
+/**
+ * A diffuser: the floor turned up at the back between two fences, with
+ * `strakes` more between them that reach as far down as the fences do.
+ *   half   half its width          ramp(z)  the height of its upper side
+ *   from   where it starts         low      how far down the fences reach
+ *   to     its rear edge
+ */
+export function diffuser(kit, { half, from, to, ramp, low, strakes = 5, splay = 0.05 }) {
+  const rows = Array.from({ length: 9 }, (_, i) => mix(from, to, i / 8)), at = (x, z) => x * (1 + splay * (from - z) / (from - to));
+  kit.plate([...rows.map((z) => [at(half, z), z]), ...rows.map((z) => [-at(half, z), z]).reverse()], 0.010, (u, v, w) => [u, ramp(v) + w, v], FINISH.satin);
+  // Its rear edge is turned over.
+  kit.tube([[-at(half, to), ramp(to), to], [at(half, to), ramp(to), to]], 0.011, FINISH.satin, { sides: 6, straight: true });
+  const foot = to + 0.075, line = [...rows.map((z) => [z, ramp(z) + 0.002]), [foot, low], [mix(foot, from, 0.5), low], [from + 0.06, low + 0.012]];
+  for (let i = 0; i <= strakes + 1; i++) {
+    const x = mix(-half, half, i / (strakes + 1)), fence = i === 0 || i === strakes + 1;
+    kit.plate(line, fence ? 0.016 : 0.011, (u, v, w) => [at(x, u) + w, v, u], fence ? FINISH.satin : FINISH.carbon);
+  }
 }
 
 /** The same stuff with less light on it: `light`, a share, by height. */
@@ -201,15 +257,25 @@ export function driver(kit, [x, y, z], { helmet = FINISH.white, band = FINISH.da
   }
 }
 
+/** A racing seat for someone whose hips are at `at`: a shell with wings beside the head, and the harness. */
+function bucket(kit, [x, y, z], light) {
+  const shell = inShade(FINISH.seat, light), straps = inShade(FINISH.red, light);
+  kit.pebble([0.240, 0.350, 0.055], 0.5, shell, { at: [x, y + 0.30, z - 0.37], turn: [-0.12, 0, 0] }, 14);
+  kit.pebble([0.235, 0.070, 0.270], 0.5, shell, { at: [x, y - 0.05, z - 0.06] }, 12);
+  for (const s of [1, -1]) {
+    kit.pebble([0.030, 0.105, 0.095], 0.5, shell, { at: [x + s * 0.195, y + 0.60, z - 0.30], turn: [-0.12, 0, 0] }, 10);
+    kit.pebble([0.035, 0.150, 0.150], 0.5, shell, { at: [x + s * 0.225, y + 0.24, z - 0.24], turn: [-0.12, 0, 0] }, 10);
+    kit.tube([[x + s * 0.075, y + 0.53, z - 0.30], [x + s * 0.085, y + 0.47, z - 0.10], [x + s * 0.04, y + 0.12, z + 0.0]], 0.024, straps, { sides: 5 });
+  }
+}
+
 /** Seat, wheel, dash and roll cage: what shows through the glass. Light comes in at the windows only, so the lower the darker. */
 export function cockpit(kit, { x = 0.33, floor = -0.18, seat = -0.42, dash = 0.42, sill = 0.40, roof = 0.80, width = 0.60, back = -0.85, helmet, band, cage = true, hoop = back + 0.12 } = {}) {
-  const light = (y) => 0.16 + 0.44 * Math.min(1, Math.max(0, (y - floor) / (roof - floor))) ** 1.5, cloth = inShade(FINISH.seat, light), pipes = inShade(FINISH.cage, light);
+  const light = (y) => 0.16 + 0.54 * Math.min(1, Math.max(0, (y - floor) / (roof - floor))) ** 1.5, cloth = inShade(FINISH.seat, light), pipes = inShade(FINISH.cage, light);
   kit.box([width * 2, 0.04, dash - back], FINISH.hole, { at: [0, floor, (dash + back) / 2] });
   kit.box([width * 2.05, 0.20, 0.30], cloth, { at: [0, sill - 0.10, dash + 0.16], turn: [0.15, 0, 0] });
   kit.box([width * 2, sill - floor, 0.04], FINISH.hole, { at: [0, (sill + floor) / 2, back] });
-  kit.box([0.46, 0.14, 0.50], cloth, { at: [x, floor + 0.12, seat + 0.18] });
-  kit.box([0.46, 0.72, 0.10], cloth, { at: [x, floor + 0.46, seat - 0.24], turn: [-0.18, 0, 0] });
-  for (const s of [1, -1]) kit.box([0.06, 0.24, 0.18], cloth, { at: [x + s * 0.21, floor + 0.74, seat - 0.20] });
+  bucket(kit, [x, floor + 0.13, seat], light);
   driver(kit, [x, floor + 0.13, seat], { helmet, band, light });
   kit.add(new TorusGeometry(0.155, 0.016, 6, 20), FINISH.rubber, { at: [x, sill - 0.02, dash - 0.24], turn: [-0.32, 0, 0] });
   if (!cage) return;

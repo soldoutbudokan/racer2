@@ -1,7 +1,7 @@
 import { clamp01, curve, cut, ease, join, LAP, mix, outline, Skin } from './clay.js';
 import { FINISH } from './kit.js';
 import { ON_SHEET, patchUv } from './livery.js';
-import { driver, exhaust, Shell } from './shell.js';
+import { diffuser, driver, exhaust, LENS, Shell } from './shell.js';
 
 // A single-seater: a needle of a tub, undercut sidepods squeezed in ahead of
 // the back wheels, wings in several elements, and nothing over the wheels.
@@ -68,7 +68,7 @@ export function build() {
   kit.plate([[2.20, -0.318], [2.20, -0.306], [1.86, -0.306], [1.86, -0.318]], 0.06, (u, v, w) => [0.90 + w + (2.15 - u) * 0.13, v, u], FINISH.carbon, { both: true });
   for (const [z0, z1] of [[2.26, 2.08]]) kit.plate([[z0, -0.262], [z0 - 0.02, -0.200], [z1, -0.195], [z1, -0.255]], 0.010, (u, v, w) => [0.070 + w, v, u], FINISH.carbon, { both: true });
   // Two small lamps on the wing: they are what the leader sees in the spray.
-  for (const x of [0.27]) { kit.pebble([0.050, 0.020, 0.040], 0.4, FINISH.black, { at: [x, -0.226, 2.265], both: true }, 12); car.head.pebble([0.040, 0.013, 0.006], 0.4, {}, { at: [x, -0.225, 2.303], both: true }, 10); }
+  for (const x of [0.27]) { kit.pebble([0.050, 0.020, 0.040], 0.4, FINISH.black, { at: [x, -0.226, 2.265], both: true }, 12); car.panel('head', [0.076, 0.024, 0.006], { at: [x, -0.225, 2.305], both: true }); }
   car.shines('head', [0.27, -0.225, 2.32], 0.045);
 
   // ---------- Suspension ----------
@@ -91,8 +91,7 @@ export function build() {
   kit.plate([[0.39, -0.298], [0.32, -0.228], [0.10, -0.232], [-0.35, -0.262], [-0.78, -0.282], [-0.80, -0.298]], 0.008, (u, v, w) => [0.796 + w, v, u], FINISH.carbon, { both: true });
   for (let i = 0; i < 4; i++) kit.plate([[0.80, -0.292], [0.77, -0.17 + i * 0.012], [0.60, -0.115 + i * 0.010], [0.50, -0.14], [0.47, -0.292]], 0.007, (u, v, w) => [0.345 + i * 0.062 + (0.80 - u) * (0.16 + i * 0.10) + w, v, u - i * 0.045], FINISH.carbon, { both: true });
   const ramp = (z) => -0.298 + 0.190 * ease(-1.38, -2.22, z);
-  kit.plate([[-0.52, -1.50], [0.52, -1.50], [0.52, -2.06], [-0.52, -2.06]], 0.010, (u, v, w) => [u, ramp(v) + w, v], FINISH.satin);
-  for (const x of [0.52, 0.34, 0.13]) kit.plate([[-1.48, -0.298], [-1.50, ramp(-1.50)], [-2.06, ramp(-2.06)], [-2.05, -0.255], [-1.90, -0.300]], 0.008, (u, v, w) => [x + w, v, u], FINISH.carbon, { both: true });
+  diffuser(kit, { half: 0.50, from: -1.48, to: -2.06, ramp, low: -0.304, strakes: 4 });
 
   // ---------- Rear wing, beam wing, crash structure and the lamp on its end ----------
   const across = (x, y, z, chord, pitch, camber) => [-1, -0.5, 0, 0.5, 1].map((s) => ({ at: [s * x, y, z], chord, pitch, thick: 0.10, camber }));
@@ -103,7 +102,7 @@ export function build() {
   kit.plate([[-1.58, 0.16], [-1.68, 0.44], [-1.775, 0.555], [-1.90, 0.565], [-1.92, 0.500], [-1.84, 0.480], [-1.78, 0.40], [-1.76, 0.12]], 0.016, (u, v, w) => [w, v, u], FINISH.carbon);
   kit.pebble([0.060, 0.048, 0.30], 0.45, FINISH.carbon, { at: [0, -0.02, -1.86] }, 14);
   kit.box([0.115, 0.125, 0.03], FINISH.black, { at: [0, -0.02, -2.145] });
-  car.tail.box([0.088, 0.098, 0.012], {}, { at: [0, -0.02, -2.163] }); car.tail.box([0.014, 0.25, 0.012], {}, { at: [0.506, 0.40, -2.170], both: true });
+  car.panel('tail', [0.088, 0.098, 0.012], { at: [0, -0.02, -2.163] }, LENS.grid).panel('tail', [0.014, 0.25, 0.012], { at: [0.506, 0.40, -2.170], both: true }, LENS.strip);
   car.shines('tail', [0, -0.02, -2.18], 0.075);
   // Out over the beam wing, either side of the pylon's foot.
   exhaust(kit, 0.046, 0.28, { at: [0, 0.222, -1.945] });
@@ -112,7 +111,7 @@ export function build() {
   paint.plate([[-0.60, 0.560], [-0.72, 0.592], [-1.20, 0.575], [-1.62, 0.520], [-1.67, 0.32], [-1.58, 0.235], [-1.25, 0.370], [-0.9, 0.500]], 0.010, (u, v, w) => [w, v, u], () => ON_SHEET);
   kit.pebble([0.085, 0.016, 0.050], 0.5, FINISH.yellow, { at: [0, 0.660, -0.43] }, 12); kit.pebble([0.020, 0.030, 0.045], 0.5, FINISH.black, { at: [0, 0.632, -0.44] }, 10);
   kit.pebble([0.060, 0.010, 0.032], 0.6, FINISH.carbon, { at: [0.175, 0.020, 1.66], both: true }, 10);
-  car.mirrors([0.515, 0.345, 0.47], [0.325, 0.262, 0.50], { size: [0.085, 0.036, 0.040], square: 0.5 });
+  car.mirrors([0.515, 0.345, 0.47], [0.325, 0.262, 0.50], { solid, size: [0.085, 0.036, 0.040], square: 0.5 });
   const ringOf = [[0, 0.462, 0.470], [0.115, 0.470, 0.425], [0.205, 0.478, 0.270], [0.243, 0.470, 0.02], [0.246, 0.420, -0.20], [0.225, 0.330, -0.34]];
   paint.tube(ringOf, 0.026, black, { both: true, sides: 8 });
   paint.tube([[0, 0.255, 0.640], [0, 0.375, 0.545], [0, 0.465, 0.460]], 0.021, black, { sides: 8 });
