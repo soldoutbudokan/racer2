@@ -103,8 +103,12 @@ export function addRepairs(group, frames, line, arcLens, half) {
   // Long strips of new surface, laid by lane.
   const LANE = [-1.2, -0.5, 0, 0.5, 1.2];
   for (let k = 0; k < 8; k++) { const i = Math.floor(r() * 4), j = Math.min(4, i + 1 + Math.floor(r() * 2.2)); patch((k + rnd(0.1, 0.9)) / 8 * length, rnd(4, 24), LANE[i] * half, LANE[j] * half, rnd(0.07, 0.17), 0.34); }
-  // Holes mended where the ground is bad, two or three together.
-  for (let k = 0; k < 6; k++) { const s = r() * length; for (let i = 0, m = 1 + r() * 3; i < m; i++) { const l = rnd(-0.85, 0.75) * half; patch(s + rnd(0, 22), rnd(0.6, 3.4), l, l + rnd(0.5, 1.7), rnd(0.14, 0.28), 0.36); } }
+  // Holes mended where the ground is bad: cut one after another along the same
+  // wheel track or seam, longer than they are wide.
+  for (let k = 0; k < 6; k++) {
+    const l = rnd(-0.85, 0.70) * half, wide = rnd(0.55, 1.25), dark = rnd(0.09, 0.19);
+    for (let i = 0, m = 1 + r() * 3, s = r() * length; i < m; i++) { const long = rnd(1.4, 6.5), a = l + rnd(-0.08, 0.08); patch(s, long, a, a + wide * rnd(0.85, 1.2), dark * rnd(0.8, 1.2), 0.36); s += long + rnd(1.5, 11); }
+  }
   // Cracks, tarred one by one: they start and stop, and wander as they go.
   for (let k = 0; k < 6; k++) {
     const s = r() * length; for (let i = 0, m = 1 + r() * 3; i < m; i++) {
