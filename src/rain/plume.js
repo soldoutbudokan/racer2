@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { rainBillows } from './noise.js';
+import { BEFORE_GLSL } from './spray.js';
 
 /**
  * The water close behind the cars near a camera that travels with one.
@@ -38,8 +39,9 @@ uniform vec3 uRoad, uAhead, uRight, uSky;
 uniform vec4 uFlow;       // how much water, metres driven, how the way bends, half the track
 uniform vec2 uGrow;       // how high it is flung, and a number that is another each frame
 uniform vec4 uGlowAt[ ${GLOWS} ];      // tail lamps: to the right, up, behind, and how strong
+uniform vec4 uSubject;    // what a camera beside the track is trained on, and how far this car is in its picture, 0 to 1
 varying vec3 vWorld;
-
+${BEFORE_GLSL}
 // How thick the water is, metres to the right of the car's way, above the road
 // and behind the rear axle; and how high in the plume, 1 at its top.
 float water( const in vec3 p, out float high ) {
@@ -76,12 +78,15 @@ void main() {
 	// step in every two by two, and the frame mixes those in equal parts (spray.js).
 	ivec2 cell = ivec2( gl_FragCoord.xy ) & 1;
 	float gap = max( ${STEP.toFixed(2)}, ( t1 - t0 ) / ${STEPS.toFixed(1)} ), t = t0 + gap * fract( 0.5 * float( cell.x ) + 0.75 * float( cell.y ) + 0.618034 * uGrow.y );
+	// A car in the picture throws its spray like any other, except over the one
+	// the camera is trained on: that is a gap in it, two metres to either side.
+	float aside = uFocus < 1.0 ? 0.0 : 0.8 * uSubject.w * smoothstep( 1.8, 5.0, length( cross( way, uSubject.xyz - cameraPosition ) ) );
 	vec3 light = vec3( 0.0 ); float thick = 0.0;
 	for ( int i = 0; i < ${STEPS}; i ++, t += gap ) {
 		if ( t > t1 ) break;
 		vec3 p = from + dir * t; float high, much = water( p, high );
 		if ( much <= 0.0 ) continue;
-		much *= gap * smoothstep( 0.8, 5.0, t );
+		much *= gap * smoothstep( 0.8, 5.0, t ) * max( aside, before( t ) );
 		// Lit by the cloud, from above: less further down in it, and close behind the car.
 		vec3 lit = uSky * mix( 0.42, 0.95, smoothstep( 0.0, 1.1, high ) ) * mix( 0.62, 1.0, smoothstep( 0.2, 2.4, p.z ) );
 		for ( int k = 0; k < ${GLOWS}; k ++ ) { vec3 off = p - uGlowAt[ k ].xyz; float d2 = dot( off, off ); lit += vec3( 1.0, 0.045, 0.03 ) * uGlowAt[ k ].w * exp( - 1.1 * d2 ) / ( d2 + 0.16 ); }
@@ -91,15 +96,15 @@ void main() {
 }
 `;
 
-export function createPlumes(soft, uSky) {
+export function createPlumes(soft, { uSky, uFocus }) {
   const geometry = new THREE.BoxGeometry(2 * X, Y, BACK + 0.4).translate(0, Y / 2, (BACK - 0.4) / 2), group = new THREE.Group(), plumes = new Map(), idle = [], at = new THREE.Vector3();
-  const shared = { ...soft, uSky, tBillows: { value: rainBillows() } };
+  const shared = { ...soft, uSky, uFocus, tBillows: { value: rainBillows() } };
   function make() {
     const uniforms = {
       ...shared,
       uRoad: { value: new THREE.Vector3() }, uAhead: { value: new THREE.Vector3(0, 0, 1) }, uRight: { value: new THREE.Vector3(-1, 0, 0) },
       uFlow: { value: new THREE.Vector4() }, uGrow: { value: new THREE.Vector2(1, 0) },
-      uGlowAt: { value: Array.from({ length: GLOWS }, () => new THREE.Vector4()) },
+      uGlowAt: { value: Array.from({ length: GLOWS }, () => new THREE.Vector4()) }, uSubject: { value: new THREE.Vector4() },
     };
     const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
       uniforms, name: 'plume', vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthTest: false, depthWrite: false, side: THREE.BackSide,
@@ -111,6 +116,14 @@ export function createPlumes(soft, uSky) {
 
   return {
     group,
+    /** What `camera` is trained on, if it stands beside the track, and which of the cars it has in the picture. */
+    aim({ userData: { focus, subject }, matrixWorldInverse, projectionMatrix }) {
+      if (!(focus > 0) || !subject) return;
+      for (const [car, { uniforms: { uSubject } }] of plumes) {
+        at.copy(car.pose.position).applyMatrix4(matrixWorldInverse); const ahead = at.z < -1; at.applyMatrix4(projectionMatrix);
+        const { x, y, z } = subject; uSubject.value.set(x, y, z, ahead ? 1 - THREE.MathUtils.smoothstep(Math.max(Math.abs(at.x), Math.abs(at.y)), 1.05, 1.9) : 0);
+      }
+    },
     /** Behind `car`, which throws `amount` of water, 0 to 1. `tail` is how brightly its lamps burn. */
     follow(car, amount, dt, tail) {
       let plume = plumes.get(car);

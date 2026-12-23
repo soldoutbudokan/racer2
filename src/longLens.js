@@ -24,6 +24,9 @@
  * white line in dashes. So the disc is turned and shrunk from pixel to pixel in
  * squares of four, which are averaged when read, and the sweep is done twice,
  * the second time eight times as long, which is as good as 64 samples.
+ *
+ * And in the rain, where spray hangs in front of everything, the blacks are set
+ * by the darkest parts of the picture, as is done by hand at a real race.
  */
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
@@ -106,6 +109,20 @@ void main() {
 		sum += c * w; total += w; most = max( most, s ); least = min( least, s );
 	}
 	gl_FragColor = vec4( sum / total, most >= - least ? most : least );
+}`;
+
+// The colour of the darkest parts of the picture, one spot in twelve or so, which
+// follows the picture only slowly.
+const BLACKS = /* glsl */`
+uniform sampler2D tTaken;
+uniform float uSettle;
+void main() {
+	vec3 sum = vec3( 0.0 ); float total = 0.0;
+	for ( int j = 0; j < 9; j ++ ) for ( int i = 0; i < 16; i ++ ) {
+		vec3 c = textureLod( tTaken, ( vec2( float( i ), float( j ) ) + 0.5 ) / vec2( 16.0, 9.0 ), 0.0 ).rgb;
+		float w = exp( - 8.0 * dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ); sum += c * w; total += w;
+	}
+	gl_FragColor = vec4( sum / total, uSettle );
 }`;
 
 // How far whatever stands in front of the focus spreads near here, in pixels of
@@ -227,14 +244,17 @@ void main() {
  * Lays the soft picture, and the swept one, over the sharp one: for the final
  * pass, which is GLSL ES 1.0. leftSharp() says how much of the sharp picture is
  * left at a spot, and puts what the rest of it is made of in lensRest.
+ * lifted() is how much light, with the air's own (`air`) gone already, still
+ * lies over the blacks.
  */
 export const FOCUS_GLSL = /* glsl */`
 ${LENS_GLSL}${HELD_GLSL}
-uniform sampler2D tSoft, tFront, tSwept, tMarks;
+uniform sampler2D tSoft, tFront, tSwept, tMarks, tBlacks;
 uniform highp sampler2D tFocusDepth;
 uniform vec4 uPan;
 uniform vec2 uSquare;       // half a pixel of the soft picture
 vec3 lensRest = vec3( 0.0 );
+float lifted( const in vec3 air ) { return 0.75 * max( dot( texture2D( tBlacks, vec2( 0.5 ) ).rgb - air, vec3( 0.2126, 0.7152, 0.0722 ) ) - 0.05, 0.0 ); }
 vec4 inSquare( const in sampler2D picture, const in vec2 uv ) { return 0.25 * ( texture2D( picture, uv + uSquare ) + texture2D( picture, uv - uSquare ) + texture2D( picture, uv + vec2( uSquare.x, - uSquare.y ) ) + texture2D( picture, uv + vec2( - uSquare.x, uSquare.y ) ) ); }
 float leftSharp( const in vec2 uv ) {
 	vec4 front = inSquare( tFront, uv ); float z = metresOff( texture2D( tFocusDepth, uv ).x ), s = softness( z ), open = max( 1.0 - front.a, 1e-3 );
@@ -261,7 +281,7 @@ export function placeCars(uCars, held, camera) {
 export const focusUniforms = () => ({
   uLens: { value: new THREE.Vector4(1, 2, 1, 0) }, uPan: { value: new THREE.Vector4() }, uSquare: { value: new THREE.Vector2() }, uView: { value: new THREE.Vector2(1, 1) }, uUp: { value: new THREE.Vector4() },
   uCars: { value: Array.from({ length: MOST_CARS }, () => new THREE.Matrix4()) },
-  tSoft: { value: null }, tFront: { value: null }, tSwept: { value: null }, tMarks: { value: null }, tFocusDepth: { value: null },
+  tSoft: { value: null }, tFront: { value: null }, tSwept: { value: null }, tMarks: { value: null }, tBlacks: { value: null }, tFocusDepth: { value: null },
 });
 
 export class LongLens {
@@ -273,14 +293,15 @@ export class LongLens {
     const target = (options) => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, ...options });
     const make = (fragmentShader, own = {}) => new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader, uniforms: { ...uniforms, ...own }, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
     this.uniforms = uniforms;
-    this.taken = target(); this.front = target(); this.soft = target(); this.swept = target(); this.nearby = target(); this.marks = target({ type: THREE.UnsignedByteType, format: THREE.RGFormat });
-    this.take = make(TAKE, { ...mist, tScene: { value: null } });
+    this.taken = target(); this.front = target(); this.soft = target(); this.swept = target(); this.nearby = target(); this.marks = target({ type: THREE.UnsignedByteType, format: THREE.RGFormat }); this.blacks = target();
+    this.mist = mist; this.take = make(TAKE, { ...mist, tScene: { value: null } });
+    this.set = make(BLACKS, { tTaken: { value: this.taken.texture }, uSettle: { value: 1 } }); this.set.blending = THREE.NormalBlending; this.set.transparent = true;
     const tNearby = { value: this.nearby.texture };
     this.near = make(NEARBY, { tTaken: { value: this.taken.texture } });
     this.before = make(FRONT, { tTaken: { value: this.taken.texture }, tNearby });
     this.spread = make(SPREAD, { tTaken: { value: this.taken.texture }, tNearby, uReach: { value: 1 } });
     this.mark = make(MARK, { tNearby });
-    uniforms.tMarks.value = this.marks.texture; uniforms.tFront.value = this.front.texture;
+    uniforms.tMarks.value = this.marks.texture; uniforms.tFront.value = this.front.texture; uniforms.tBlacks.value = this.blacks.texture;
     this.sweep = make(SWEEP, { tSoft: { value: this.soft.texture }, tMarks: { value: this.marks.texture } });
     this.sweepOn = make(SWEEP_ON, { tSoft: { value: this.soft.texture }, tTaken: { value: this.taken.texture } });
     this.quad = new FullScreenQuad();
@@ -318,7 +339,12 @@ export class LongLens {
     this.take.uniforms.tScene.value = from.texture; tFocusDepth.value = from.depthTexture;
     this.spread.uniforms.uReach.value = Math.max(1, 0.7 * wide);
     const draw = (material, into) => { renderer.setRenderTarget(into); this.quad.material = material; this.quad.render(renderer); };
-    draw(this.take, this.taken); draw(this.near, this.nearby); draw(this.before, this.front); draw(this.spread, this.soft);
+    draw(this.take, this.taken);
+    if (this.mist.uMist.value > 0.5) {
+      const auto = renderer.autoClear; renderer.autoClear = false;       // what is there already counts
+      this.set.uniforms.uSettle.value = camera.userData.settle ?? 1; draw(this.set, this.blacks); renderer.autoClear = auto;
+    }
+    draw(this.near, this.nearby); draw(this.before, this.front); draw(this.spread, this.soft);
     tSoft.value = tSwept.value = this.soft.texture;
     uView.value.set(1 / P[0], 1 / P[5]); uUp.value.set(W[1], W[5], W[9], W[13]);
     placeCars(uCars, cars, camera);
@@ -328,5 +354,5 @@ export class LongLens {
     tSwept.value = this.swept.texture;
   }
 
-  dispose() { for (const t of [this.taken, this.front, this.before, this.soft, this.swept, this.nearby, this.marks, this.take, this.near, this.spread, this.mark, this.sweep, this.sweepOn, this.quad]) t.dispose(); }
+  dispose() { for (const t of [this.taken, this.front, this.before, this.soft, this.swept, this.nearby, this.marks, this.blacks, this.set, this.take, this.near, this.spread, this.mark, this.sweep, this.sweepOn, this.quad]) t.dispose(); }
 }

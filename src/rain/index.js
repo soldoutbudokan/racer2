@@ -83,7 +83,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     const spray = createSpray(soft);
     const mirror = createMirror();
     const rainfall = createRainfall(over);
-    const plumes = createPlumes(soft, spray.uniforms.uSky);
+    const plumes = createPlumes(soft, spray.uniforms);
     spray.scene.add(lamps.glows, plumes.group);
     const drops = new THREE.Scene();
     drops.add(rainfall.thrown, rainfall.streaks);
@@ -221,7 +221,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
       // An operator sets the blacks by the car, not by the air.
       const { focus = 0 } = camera.userData, air = focus > 0 ? 0.8 * (1 - Math.exp(-focus / RAIN.visibility)) : 0, c = rainFog.color;
       finish.air.uAir.value.set(c.r * air, c.g * air, c.b * air, 1 / (1 - air));
-      fx.spray.uniforms.uFocus.value = focus;
+      fx.spray.uniforms.uFocus.value = focus; fx.plumes.aim(camera);
       fx.spray.upload();
       fx.spray.render(r, camera);
     },
@@ -240,7 +240,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
       const auto = renderer.autoClear;
       renderer.autoClear = false;
       direct(true);
-      fx.spray.uniforms.uFocus.value = 0;
+      fx.spray.uniforms.uFocus.value = view.userData.focus ?? 0;
       fx.spray.upload();
       renderer.render(fx.spray.scene, view);
       fx.rainfall.aim(view, now, width, height);

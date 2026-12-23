@@ -4,6 +4,16 @@ import { rainBillows } from './noise.js';
 import { storm, lampUniforms, MAX_LAMPS } from './shared.js';
 
 /**
+ * What hangs well in front of what a camera beside the track is trained on
+ * (`uFocus` metres off, or 0) has no shape through its long lens: it is an even
+ * veil, and is thinned to let the car be seen.
+ */
+export const BEFORE_GLSL = /* glsl */`
+uniform float uFocus;
+float before( const in float away ) { return uFocus < 1.0 ? 1.0 : 0.08 + 0.92 * smoothstep( 0.50, 1.06, away / uFocus ); }
+`;
+
+/**
  * Water thrown up by the cars.
  *
  * Each puff is a soft ball of mist that knows where and when it was born; the
@@ -30,7 +40,6 @@ attribute vec4 aFrom;     // where it was born, and when
 attribute vec4 aSpeed;    // how fast it left, and how long it lasts
 attribute vec4 aForm;     // size at birth, size at the end, thickness, a random number
 uniform float uNow;
-uniform float uFocus;     // metres to what a camera beside the track is trained on, or 0
 uniform vec3 uWind;
 uniform vec3 uSky;
 uniform vec4 uLampAt[ ${MAX_LAMPS} ];
@@ -47,6 +56,7 @@ varying vec2 vUp;
 varying vec3 vWhere;      // in the world, carried along by the wind
 varying vec3 vFromLamp;   // from the lamp that lights this puff the most
 varying vec3 vLampLight;  // and that lamp's light
+${BEFORE_GLSL}
 void main() {
 	float age = uNow - aFrom.w, t = age / aSpeed.w;
 	vAt = position.xy;
@@ -66,9 +76,7 @@ void main() {
 	thick *= smoothstep( 0.0, 0.06, t ) * pow( young, 1.7 );
 	// Never a wall right at the lens, nor between the chase camera and its car.
 	thick *= smoothstep( 1.4, 7.0 + 2.5 * step( 1.6, aForm.y ), away );
-	// What hangs well in front of a long lens has no shape: it is an even veil,
-	// and an operator takes that out with the blacks.
-	thick *= mix( 1.0, 0.10 + 0.90 * smoothstep( 0.15, 1.0, away / max( uFocus, 1.0 ) ), step( 1.0, uFocus ) );
+	thick *= before( away );
 	if ( thick < 0.004 ) { gl_Position = nowhere; return; }
 
 	// Young puffs are drawn out along the way they are flying, whether that is

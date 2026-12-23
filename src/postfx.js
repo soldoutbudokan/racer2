@@ -81,7 +81,13 @@ export class FinishPass extends Pass {
       if ( uStreaks > 0.5 ) gl_FragColor.rgb = throughShutter( gl_FragColor.rgb, vUv );
       if ( uMist > 0.5 && left > 0.004 ) gl_FragColor.rgb = throughMist( gl_FragColor.rgb, vUv );
       if ( uLens.w > 0.0 ) gl_FragColor.rgb = lensRest + left * gl_FragColor.rgb + ( uMist > 0.5 ? ( 1.0 - left ) * glowOf( vUv ) : vec3( 0.0 ) );
-      gl_FragColor.rgb = max( gl_FragColor.rgb - uAir.rgb, 0.0 ) * uAir.a;`);
+      gl_FragColor.rgb = max( gl_FragColor.rgb - uAir.rgb, 0.0 ) * uAir.a;
+      if ( uMist > 0.5 && uLens.w > 0.0 ) {
+        // What the spray lifts the blacks by goes too, softly at the bottom, and
+        // the whites stay where they were (longLens.js).
+        float off = min( lifted( uAir.rgb ) * uAir.a, 0.24 ); vec3 veiled = off * vec3( 0.90, 1.02, 1.10 ) + 1e-4;
+        gl_FragColor.rgb = ( gl_FragColor.rgb - veiled * ( 1.0 - exp( - gl_FragColor.rgb / veiled ) ) ) * ( 0.52 / ( 0.52 - off ) );
+      }`);
     this.weather = null;
     this.edges = new SmoothEdges();
     this.graded = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
