@@ -149,7 +149,7 @@ export function slats(kit, vent, height, at) {
     const fits = Array.from({ length: 200 }, (_, i) => i * 0.005).filter((x) => [-half, 0, half].every((v) => vent.distance(x, z + v) < -0.006));
     if (!fits.length) continue;
     const a = fits[0], b = fits[fits.length - 1];
-    kit.plate([[a, -half], [b, -half], [b, half], [a, half]], 0.005, (u, v, w) => [u, height(u, z + v) - under - lift * (1 + v / half) + w, z + v], FINISH.carbon, { both: true });
+    kit.plate([[a, -half], [b, -half], [b, half], [a, half]], 0.005, (u, v, w) => [u, height(u, z + v) - under - lift * (1 + v / half) + w, z + v], FINISH.slat, { both: true });
   }
 }
 
@@ -164,7 +164,7 @@ export function gills(kit, window, flank, at) {
     const fits = Array.from({ length: 200 }, (_, i) => i * 0.005).filter((y) => [-half, 0, half].every((v) => window.distance(z + v, y) < -0.008));
     if (!fits.length) continue;
     const rows = Array.from({ length: 6 }, (_, i) => mix(fits[0], fits[fits.length - 1], i / 5));
-    kit.plate([...rows.map((y) => [y, -half]), ...rows.reverse().map((y) => [y, half])], 0.005, (u, v, w) => [flank(u, z + v) + over + lift * (0.5 - v / half * 0.5) + w, u, z + v], FINISH.black, { both: true });
+    kit.plate([...rows.map((y) => [y, -half]), ...rows.reverse().map((y) => [y, half])], 0.005, (u, v, w) => [flank(u, z + v) + over + lift * (0.5 - v / half * 0.5) + w, u, z + v], FINISH.slat, { both: true });
   }
 }
 

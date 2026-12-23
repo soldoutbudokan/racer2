@@ -96,11 +96,15 @@ export function paintMaterial(map, place, flake = 0) {
       .replace('#include <map_fragment>', /* glsl */`
 	vec4 ink = vMapUv.x < 0.0 ? carSheet( normalize( vCarN ), vCarAt ) : texture2D( map, vMapUv );
 	diffuseColor *= ink;
-	// Seen from inside, a panel is bare and dark.
-	if ( ! gl_FrontFacing ) diffuseColor.rgb = vec3( 0.006 );
+	// Seen from inside, a panel is bare and dark. Along an outline the skin just
+	// past it lies as near as the skin before it and shows in places: that is
+	// painted like the rest, or a row of dark dots would follow the outline.
+	bool within = ! gl_FrontFacing && dot( normalize( vNormal ), normalize( vViewPosition ) ) < - 0.25;
+	if ( within ) diffuseColor.rgb = vec3( 0.006 );
 	float gloss = smoothstep( 0.010, 0.030, max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ) );`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix( 0.62, mix( roughnessFactor, 0.34, uFlake ), gloss );')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = 0.6 * uFlake * gloss;')
+      .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', 'within ? - 1.0 : 1.0'))
       .replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
 	vec3 nWorld = inverseTransformDirection( normal, viewMatrix );
 	if ( uFlake > 0.0 ) {
@@ -111,7 +115,7 @@ export function paintMaterial(map, place, flake = 0) {
 	}`)
       .replace('#include <clearcoat_normal_fragment_maps>', /* glsl */`#include <clearcoat_normal_fragment_maps>
 	vec4 rained = vec4( 0.0 );
-	if ( uWet > 0.0 && gl_FrontFacing ) { rained = rainedOn( normalize( vCarN ), 1.0, length( vViewPosition ) );
+	if ( uWet > 0.0 && ! within ) { rained = rainedOn( normalize( vCarN ), 1.0, length( vViewPosition ) );
 		// A bead is a lens: the side toward you gathers the light, the far side has none.
 		vec3 lean = tilted( rained.xyz ); clearcoatNormal = normalize( clearcoatNormal + lean * 0.30 ); diffuseColor.rgb *= 1.0 + 0.42 * dot( lean, normalize( vViewPosition ) ); }`)
       .replace('#include <opaque_fragment>', /* glsl */`
@@ -121,8 +125,8 @@ export function paintMaterial(map, place, flake = 0) {
 	}
 	#include <opaque_fragment>`)
       .replace('#include <lights_physical_fragment>', /* glsl */`#include <lights_physical_fragment>
-	material.clearcoat *= gl_FrontFacing ? mix( 0.16, 1.0, gloss ) : 0.0;
-	if ( uWet > 0.0 && gl_FrontFacing ) material.clearcoat = max( material.clearcoat, 0.6 );
+	material.clearcoat *= within ? 0.0 : mix( 0.16, 1.0, gloss );
+	if ( uWet > 0.0 && ! within ) material.clearcoat = max( material.clearcoat, 0.6 );
 	// Colour under a clear coat has hardly any shine of its own: a second, wide
 	// highlight there turns bonnets white against the sun. Flakes have some.
 	float below = mix( 0.35, mix( 0.16, 0.60, uFlake ), gloss );
