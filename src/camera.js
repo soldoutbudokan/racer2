@@ -92,7 +92,7 @@ export function createChaseCamera(camera, { onboard = [1.32, 0.35], chassisHeigh
       camera.userData.then = then;
       // Cars that travel along stay sharp. One that has stopped goes by like the scenery.
       tmpV.subVectors(camera.position, lastPos).divideScalar(dt);
-      const pace = tmpV.length();
+      const pace = camera.userData.pace = tmpV.length();
       camera.userData.held = cars?.().map(({ pose, body: { velocity: v } }) => ({ position: pose.position, quaternion: pose.quaternion, keeps: keepsUp(Math.hypot(tmpV.x - v.x, tmpV.y - v.y, tmpV.z - v.z), pace) })) ?? null;
     } else camera.userData.then = null;
     lastPos.copy(camera.position); lastTurn.copy(camera.quaternion);

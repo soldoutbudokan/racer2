@@ -2,12 +2,13 @@
 // the GPU workload. Automatic quality starts modestly and steps down only
 // after sustained slow frames; a tab switch or shader compilation is ignored.
 // `trees` is how far from the camera, in metres, they are drawn as models,
-// `grass` how far its blades stand up, and `clouds` how many pixels wide the
-// picture of the sky is.
+// `grass` how far its blades stand up, `turf` how the lawn is looked into
+// (scenery/ground/land.js), `probes` how finely ground seen edge on
+// is filtered, and `clouds` how many pixels wide the picture of the sky is.
 export const GRAPHICS = {
-  performance: { label: 'Performance', pixelRatio: 0.85, pixels: 1280 * 720, shadow: 1024, trees: 38, grass: 26, turf: [4, 16], clouds: 2048 },
-  balanced: { label: 'Balanced', pixelRatio: 1, pixels: 1600 * 900, shadow: 1024, trees: 56, grass: 42, turf: [6, 24], clouds: 3072 },
-  high: { label: 'High', pixelRatio: 1.5, pixels: 1920 * 1080, shadow: 2048, trees: 72, grass: 58, turf: [8, 32], clouds: 4096 },
+  performance: { label: 'Performance', pixelRatio: 0.85, pixels: 1280 * 720, shadow: 1024, trees: 38, grass: 26, turf: [0, 0, 0], probes: 2, clouds: 2048 },
+  balanced: { label: 'Balanced', pixelRatio: 1, pixels: 1600 * 900, shadow: 1024, trees: 56, grass: 42, turf: [6, 24, 1], probes: 2, clouds: 3072 },
+  high: { label: 'High', pixelRatio: 1.5, pixels: 1920 * 1080, shadow: 2048, trees: 72, grass: 58, turf: [8, 32, 1], probes: 4, clouds: 4096 },
 };
 
 export function renderPixelRatio(width, height, dpr, preset, scale = 1) {

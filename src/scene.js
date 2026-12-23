@@ -12,6 +12,7 @@ import { createSkyline } from './skyline.js';
 import { forest, nearTrees } from './scenery/forest/crownLight.js';
 import { meadowReach } from './scenery/ground/meadow.js';
 import { turfDepth } from './scenery/ground/land.js';
+import { setGroundProbes } from './scenery/ground/textures.js';
 
 /**
  * Colour grade, folded into the tone-mapping function so every path gets it
@@ -423,6 +424,7 @@ export function createScene(canvas) {
     nearTrees.metres = GRAPHICS[preset].trees;
     meadowReach.value = GRAPHICS[preset].grass;
     turfDepth.value.set(...GRAPHICS[preset].turf);
+    setGroundProbes(GRAPHICS[preset].probes);
     const shadowSize = GRAPHICS[preset].shadow;
     if (sun.shadow.mapSize.x !== shadowSize) {
       sun.shadow.map?.dispose(); sun.shadow.map = null;
@@ -436,6 +438,7 @@ export function createScene(canvas) {
   const graphics = createGraphicsController(applyGraphics, saved);
   const renderComposer = composer.render.bind(composer);
   composer.render = (dt) => {
+    camera.userData.streaked = activePreset !== 'performance';
     if (activePreset === 'performance') {
       renderer.render(scene, camera);
       weather.drawDirect(camera, renderer.domElement.width, renderer.domElement.height);

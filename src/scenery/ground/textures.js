@@ -41,6 +41,16 @@ function average({ data }, opaque = false) {
   return sum.map((v) => Math.max(1e-3, v / Math.max(1, n)));
 }
 
+// The ground is seen nearly edge on, so each read of it takes several probes
+// along the line of sight, and every probe costs what a whole texture does.
+// Each graphics preset sets the most that are worth it.
+const edgeOn = new Map(); let probes = 2;
+export function setGroundProbes(most) {
+  if (most === probes) return;
+  probes = most;
+  for (const [t, wanted] of edgeOn) { t.anisotropy = Math.min(wanted, probes); t.needsUpdate = true; }
+}
+
 // Each circuit gets its own texture over the same pixels, because a circuit
 // disposes of every texture it finds on its materials.
 function texture({ data, width, height }, { colour = false, repeat = true, anisotropy = 8 } = {}) {
@@ -48,7 +58,8 @@ function texture({ data, width, height }, { colour = false, repeat = true, aniso
   if (colour) t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
-  t.anisotropy = anisotropy; t.needsUpdate = true;
+  t.anisotropy = Math.min(anisotropy, probes); t.needsUpdate = true;
+  edgeOn.set(t, anisotropy); t.addEventListener('dispose', () => edgeOn.delete(t));
   return t;
 }
 
@@ -228,7 +239,9 @@ export function makeCover(kind) {
   tile.mean ??= average(tile);
   return { texture: texture(tile, { colour: true, anisotropy: 16 }), metres, mean: tile.mean };
 }
-export const makeGritTexture = () => texture(keep('grit', paintGrit));
+export const makeGritTexture = () => texture(keep('grit', paintGrit), { anisotropy: 4 });
+// The same for what drifts over metres: one probe shows all there is to see.
+export const makeDriftTexture = () => texture(keep('grit', paintGrit), { anisotropy: 1 });
 export const makePavingTexture = () => texture(keep('paving', paintPaving), { anisotropy: 16 });
 
 // The tufts, and what brings their colour to that of the turf they grow in.

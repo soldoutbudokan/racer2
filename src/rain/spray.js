@@ -158,11 +158,18 @@ void main() {
 	// another. Turned, so that the road never runs along a side of the cube.
 	const mat3 TURN = mat3( 0.36, 0.48, - 0.80, - 0.80, 0.60, 0.0, 0.48, 0.64, 0.60 );
 	vec3 q = TURN * ( vWhere * vec3( 0.086, 0.052, 0.086 ) );
-	float big = texture( tBillows, q ).r, above = texture( tBillows, q + TURN * vec3( 0.0, 0.036, 0.0 ) ).r;
-	float billow = big * 0.68 + texture( tBillows, q * 3.3 + 0.4 ).r * 0.32;
+	float big = texture( tBillows, q ).r, above = texture( tBillows, q + TURN * vec3( 0.0, 0.036, 0.0 ) ).r, billow = big;
+	// Straight onto the canvas each of these is read at full size, so the finest
+	// lumps are left out there.
+	#ifdef SOFT
+		billow = big * 0.68 + texture( tBillows, q * 3.3 + 0.4 ).r * 0.32;
+	#endif
 	// Close to the tyre it flies in streaks instead, along the way it is flung.
-	vec2 thread = vAt * vec2( 0.05, 0.62 ) + vec2( vPuff.w * 7.3, vPuff.w * 3.1 );
-	float streak = texture2D( tStormNoise, thread ).b * 0.6 + texture2D( tStormNoise, thread * vec2( 1.6, 2.7 ) + 0.31 ).b * 0.4;
+	float streak = 0.0;
+	if ( vFine > 0.0 ) {
+		vec2 thread = vAt * vec2( 0.05, 0.62 ) + vec2( vPuff.w * 7.3, vPuff.w * 3.1 );
+		streak = texture2D( tStormNoise, thread ).b * 0.6 + texture2D( tStormNoise, thread * vec2( 1.6, 2.7 ) + 0.31 ).b * 0.4;
+	}
 	// Thin parts are eaten away first: the rim of a puff, and an old puff. What
 	// looks torn from a distance is an even veil from close by.
 	float eaten = 0.06 + 0.42 * d2 + 0.24 * vAge - 0.22 * vClose;

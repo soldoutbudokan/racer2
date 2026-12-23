@@ -20,7 +20,7 @@ import { forest } from '../forest/crownLight.js';
 import { storm, wet } from '../../rain/shared.js';
 import { rainNoise, GRAIN_GLSL } from '../../rain/noise.js';
 import { thin } from '../thin.js';
-import { makeCover, makeGritTexture } from './textures.js';
+import { makeCover, makeDriftTexture, makeGritTexture } from './textures.js';
 import { MAP_GLSL } from './map.js';
 
 // Linear colours. Two tints for the cover, moist and dry, that fields drift
@@ -31,24 +31,25 @@ const KINDS = {
   sand: { moist: [1.0, 0.86, 0.7], dry: [1.16, 1.0, 0.82], earth: [0.40, 0.295, 0.185], stone: [0.6, 0.5, 0.38], wander: 0.7 },
 };
 
-// How the turf is looked into: steps on the way down (0 for a flat picture)
-// and how many metres off it ends. Each graphics preset sets its own.
-export const turfDepth = { value: new THREE.Vector2(8, 30) };
+// How the turf is looked into: steps on the way down (0 for a flat picture),
+// how many metres off that ends, and whether the tips of the blades show. Each
+// graphics preset sets its own.
+export const turfDepth = { value: new THREE.Vector3(8, 30, 1) };
 const TURF_HIGH = 0.05;      // metres from root to tip
 
 /** The colour fields share with the grass that stands on them. */
 export const TINT_GLSL = /* glsl */`
-uniform sampler2D gritMap;
+uniform sampler2D driftMap;
 uniform vec3 uMoist, uDry;
 uniform float uWander;
 vec3 coverTint( const in vec2 p ) {
-	vec4 a = texture2D( gritMap, p / 83.0 ), b = texture2D( gritMap, p.yx / 311.0 + 0.31 );
+	vec4 a = texture2D( driftMap, p / 83.0 ), b = texture2D( driftMap, p.yx / 311.0 + 0.31 );
 	float dry = smoothstep( 0.4, 0.86, a.b * 0.5 + b.a * 0.5 ) * uWander;
 	return mix( uMoist, uDry, dry ) * ( 0.88 + 0.24 * a.a );
 }
 // Where it has been left to grow: drifts across the open ground, none on the verge.
 float leftLong( const in vec2 p, const in float behind ) {
-	return smoothstep( 0.44, 0.7, texture2D( gritMap, p / 43.0 ).b ) * smoothstep( 0.2, 1.4, behind );
+	return smoothstep( 0.44, 0.7, texture2D( driftMap, p / 43.0 ).b ) * smoothstep( 0.2, 1.4, behind );
 }
 `;
 
@@ -60,15 +61,15 @@ const vec = (v) => new THREE.Vector3(...v);
  *   which can only be drawn once the kerbs and the racing line are known.
  */
 export function makeLand(kind) {
-  const look = KINDS[kind] ?? KINDS.grass, cover = makeCover(kind), grit = makeGritTexture();
+  const look = KINDS[kind] ?? KINDS.grass, cover = makeCover(kind), grit = makeGritTexture(), drift = makeDriftTexture();
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: 0.96, metalness: 0, envMapIntensity: 0.3,
     polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2,
   });
   // Own properties, so taking the circuit down finds and frees them.
-  material.coverMap = cover.texture; material.gritMap = grit;
+  material.coverMap = cover.texture; material.gritMap = grit; material.driftMap = drift;
   const uniforms = {
-    uSunWorld: forest.uSunWorld, uDeep: { value: turfDepth.value.clone() }, uWet: wet.uWet, uStormLow: storm.uStormLow, coverMap: { value: cover.texture }, gritMap: { value: grit }, uMean: { value: vec(cover.mean) },
+    uSunWorld: forest.uSunWorld, uDeep: { value: turfDepth.value.clone() }, uWet: wet.uWet, uStormLow: storm.uStormLow, coverMap: { value: cover.texture }, gritMap: { value: grit }, driftMap: { value: drift }, uMean: { value: vec(cover.mean) },
     tipMap: { value: rainNoise() }, uPixel: thin.uPixel,
     uMoist: { value: vec(look.moist) }, uDry: { value: vec(look.dry) }, uWander: { value: look.wander }, uEarth: { value: vec(look.earth) }, uStone: { value: vec(look.stone) },
     tGround: { value: null }, uGround: { value: new THREE.Vector4() },
@@ -81,9 +82,9 @@ export function makeLand(kind) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', /* glsl */`#include <common>
 varying vec3 vLand;
-uniform sampler2D coverMap;
+uniform sampler2D coverMap, gritMap;
 uniform vec3 uMean, uEarth, uStone, uSunWorld;
-uniform vec2 uDeep;
+uniform vec3 uDeep;
 ${MAP_GLSL}
 ${TINT_GLSL}
 ${kind === 'sand' ? 'uniform vec3 uStormLow;' : `uniform sampler2D tipMap;\n${GRAIN_GLSL}`}
@@ -98,7 +99,7 @@ float landGrown = 1.0, landLit = 1.0, sidelong = 0.0, landPool = 0.0;
 	vec4 tile = texture2D( coverMap, p / ${cover.metres.toFixed(2)} );
 	// The wind ripples it where it lies loose: out on the flats and against the
 	// barrier. The verge has been graded, driven on and swept.
-	float loose = texture2D( gritMap, vec2( p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8 ) / 29.0 ).b * 0.65 + drift.a * 0.35;
+	float loose = texture2D( driftMap, vec2( p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8 ) / 29.0 ).b * 0.65 + drift.a * 0.35;
 	vec3 near = tile.rgb * ( 1.0 + ( tile.a - 0.5 ) * 0.34 * smoothstep( 0.46, 0.66, loose + 0.18 * smoothstep( - 2.2, 0.4, at.a ) - 0.10 ) );
 	// Coarse grains, and the small stones the wind leaves behind.
 	vec2 bit = vec2( p.x * 0.6 + p.y * 0.8, p.y * 0.6 - p.x * 0.8 ) / 0.86;
@@ -132,7 +133,7 @@ float landGrown = 1.0, landLit = 1.0, sidelong = 0.0, landPool = 0.0;
 	// out of the dark between them. Through a long lens one sees them from the
 	// side, and the clumps lie so flat behind one another that they hardly tell.
 	sidelong = smoothstep( 0.0011, 0.0007, uPixel ) * ( 1.0 - smoothstep( 0.12, 0.4, - gaze.y / range ) );
-	float tips = step( 5.0, uDeep.x ) * max( sidelong, 0.62 * ( 1.0 - smoothstep( 0.5, 0.95, - gaze.y / range ) ) );
+	float tips = uDeep.z * max( sidelong, 0.62 * ( 1.0 - smoothstep( 0.5, 0.95, - gaze.y / range ) ) );
 	if ( tips > 0.0 ) {
 		float tip = grain( tipMap, p, normalize( - gaze.xz ), 3.0 * range / max( - gaze.y, 0.004 * range ), 180.0 ) / sqrt( max( uPixel * range / 0.007, 1.0 ) );
 		// Here they stand up straight, there wheels and rain have laid them flat.
@@ -141,7 +142,7 @@ float landGrown = 1.0, landLit = 1.0, sidelong = 0.0, landPool = 0.0;
 	}`}
 	const vec3 GREY = vec3( 0.3, 0.6, 0.1 );
 	float tall = dot( near, GREY ) / dot( uMean, GREY );     // light blades are the top ones
-	vec4 field = texture2D( gritMap, vec2( p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8 ) / 29.0 );
+	vec4 field = texture2D( driftMap, vec2( p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8 ) / 29.0 );
 	// Tufts, patches and pools of thicker growth, from a hand across to metres.
 	// Under a grey sky they shade each other less.
 	float growth = 1.0 + ( ( grit.b - 0.5 ) * ${kind === 'sand' ? '0.34' : 'mix( 0.30, 0.10, deep )'} + ( drift.a - 0.5 ) * 0.30 + ( field.b - 0.5 ) * 0.28 ) * mix( 1.0, 0.6, uWet ) * ( 1.0 - 0.35 * sidelong );
@@ -178,9 +179,11 @@ float landGrown = 1.0, landLit = 1.0, sidelong = 0.0, landPool = 0.0;
 
 	float bed = at.g + ragged * 1.1, stones = smoothstep( -0.05, 0.12, bed - smoothstep( 1.0, 2.0, tall ) * 0.25 );
 	stones = max( stones, smoothstep( -1.1, 0.0, bed ) * step( 0.74, grit.g ) );
-	vec2 far = p / 0.62;
-	vec3 gravel = uStone * ( 0.5 + 0.72 * texture2D( gritMap, far ).g ) * ( 0.86 + 0.28 * drift.b ) * ( 1.0 + 0.06 * sin( at.g * 11.0 + drift.a * 5.0 ) ) * mix( 1.0, 0.50, uWet );
-	colour = mix( colour, gravel, stones );
+	vec2 far = p / 0.62, fx = dFdx( far ), fy = dFdy( far );
+	if ( stones > 0.0 ) {
+		vec3 gravel = uStone * ( 0.5 + 0.72 * textureGrad( gritMap, far, fx, fy ).g ) * ( 0.86 + 0.28 * drift.b ) * ( 1.0 + 0.06 * sin( at.g * 11.0 + drift.a * 5.0 ) ) * mix( 1.0, 0.50, uWet );
+		colour = mix( colour, gravel, stones );
+	}
 
 	// Close in under the barrier it is dark, and nothing keeps it clear.
 	diffuseColor.rgb *= colour * ( 1.0 - 0.42 * exp( - abs( at.a + 0.06 ) * 7.0 ) );

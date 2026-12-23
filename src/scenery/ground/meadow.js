@@ -142,9 +142,12 @@ ${TINT_GLSL}`)
   return {
     mesh,
     show(camera) {
-      // Through a long lens the grass far off is as large as what is at one's feet.
-      const lens = lensOf(camera);
-      land.uniforms.uDeep.value.set(turfDepth.value.x, turfDepth.value.y * lens);
+      // Past a run the streaks of motion hide what is between the blades, and
+      // through a long lens they stand too close behind one another to see
+      // between: there the ground is spared the work of looking.
+      const lens = lensOf(camera), { then, streaked, pace } = camera.userData, seen = then && streaked ? 1 - THREE.MathUtils.smoothstep(pace, 9, 17) : 1;
+      const into = seen * (1 - THREE.MathUtils.smoothstep(lens, 1.5, 3));
+      land.uniforms.uDeep.value.set(into > 0 ? turfDepth.value.x : 0, turfDepth.value.y * lens * into, turfDepth.value.z * seen);
       const x = camera.matrixWorld.elements[12], z = camera.matrixWorld.elements[14], reach = uReach.value = meadowReach.value * lens, r = Math.ceil(reach / PATCH), ci = Math.floor(x / PATCH), cj = Math.floor(z / PATCH);
       frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       let n = 0;
