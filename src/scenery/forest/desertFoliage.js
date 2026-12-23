@@ -79,9 +79,14 @@ function grass(ctx, colour, count, fan, heads) {
 function juniper(ctx) {
   const tufts = Array.from({ length: 74 }, () => { const a = rnd(-1, 1), r = Math.sqrt(rand()); return { x: CELL / 2 + a * r * CELL * 0.45, y: CELL * 0.5 - Math.cos(a * 1.3) * r * CELL * 0.42 + rnd(0, CELL * 0.42), z: rand() }; }).filter((t) => t.y < CELL - 20).sort((p, q) => p.z - q.z);
   for (const t of tufts) if (rand() < 0.4) stroke(ctx, CELL / 2, CELL, t.x, t.y, 1.8, shade(WOOD, 0.55));
-  for (const t of tufts) for (let i = 0; i < 24; i++) {
-    const a = (t.x - CELL / 2) / CELL * 1.5 + rnd(-1.2, 1.2), r = rnd(0, 15), px = t.x + rnd(-10, 10), py = t.y + rnd(-10, 10);
-    if (inside(px + Math.sin(a) * r, py - Math.cos(a) * r)) stroke(ctx, px, py, px + Math.sin(a) * (r * 0.4 + 7), py - Math.cos(a) * (r * 0.4 + 7), rnd(2.2, 3.4), shade(JUNIPER, (0.44 + 0.74 * t.z) * rnd(0.78, 1.18), rnd(-0.05, 0.1)));
+  // Cords of scale leaves, all but alike, that fork as they go out: ragged at
+  // the edge, never a round tuft.
+  for (const t of tufts) for (let i = 0; i < 13; i++) {
+    const a = (t.x - CELL / 2) / CELL * 1.7 + rnd(-0.75, 0.75), l = rnd(11, 25), px = t.x + rnd(-9, 9), py = t.y + rnd(-7, 9), k = (0.44 + 0.74 * t.z) * rnd(0.74, 1.2), warm = rnd(-0.05, 0.1);
+    const at = (s, off = 0) => [px + Math.sin(a + off) * l * s, py - Math.cos(a + off) * l * s];
+    if (!inside(...at(1)) || !inside(...at(1, 0.5)) || !inside(...at(1, -0.5))) continue;
+    stroke(ctx, px, py, ...at(1), 2.3, shade(JUNIPER, k, warm));
+    for (const off of [-0.5, 0.5]) stroke(ctx, ...at(0.35), ...at(rnd(0.7, 0.95), off), 1.9, shade(JUNIPER, k * rnd(0.86, 1.14), warm));
   }
 }
 

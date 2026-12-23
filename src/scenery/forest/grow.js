@@ -2,11 +2,12 @@
  * How wood grows: the outline a crown fills, the masses of leaves in it, and
  * the limbs that carry them.
  *
- * Seen from a road a broadleaf crown is not one ball of leaves but a pile of
- * them: each limb holds up a mass of its own, lit on top, with a dark gap to
- * the next one below. So the masses are set out first, over the outline the
- * species fills, and branches then reach for them from the trunk a step at a
- * time (space colonisation). Thickness follows from what each limb carries.
+ * Seen from a road a broadleaf crown is not one ball of leaves but a heap of
+ * them, no two the same size: a few great ones on the main limbs, small ones on
+ * the shoots between and beyond, and the sky in the gaps. So the masses are set
+ * out first, over the outline the species fills, and branches then reach for
+ * them from the trunk a step at a time (space colonisation). Thickness follows
+ * from what each limb carries.
  */
 import * as THREE from 'three';
 import { rand } from '../rng.js';
@@ -51,7 +52,8 @@ export function makeCrown({ base, top, radius, lobes = 0.2, box = null }) {
  * Masses of leaves over the outline, as flattened balls { at, r, flat }.
  *
  *   count   how many to try for
- *   size    smallest and largest radius, m
+ *   size    smallest and largest radius, m. The great ones are set first and
+ *           the small ones find room between them
  *   flat    height of one against its width
  *   apart   closest two may stand, as a share of their radii together
  *   inner   share of them that stand inside the crown, not on its outline
@@ -60,10 +62,14 @@ export function setMasses(crown, { count, size, flat = 0.72, apart = 0.62, inner
   const list = [], span = crown.top - crown.base, rows = [], full = 40;
   let area = 0;
   for (let i = 0; i < full; i++) { const y = crown.base + span * (i + 0.5) / full; let r = 0; for (let k = 0; k < 8; k++) r += crown.reach(y, k / 8 * TAU) / 8; area += r; rows.push(area); }
-  const add = (x, y, z, r) => { if (list.every((m) => Math.hypot(m.at.x - x, (m.at.y - y) / flat, m.at.z - z) > apart * (m.r + r))) list.push({ at: new THREE.Vector3(x, y, z), r, flat }); };
+  // Not on top of another, and not on its own in the air either.
+  const add = (x, y, z, r) => {
+    let near = Infinity; for (const m of list) near = Math.min(near, Math.hypot(m.at.x - x, (m.at.y - y) / flat, m.at.z - z) / (m.r + r));
+    if (near > apart && (near < 1.02 || r > 0.6 * size[1])) list.push({ at: new THREE.Vector3(x, y, z), r, flat });
+  };
   { const r = size[0] * 1.05; add(rnd(-0.3, 0.3), crown.top - r * flat, rnd(-0.3, 0.3), r); }   // the head
   for (let tries = 0; list.length < count && tries < count * 60; tries++) {
-    const pick = rand() * area, a = rand() * TAU, r = rnd(...size), deep = rand() < inner ? rnd(0.15, 0.6) : 1;
+    const pick = rand() * area, a = rand() * TAU, r = (size[1] + (size[0] - size[1]) * (list.length / count) ** 0.6) * rnd(0.85, 1.15), deep = rand() < inner ? rnd(0.15, 0.6) : 1;
     let y = crown.base + span * (rows.findIndex((w) => w >= pick) + rand()) / full;
     y = Math.max(crown.base + r * flat * 0.55, Math.min(crown.top - r * flat * 0.9, y));
     const out = Math.max(0, crown.reach(y, a) - r * 0.85) * deep;

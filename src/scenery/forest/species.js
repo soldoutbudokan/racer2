@@ -16,7 +16,7 @@ import { bodyOf, dome, growLimbs, limbRuns, makeCrown, profile, rnd, setMasses, 
 const pick = (list) => list[Math.floor(rand() * list.length)];
 const anyWay = (v) => { do v.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)); while (v.lengthSq() > 1 || v.lengthSq() < 0.01); return v.normalize(); };
 // One green out of a species' own: lighter or darker, yellower or bluer.
-const about = (green, spread = 0.16) => { const k = rnd(1 - spread, 1 + spread), warm = rnd(-0.06, 0.08); return [green[0] * k * (1 + warm), green[1] * k, green[2] * k * (1 - warm)]; };
+const about = (green, spread = 0.16) => { const k = rnd(1 - spread, 1 + spread), warm = rnd(-0.22, 0.28) * spread; return [green[0] * k * (1 + warm), green[1] * k, green[2] * k * (1 - warm)]; };
 
 /**
  * Clusters of leaves about one mass of a crown, most of them over its upper and
@@ -28,13 +28,15 @@ function leafMass(plant, { at, r, flat }, body, { green, cells, long, fill, rise
   out.set(at.x, 0, at.z); if (out.lengthSq() > 0.04) out.normalize();
   for (let k = 0; k < n; k++) {
     anyWay(u); u.y = u.y * 0.85 + 0.15; u.addScaledVector(out, 0.35).normalize();
-    const loose = rand() < stray, far = r * (loose ? rnd(1.0, 1.3) : rnd(0.42, 0.95)), length = rnd(...long) * (loose ? 0.8 : 1);
+    const loose = rand() < stray && u.y > -0.1, far = r * (loose ? rnd(1.0, 1.32) : rnd(0.42, 0.95)), length = rnd(...long) * (loose ? 0.8 : 1) * Math.min(1, 0.45 + 0.4 * r);
     // A mass is longer one way than the other.
     const a = (u.x * cos + u.z * sin) * longer, b = (u.z * cos - u.x * sin) / longer, place = new THREE.Vector3(at.x + (a * cos - b * sin) * far, at.y + u.y * far * flat, at.z + (a * sin + b * cos) * far);
     const axis = u.clone().multiplyScalar(0.75).addScaledVector(UP, rise).addScaledVector(anyWay(nudge), 0.35).normalize();
     // One lying level would spin as the eye goes past its end.
     if (Math.abs(axis.y) < 0.3) { axis.y = 0.3 * (rise < 0 ? -1 : 1); axis.normalize(); }
-    const normal = new THREE.Vector3(place.x / body.rx, (place.y - body.y) / body.ry, place.z / body.rx).multiplyScalar(0.55).addScaledVector(u, 0.7).normalize();
+    // It takes the light as a part of the crown first and as a ball of its own a
+    // long way second, or the tree looks like a heap of lumps of clay.
+    const normal = new THREE.Vector3(place.x / body.rx, (place.y - body.y) / body.ry, place.z / body.rx).addScaledVector(u, 0.38).normalize();
     spray(plant, { at: place, axis, normal, length, width: length * (loose ? rnd(0.5, 0.75) : rnd(0.88, 1.08)), cell: pick(cells), colour: about(own, 0.12), flip: rand() < 0.5 });
   }
 }
@@ -48,7 +50,7 @@ function broadleaf(o) {
   thicken(nodes, o.girth, 0.018);
   // A limb ends well inside the crown: the sprays past it have twigs of their
   // own, and one that ran on would show against the sky like a bent wire.
-  const inside = (k, p = nodes[k].p) => k < trunk.length || p.y < o.crown.base || Math.hypot(p.x, p.z) < 0.66 * crown.reach(p.y, Math.atan2(p.z, p.x)) && p.y < o.crown.base + 0.86 * (o.crown.top - o.crown.base);
+  const inside = (k, p = nodes[k].p) => k < trunk.length || p.y < o.crown.base || Math.hypot(p.x, p.z) < 0.78 * crown.reach(p.y, Math.atan2(p.z, p.x)) && p.y < o.crown.base + 0.86 * (o.crown.top - o.crown.base);
   for (const whole of limbRuns(nodes)) {
     const main = whole[0] === 0, end = whole.findIndex((k, j) => j > 0 && !inside(k)), run = end < 0 ? whole : whole.slice(0, end);
     if (run.length < 2) continue;
@@ -68,7 +70,7 @@ function broadleaf(o) {
   }
   for (const mass of masses) leafMass(plant, mass, body, { green: o.leaf, cells: o.cells, long: o.long, fill: o.fill, rise: o.rise, stray: o.stray });
   // And some between them, farther in: what is behind a gap is more leaves.
-  for (let k = 0; k < (o.between ?? 90); k++) {
+  for (let k = 0; k < (o.between ?? 60); k++) {
     const t = 1 - Math.sqrt(rand() * 0.96), place = within(o.crown.base + span * (0.06 + 0.86 * t), rnd(0.5, 0.8)), normal = facing(place), length = rnd(...o.long);
     spray(plant, { at: place, axis: normal.clone().addScaledVector(UP, 0.7).addScaledVector(anyWay(nudge), 0.4).normalize(), normal, length, width: length, cell: pick(o.cells), colour: about(o.leaf), flip: rand() < 0.5 });
   }
@@ -91,7 +93,8 @@ function shell(o) {
   for (let i = 0; i < 40; i++) { const r = Math.max(0.15, crown.reach(crown.base + span * (i + 0.5) / 40, 0)); area += r; weights.push(area); }
   for (let k = 0; k < o.sprays; k++) {
     const w = rand() * area, y = crown.base + span * (weights.findIndex((v) => v >= w) + rand()) / 40, a = rand() * TAU, length = rnd(...o.long);
-    const deep = rand() < 0.3 ? rnd(0.55, 0.8) : rnd(0.78, 1.0), r = Math.max(0, crown.reach(y, a) * deep - length * 0.22);
+    // `ragged`: the share of shoots that have outgrown the rest.
+    const deep = o.ragged && rand() < o.ragged ? rnd(1.0, 1.17) : rand() < 0.3 ? rnd(0.55, 0.8) : rnd(0.78, 1.0), r = Math.max(0, crown.reach(y, a) * deep - length * 0.22);
     at.set(Math.cos(a) * r, Math.max(length * 0.3, y), Math.sin(a) * r);
     normal.set(Math.cos(a), ((y - body.y) / body.ry) * (body.rx / body.ry), Math.sin(a)).normalize();
     axis.copy(normal).multiplyScalar(o.outward).addScaledVector(UP, o.upward).addScaledVector(anyWay(nudge), 0.35);
@@ -138,7 +141,7 @@ function conifer(o) {
     const t = (y - H * o.skirt) / (H * (1 - o.skirt)), whole = reach(t), n = Math.max(3, Math.round(o.whorl * (0.62 + 0.38 * Math.min(1, whole / 2))));
     for (let k = 0; k < n; k++) {
       if (rand() < (o.gaps ?? 0.05)) continue;
-      const a = turn + k / n * TAU + rnd(-0.3, 0.3), long = crown.reach(Math.min(H - 0.01, y), a) * rnd(0.74, 1.14), pitch = -o.droop + (o.droop + o.rise) * t ** 1.6 + rnd(-0.1, 0.1);
+      const a = turn + k / n * TAU + rnd(-0.3, 0.3), long = crown.reach(Math.min(H - 0.01, y), a) * (rand() < 0.16 ? rnd(0.5, 0.72) : rnd(0.8, 1.18)), pitch = -o.droop + (o.droop + o.rise) * t ** 1.6 + rnd(-0.1, 0.1);
       out.set(Math.cos(a), 0, Math.sin(a));
       const own = about(o.leaf, 0.12), size = Math.min(o.spray, 0.34 + long * 0.62), root = trunkAt(y + rnd(-0.15, 0.15));
       // From the tip inward, each a little shorter and darker than the last.
@@ -283,30 +286,30 @@ const { spray: SPRAY, loose: LOOSE, fine: FINE, hanging: HANGING, tuft: TUFT } =
  */
 const SPECIES = {
   broadleaf: [
-    { name: 'oak', share: 1.5, build: () => broadleaf({ crown: { base: 2.7, top: 15.0, radius: dome(7.1, 0.4, 0.62), lobes: 0.2 }, masses: { count: 46, size: [1.35, 2.3], flat: 0.68, apart: 0.6 }, heart: 0.42, trunk: 7.6, girth: 0.52, bark: [0.8, 0.72, 0.6], leaf: [1.0, 0.95, 0.88], cells: [SPRAY, SPRAY, FINE], long: [1.4, 2.1], fill: 3.1, rise: 0.4 }) },
-    { name: 'lime', share: 1.4, build: () => broadleaf({ crown: { base: 1.9, top: 18.4, radius: dome(5.4, 0.36, 0.7), lobes: 0.16 }, masses: { count: 50, size: [1.2, 1.9], flat: 0.8, apart: 0.6 }, heart: 0.44, trunk: 12, girth: 0.44, bark: [0.72, 0.68, 0.6], leaf: [0.92, 1.0, 0.86], cells: [FINE, FINE, SPRAY], long: [1.3, 1.9], fill: 3.5, lift: 0.22, rise: 0.3 }) },
-    { name: 'ash', share: 1.1, build: () => broadleaf({ crown: { base: 4.6, top: 18.8, radius: dome(6.0, 0.52, 0.42), lobes: 0.3 }, masses: { count: 34, size: [1.2, 2.0], flat: 0.74, apart: 0.74, inner: 0.1 }, trunk: 10.5, girth: 0.4, bark: [1.0, 0.98, 0.9], leaf: [1.08, 1.06, 0.84], cells: [LOOSE, LOOSE, FINE], long: [1.5, 2.1], fill: 4.2, lift: 0.3, rise: 0.55, stray: 0.16 }) },
+    { name: 'oak', share: 1.5, build: () => broadleaf({ crown: { base: 2.7, top: 15.0, radius: dome(7.1, 0.4, 0.62), lobes: 0.2 }, masses: { count: 74, size: [0.55, 2.5], flat: 0.7, apart: 0.62 }, heart: 0.34, trunk: 7.6, girth: 0.52, bark: [0.8, 0.72, 0.6], leaf: [1.0, 0.95, 0.88], cells: [SPRAY, SPRAY, FINE], long: [1.4, 2.1], fill: 3.1, rise: 0.4 }) },
+    { name: 'lime', share: 1.4, build: () => broadleaf({ crown: { base: 1.9, top: 18.4, radius: dome(5.4, 0.36, 0.7), lobes: 0.16 }, masses: { count: 78, size: [0.55, 2.1], flat: 0.8, apart: 0.62 }, heart: 0.36, trunk: 12, girth: 0.44, bark: [0.72, 0.68, 0.6], leaf: [0.92, 1.0, 0.86], cells: [FINE, FINE, SPRAY], long: [1.3, 1.9], fill: 3.5, lift: 0.22, rise: 0.3 }) },
+    { name: 'ash', share: 1.1, build: () => broadleaf({ crown: { base: 4.6, top: 18.8, radius: dome(6.0, 0.52, 0.42), lobes: 0.3 }, masses: { count: 58, size: [0.5, 2.3], flat: 0.74, apart: 0.68, inner: 0.1 }, trunk: 10.5, girth: 0.4, bark: [1.0, 0.98, 0.9], leaf: [1.08, 1.06, 0.84], cells: [LOOSE, LOOSE, FINE], long: [1.5, 2.1], fill: 4.2, lift: 0.3, rise: 0.55, stray: 0.16 }) },
     { name: 'poplar', share: 0, build: () => sheaf({ height: 22, foot: 0.9, outline: [[0, 1.1], [0.1, 1.9], [0.42, 2.35], [0.76, 1.8], [0.94, 0.95], [1, 0.4]], girth: 0.46, bark: [0.82, 0.78, 0.68], leaf: [0.92, 1.0, 0.82], cells: [HANGING, HANGING, FINE], plumes: 21, plume: [4.4, 7.2], long: [1.3, 1.9], fill: 3.4 }) },
-    { name: 'birch', share: 0.75, build: () => broadleaf({ crown: { base: 2.8, top: 14.0, radius: dome(3.1, 0.38, 0.55), lobes: 0.24 }, masses: { count: 36, size: [0.75, 1.2], flat: 1.0, apart: 0.66, inner: 0.1 }, trunk: 12.2, trunkSteps: 9, girth: 0.17, bark: [3.4, 3.3, 3.1], leaf: [1.2, 1.14, 0.76], cells: [HANGING, HANGING, FINE], long: [0.85, 1.35], fill: 12, step: 0.6, kill: 0.6, rise: -0.85, lean: 0.8, stray: 0.2 }) },
+    { name: 'birch', share: 0.75, build: () => broadleaf({ crown: { base: 2.8, top: 14.0, radius: dome(3.1, 0.38, 0.55), lobes: 0.24 }, masses: { count: 64, size: [0.35, 1.3], flat: 1.0, apart: 0.62, inner: 0.12 }, trunk: 12.2, trunkSteps: 9, girth: 0.17, bark: [2.7, 2.62, 2.46], leaf: [1.2, 1.14, 0.76], cells: [HANGING, HANGING, FINE], long: [0.85, 1.35], fill: 12, step: 0.6, kill: 0.6, rise: -0.85, lean: 0.8, stray: 0.2 }) },
     { name: 'thorn', share: 1, under: true, build: () => shell({ crown: { base: 0.05, top: 3.7, radius: dome(2.5, 0.42, 0.86), lobes: 0.55 }, bark: TWIGS, leaf: [0.8, 0.86, 0.72], cells: [FINE, SPRAY], long: [0.9, 1.7], sprays: 130, outward: 0.8, upward: 0.7, heart: 0.56 }) },
     { name: 'hazel', share: 0.8, under: true, build: () => shell({ crown: { base: 0.05, top: 2.4, radius: dome(2.2, 0.4, 0.9), lobes: 0.6 }, bark: TWIGS, leaf: [0.94, 0.98, 0.72], cells: [FINE, SPRAY, LOOSE], long: [0.8, 1.5], sprays: 105, outward: 0.6, upward: 1.0, heart: 0.5 }) },
   ],
   pine: [
-    { name: 'spruce', share: 1.7, alone: 0.9, build: () => conifer({ height: 21, skirt: 0.05, girth: 0.34, profile: [[0, 3.0], [0.1, 3.3], [0.45, 2.4], [0.8, 1.1], [1, 0.2]], whorl: 8, gap: 0.78, droop: 0.5, rise: 0.5, spray: 1.75, bark: [0.6, 0.48, 0.38], leaf: [0.8, 0.86, 0.8] }) },
-    { name: 'fir', share: 1.1, alone: 0.4, build: () => conifer({ height: 15.5, skirt: 0.04, girth: 0.3, profile: [[0, 3.0], [0.12, 3.2], [0.5, 2.25], [0.84, 1.0], [1, 0.22]], whorl: 9, gap: 0.68, droop: 0.32, rise: 0.6, spray: 1.6, bark: [0.66, 0.56, 0.46], leaf: [0.7, 0.86, 0.88] }) },
-    { name: 'young', share: 0.7, alone: 0.3, build: () => conifer({ height: 7.6, skirt: 0.02, girth: 0.12, profile: [[0, 1.75], [0.15, 1.85], [0.55, 1.2], [0.86, 0.52], [1, 0.14]], whorl: 7, gap: 0.42, droop: 0.2, rise: 0.75, spray: 1.05, bark: [0.66, 0.56, 0.46], leaf: [0.94, 1.02, 0.86] }) },
-    { name: 'larch', share: 0.8, alone: 1.0, build: () => conifer({ height: 19, skirt: 0.13, girth: 0.3, profile: [[0, 2.0], [0.16, 3.0], [0.5, 2.3], [0.82, 1.1], [1, 0.22]], whorl: 7, gap: 0.92, gaps: 0.16, droop: 0.36, rise: 0.5, spray: 1.5, bark: [0.8, 0.62, 0.46], leaf: [1.3, 1.24, 0.78], lean: 0.5 }) },
+    { name: 'spruce', share: 1.7, alone: 0.9, build: () => conifer({ height: 21, skirt: 0.05, girth: 0.34, profile: [[0, 3.0], [0.1, 3.3], [0.45, 2.3], [0.76, 1.05], [0.92, 0.34], [1, 0.05]], whorl: 8, gap: 0.78, droop: 0.5, rise: 0.5, spray: 1.75, bark: [0.6, 0.48, 0.38], leaf: [0.74, 0.82, 0.74] }) },
+    { name: 'fir', share: 1.1, alone: 0.4, build: () => conifer({ height: 15.5, skirt: 0.04, girth: 0.3, profile: [[0, 3.0], [0.12, 3.2], [0.5, 2.1], [0.78, 0.98], [0.93, 0.34], [1, 0.05]], whorl: 9, gap: 0.68, droop: 0.32, rise: 0.6, spray: 1.6, bark: [0.66, 0.56, 0.46], leaf: [0.7, 0.82, 0.78] }) },
+    { name: 'young', share: 0.7, alone: 0.3, build: () => conifer({ height: 7.6, skirt: 0.02, girth: 0.12, profile: [[0, 1.75], [0.15, 1.85], [0.55, 1.1], [0.84, 0.42], [1, 0.04]], whorl: 7, gap: 0.42, droop: 0.2, rise: 0.75, spray: 1.05, bark: [0.66, 0.56, 0.46], leaf: [0.82, 0.92, 0.78] }) },
+    { name: 'larch', share: 0.55, alone: 1.0, build: () => conifer({ height: 19, skirt: 0.13, girth: 0.3, profile: [[0, 2.0], [0.16, 3.0], [0.5, 2.2], [0.8, 1.0], [0.94, 0.34], [1, 0.05]], whorl: 7, gap: 0.92, gaps: 0.16, droop: 0.36, rise: 0.5, spray: 1.5, bark: [0.8, 0.62, 0.46], leaf: [1.06, 1.08, 0.74], lean: 0.5 }) },
     { name: 'snag', share: 0.1, alone: 0.12, build: () => snag({ height: 10.5, girth: 0.24, bark: [2.2, 2.05, 1.8] }) },
     // The oldest of them have lost their point, and stand in tiers with sky between.
     { name: 'arolla', share: 0.5, alone: 0.4, build: () => broadleaf({ crown: { base: 1.5, top: 13.6, radius: profile([[0, 2.3], [0.1, 3.5], [0.3, 3.9], [0.55, 3.1], [0.78, 2.0], [0.93, 1.0], [1, 0.4]]), lobes: 0.42 }, masses: { count: 38, size: [0.85, 1.45], flat: 0.62, apart: 0.7 }, trunk: 12.4, trunkSteps: 9, leader: 14, girth: 0.36, bark: [0.78, 0.62, 0.48], leaf: [0.9, 0.98, 0.84], cells: [TUFT], long: [0.95, 1.45], fill: 6.6, step: 0.65, lift: 0.12, rise: 0.6, lean: 0.7, stray: 0.16, between: 60 }) },
     // Sycamore: what is left standing in a mountain meadow, for the shade.
-    { name: 'maple', share: 0, alone: 1.7, build: () => broadleaf({ crown: { base: 2.5, top: 13.8, radius: dome(6.1, 0.42, 0.62), lobes: 0.3 }, masses: { count: 44, size: [1.3, 2.1], flat: 0.68, apart: 0.64 }, trunk: 7.4, girth: 0.46, bark: [0.96, 0.88, 0.78], leaf: [0.92, 0.98, 0.68], cells: [SPRAY, SPRAY, FINE], long: [1.25, 1.85], fill: 3.7, lift: 0.1, rise: 0.4, lean: 0.6 }) },
+    { name: 'maple', share: 0, alone: 1.7, build: () => broadleaf({ crown: { base: 2.5, top: 13.8, radius: dome(6.1, 0.42, 0.62), lobes: 0.3 }, masses: { count: 70, size: [0.55, 2.3], flat: 0.7, apart: 0.64 }, trunk: 7.4, girth: 0.46, bark: [0.96, 0.88, 0.78], leaf: [0.92, 0.98, 0.68], cells: [SPRAY, SPRAY, FINE], long: [1.25, 1.85], fill: 3.7, lift: 0.1, rise: 0.4, lean: 0.6 }) },
     { name: 'mountainPine', share: 1, under: true, build: () => shell({ crown: { base: 0.02, top: 1.9, radius: dome(2.0, 0.4, 0.92), lobes: 0.6 }, bark: TWIGS, leaf: [0.76, 0.86, 0.72], cells: [TUFT], long: [0.7, 1.2], sprays: 110, outward: 0.6, upward: 1.0, heart: 0.5 }) },
   ],
   town: [
-    { name: 'rain', build: () => broadleaf({ crown: { base: 4.8, top: 12.4, radius: profile([[0, 4.6], [0.24, 8.0], [0.5, 8.7], [0.78, 6.4], [0.94, 3.2], [1, 0.8]]), lobes: 0.24 }, masses: { count: 48, size: [1.3, 2.2], flat: 0.55, apart: 0.62 }, trunk: 5.4, trunkSteps: 6, girth: 0.5, bark: [0.82, 0.76, 0.68], leaf: [0.92, 1.0, 0.72], cells: [FINE, FINE, SPRAY], long: [1.3, 1.9], fill: 3.4, reach: 11, lift: 0.05, rise: 0.4, lean: 0.35 }) },
-    { name: 'street', build: () => broadleaf({ crown: { base: 3.0, top: 11.2, radius: dome(3.8, 0.42, 0.62), lobes: 0.18 }, masses: { count: 38, size: [0.85, 1.4], flat: 0.78, apart: 0.6 }, heart: 0.48, trunk: 6.4, girth: 0.22, bark: [1.1, 1.04, 0.92], leaf: [0.94, 1.02, 0.78], cells: [SPRAY, FINE], long: [1.0, 1.5], fill: 6, step: 0.65, kill: 0.65, lift: 0.22 }) },
-    { name: 'young', build: () => broadleaf({ crown: { base: 2.4, top: 7.2, radius: dome(1.75, 0.42, 0.6), lobes: 0.2 }, masses: { count: 24, size: [0.5, 0.85], flat: 0.85, apart: 0.62 }, trunk: 4.8, trunkSteps: 6, girth: 0.08, bark: [1.2, 1.12, 0.98], leaf: [1.06, 1.1, 0.76], cells: [SPRAY, FINE], long: [0.7, 1.05], fill: 14, step: 0.45, kill: 0.45, lift: 0.28, lean: 0.12, grid: 0.3 }) },
+    { name: 'rain', build: () => broadleaf({ crown: { base: 4.8, top: 12.4, radius: profile([[0, 4.6], [0.24, 8.0], [0.5, 8.7], [0.78, 6.4], [0.94, 3.2], [1, 0.8]]), lobes: 0.24 }, masses: { count: 74, size: [0.6, 2.4], flat: 0.55, apart: 0.62 }, trunk: 5.4, trunkSteps: 6, girth: 0.5, bark: [0.82, 0.76, 0.68], leaf: [0.92, 1.0, 0.72], cells: [FINE, FINE, SPRAY], long: [1.3, 1.9], fill: 3.4, reach: 11, lift: 0.05, rise: 0.4, lean: 0.35 }) },
+    { name: 'street', build: () => broadleaf({ crown: { base: 3.0, top: 11.2, radius: dome(3.8, 0.42, 0.62), lobes: 0.18 }, masses: { count: 62, size: [0.4, 1.55], flat: 0.78, apart: 0.6 }, heart: 0.4, trunk: 6.4, girth: 0.22, bark: [1.1, 1.04, 0.92], leaf: [0.94, 1.02, 0.78], cells: [SPRAY, FINE], long: [1.0, 1.5], fill: 6, step: 0.65, kill: 0.65, lift: 0.22 }) },
+    { name: 'young', build: () => broadleaf({ crown: { base: 2.4, top: 7.2, radius: dome(1.75, 0.42, 0.6), lobes: 0.2 }, masses: { count: 40, size: [0.24, 0.95], flat: 0.85, apart: 0.62 }, trunk: 4.8, trunkSteps: 6, girth: 0.08, bark: [1.2, 1.12, 0.98], leaf: [1.06, 1.1, 0.76], cells: [SPRAY, FINE], long: [0.7, 1.05], fill: 14, step: 0.45, kill: 0.45, lift: 0.28, lean: 0.12, grid: 0.3 }) },
     { name: 'palm', build: () => palm({ height: 9.6, girth: 0.25, bark: [1.12, 1.1, 1.06], shaft: [0.42, 0.62, 0.27], leaf: [0.8, 0.94, 0.78], fronds: 18, long: 4.1, wide: 0.86 }) },
     { name: 'shrub', build: () => shell({ crown: { base: 0.02, top: 1.35, radius: dome(1.0, 0.42, 0.88), lobes: 0.36 }, bark: TWIGS, leaf: [0.8, 0.92, 0.68], cells: [FINE, SPRAY], long: [0.4, 0.72], sprays: 80, outward: 0.8, upward: 0.7, heart: 0.66, small: true }) },
     // Clipped: a metre of it, to be set end to end along x.
@@ -320,7 +323,7 @@ const SPECIES = {
     { name: 'straw', share: 0.8, build: () => clump({ height: 0.62, width: 0.85, stems: 15, spread: 0.85, wide: 0.86, leaf: [0.86, 0.84, 0.82], cells: [CELLS.fine], all: 'leaf' }) },
     { name: 'dead', share: 0.22, build: () => clump({ height: 0.72, width: 1.1, stems: 13, spread: 1.0, wide: 0.92, leaf: [1.6, 1.5, 1.36], cells: [CELLS.curtain], all: 'wood', cover: 0.25 }) },
     { name: 'pear', share: 0.12, build: () => clump({ height: 0.66, width: 1.3, stems: 10, spread: 0.75, wide: 1.2, leaf: [1.02, 0.86, 0.68], cells: [CELLS.tuft], all: 'wood' }) },
-    { name: 'juniper', share: 0, build: () => shell({ crown: { base: 0.12, top: 3.5, radius: dome(1.75, 0.45, 0.72), lobes: 0.6 }, girth: 0.16, bark: [0.9, 0.8, 0.7], leaf: [0.76, 0.8, 0.78], cells: [CELLS.fan], long: [0.75, 1.3], sprays: 150, outward: 0.7, upward: 0.8, heart: 0.5 }) },
+    { name: 'juniper', share: 0, build: () => shell({ crown: { base: 0.05, top: 3.5, radius: dome(1.7, 0.36, 0.66), lobes: 0.95 }, bark: TWIGS, leaf: [1.0, 0.98, 0.82], cells: [CELLS.fan], long: [0.5, 0.95], sprays: 230, outward: 0.9, upward: 0.75, heart: 0.46, ragged: 0.2 }) },
     { name: 'saguaro', share: 0, build: () => cactus({ height: 8.6, girth: 0.31, skin: [1.13, 1.07, 0.95], arms: [[2.7, 0.4, 0.78, 3.7], [3.3, 3.5, 0.74, 2.0], [2.9, 1.9, 0.72, 2.9]] }) },
     { name: 'candelabra', share: 0, build: () => cactus({ height: 7.2, girth: 0.34, skin: [1.17, 1.08, 0.92], arms: [[2.1, 1.0, 0.9, 3.4], [2.5, 2.6, 0.8, 2.3], [2.9, 4.2, 0.86, 3.1], [2.3, 5.6, 0.8, 1.4], [4.2, 0.1, 0.68, 1.1]] }) },
     // Snapped off by the wind once: its one long arm has outgrown it.

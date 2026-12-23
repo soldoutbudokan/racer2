@@ -270,7 +270,7 @@ export const WOODLAND = {
   [CELLS.spray]: (ctx) => paintShoots(ctx, { shoots: 9, gap: 5.6, long: 18, fat: 0.62 }),
   [CELLS.loose]: (ctx) => paintCluster(ctx, { tufts: 46, apart: 21, each: 4, long: 11, fat: 0.44, lobes: 0.5, pairs: 3 }),
   [CELLS.fine]: (ctx) => paintShoots(ctx, { shoots: 12, gap: 4.4, long: 13.5, fat: 0.68, forks: 4 }),
-  [CELLS.hanging]: (ctx) => paintShoots(ctx, { shoots: 10, reach: 0.62, spread: 0.85, gap: 4.6, long: 11, fat: 0.8, bend: 1.5 }),
+  [CELLS.hanging]: (ctx) => paintShoots(ctx, { shoots: 9, reach: 0.66, spread: 1.4, gap: 5.6, long: 9.5, fat: 0.8, bend: 1.05, forks: 2 }),
   [CELLS.fan]: (ctx) => paintBough(ctx, { twigs: 17, wide: 0.46, lean: 0.1 }), [CELLS.curtain]: (ctx) => paintBough(ctx, { twigs: 13, wide: 0.52, lean: -0.5, bare: 0.2 }), [CELLS.solid]: paintSolid, [CELLS.tuft]: paintTuft,
 };
 

@@ -13,31 +13,37 @@ import { CELL, CELLS, GUTTER, shade, stroke, WOODLAND } from './foliageAtlas.js'
 const rnd = (a, b) => a + rand() * (b - a);
 const PALM = [104, 124, 66], RIB = [150, 152, 92], BRACT = [184, 66, 116], LEAF = [92, 116, 62];
 
-function leaflet(ctx, x, y, angle, length, width, style) {
+// `bend` is how far aside the tip has fallen, as a share of the length.
+function leaflet(ctx, x, y, angle, length, width, style, bend = 0) {
+  const w = width * 0.62, b = bend * length;
   ctx.save(); ctx.translate(x, y); ctx.rotate(angle); ctx.fillStyle = style;
-  ctx.beginPath(); ctx.moveTo(-width * 0.35, 0); ctx.quadraticCurveTo(-width * 0.62, -length * 0.5, 0, -length); ctx.quadraticCurveTo(width * 0.62, -length * 0.5, width * 0.35, 0); ctx.fill(); ctx.restore();
+  ctx.beginPath(); ctx.moveTo(-width * 0.35, 0); ctx.quadraticCurveTo(-w, -length * 0.5, b, -length); ctx.quadraticCurveTo(w, -length * 0.5, width * 0.35, 0); ctx.fill(); ctx.restore();
 }
 
 function frond(ctx) {
-  const cx = CELL / 2, n = 40;
-  for (const [k, off] of [[0.62, 0.5], [1, 0]]) for (let i = 0; i < n; i++) {
-    const t = (i + off) / n, y = CELL - 14 - t * (CELL - 40);
+  // A comb with the sky in it: the leaflets stand a little apart, no two at
+  // quite the same slant, and the wind has had a few.
+  const cx = CELL / 2, n = 31;
+  for (const [k, off, share] of [[0.6, 0.5, 0.5], [1, 0, 0.95]]) for (let i = 0; i < n; i++) {
+    const t = (i + off) / n, y = CELL - 14 - t * (CELL - 68);
     for (const side of [-1, 1]) {
-      const reach = (CELL / 2 - 7) * Math.pow(Math.sin(Math.PI * (0.2 + 0.74 * t)), 0.55) * rnd(0.84, 1), a = 0.98 - 0.62 * t + rnd(-0.07, 0.07);
-      leaflet(ctx, cx, y, side * a, Math.min(reach / Math.sin(a), y - 4), 5.2, shade(PALM, k * rnd(0.78, 1.14), rnd(-0.04, 0.1)));
+      if (rand() > share) continue;
+      const reach = (CELL / 2 - 7) * Math.pow(Math.sin(Math.PI * (0.2 + 0.74 * t)), 0.6) * rnd(0.72, 1), a = 1.0 - 0.66 * t + rnd(-0.12, 0.12);
+      leaflet(ctx, cx, y, side * a, Math.min(reach / Math.sin(a), (y - 5) * rnd(0.72, 1) / Math.cos(a)), rnd(4.2, 5.6), shade(PALM, k * rnd(0.72, 1.18), rnd(-0.04, 0.12)), -side * rnd(0, 0.12));
     }
   }
-  stroke(ctx, cx, CELL, cx, 20, 4.6, shade(RIB, 0.9));
+  stroke(ctx, cx, CELL, cx, 50, 4.2, shade(RIB, 0.9));
 }
 
 // The rib runs up the left of the cell; "down" is to the right of it.
 function hangingFrond(ctx) {
-  const x = 14, n = 46;
-  for (const [k, off] of [[0.58, 0.5], [0.96, 0]]) for (let i = 0; i < n; i++) {
-    const t = (i + off) / n, y = CELL - 8 - t * (CELL - 34), l = (CELL - 40) * Math.pow(Math.sin(Math.PI * (0.18 + 0.76 * t)), 0.6) * rnd(0.72, 1);
-    leaflet(ctx, x, y, 1.32 - 0.45 * t + rnd(-0.12, 0.08), l, 5.4, shade(PALM, k * rnd(0.76, 1.12), rnd(-0.04, 0.1)));
+  const x = 14, n = 33;
+  for (const [k, off, share] of [[0.56, 0.5, 0.5], [0.96, 0, 0.94]]) for (let i = 0; i < n; i++) {
+    if (rand() > share) continue;
+    const t = (i + off) / n, y = CELL - 8 - t * (CELL - 72), l = (CELL - 40) * Math.pow(Math.sin(Math.PI * (0.18 + 0.76 * t)), 0.6) * rnd(0.6, 1);
+    leaflet(ctx, x, y, 1.32 - 0.45 * t + rnd(-0.16, 0.1), l, rnd(4.4, 5.8), shade(PALM, k * rnd(0.72, 1.16), rnd(-0.04, 0.12)), rnd(0, 0.08));
   }
-  stroke(ctx, x, CELL, x, 10, 5, shade(RIB, 0.85));
+  stroke(ctx, x, CELL, x, 56, 4.6, shade(RIB, 0.85));
 }
 
 function bougainvillea(ctx) {
