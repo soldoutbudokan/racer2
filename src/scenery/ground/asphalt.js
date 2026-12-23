@@ -8,6 +8,7 @@
  */
 import * as THREE from 'three';
 import { fractalNoise, makeNoiseTexture, makeTileable, smoothstep } from '../noise.js';
+import { rainNoise } from '../../rain/noise.js';
 import { makeRandom } from '../rng.js';
 
 const STONE_M = 1, STONE_TEXELS = 512, STONES = 96;
@@ -107,10 +108,11 @@ export function makeAsphaltMaterial() {
     polygonOffsetUnits: -1,
   });
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.wearMap = { value: rainNoise() };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float lane;\nvarying float vLane;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvLane = lane;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLane;').replace('#include <normal_fragment_maps>', /* glsl */`
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLane;\nuniform sampler2D wearMap;').replace('#include <normal_fragment_maps>', /* glsl */`
 	vec4 stone = texture2D( normalMap, vNormalMapUv );
 	vec3 mapN = stone.xyz * 2.0 - 1.0;
 	float stoneLen = min( length( mapN ), 0.999 );
@@ -120,10 +122,9 @@ export function makeAsphaltMaterial() {
 	// The groove. Every car lays its two lanes of rubber a little to one side of
 	// the last one's, so it is not two smooth bands but hundreds of thin lines,
 	// tens of metres long, thickest where the most of them have run together.
-	float mid = textureLod( map, vMapUv, 10.0 ).g;
-	float drawn = texture2D( map, vec2( vLane * 0.115 + 0.13, vMapUv.y * 0.0063 ) ).g * 0.6 + texture2D( map, vec2( vLane * 0.46, vMapUv.y * 0.021 + 0.4 ) ).g * 0.4;
+	float drawn = 0.5 * texture2D( wearMap, vec2( vLane * 0.41 + 0.13, vMapUv.y * 0.011 ) ).r + 0.5 * texture2D( wearMap, vec2( vLane * 1.35, vMapUv.y * 0.029 + 0.4 ) ).g;
 	float lanes = 0.62 * exp( - ( abs( vLane ) - 0.86 ) * ( abs( vLane ) - 0.86 ) / 0.6 ) + 0.42 * exp( - vLane * vLane / 6.5 );
-	float rubber = clamp( lanes * ( 0.4 + 1.2 * clamp( 0.5 + ( drawn / mid - 1.0 ) * 7.0, 0.0, 1.0 ) ), 0.0, 1.0 );
+	float rubber = clamp( lanes * ( 0.4 + 1.2 * smoothstep( 0.27, 0.73, drawn ) ), 0.0, 1.0 );
 	diffuseColor.rgb *= 1.0 - 0.32 * rubber;
 	// Tyres polish the faces of the stones; the bitumen between them is matt.
 	// Rubber is smoother than dry stone, so the racing line shines toward the sun.
