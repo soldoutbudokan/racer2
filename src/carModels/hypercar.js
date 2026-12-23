@@ -8,7 +8,7 @@ import { fitWiper } from './wetSkin.js';
 // wings, doors scooped out to feed the engine, a wide flat tail.
 const AXLE = 1.40, ARCH = 0.405;
 
-export const LOOK = { colours: { second: '#17181d', third: '#ff8a1f', dark: '#0c0d10' }, wheel: 'supercar', flake: 0.8 };
+export const LOOK = { colours: { second: '#262830', third: '#ff8a1f', dark: '#0c0d10' }, wheel: 'supercar', flake: 0.8 };
 
 const bonnet = curve([[2.32, -0.07], [2.2, 0.01], [1.95, 0.090], [1.7, 0.142], [1.4, 0.192], [1.15, 0.245], [0.9, 0.300], [0.5, 0.360], [0, 0.400], [-0.5, 0.425], [-1.0, 0.440], [-1.5, 0.446], [-1.9, 0.445], [-2.3, 0.468]]);
 const roof = curve([[1.34, 0.205], [1.12, 0.325], [0.86, 0.460], [0.60, 0.578], [0.35, 0.666], [0.12, 0.718], [-0.10, 0.741], [-0.35, 0.738], [-0.7, 0.704], [-1.1, 0.638], [-1.5, 0.556], [-1.9, 0.470], [-2.2, 0.41]]);

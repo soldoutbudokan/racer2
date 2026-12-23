@@ -7,7 +7,7 @@ import { driver, pipe, Shell } from './shell.js';
 // the back wheels, wings in several elements, and nothing over the wheels.
 const AXLE = 1.45, TRACK = 0.86;
 
-export const LOOK = { colours: { second: '#15171b', third: '#e2382b', dark: '#0d0e10' }, wheel: 'openWheel' };
+export const LOOK = { colours: { second: '#272a31', third: '#e2382b', dark: '#0d0e10' }, wheel: 'openWheel' };
 
 // ---------- Three bodies in one ----------
 const spine = curve([[2.30, -0.150], [2.16, -0.106], [1.95, -0.045], [1.70, 0.026], [1.42, 0.104], [1.12, 0.180], [0.85, 0.232], [0.60, 0.262], [0.30, 0.276], [-0.10, 0.288], [-0.45, 0.290], [-0.9, 0.24], [-1.3, 0.14]]);

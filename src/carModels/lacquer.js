@@ -120,7 +120,13 @@ export function paintMaterial(map, place, flake = 0) {
 		outgoingLight += mix( uStormHigh, uStormLow, 0.7 ) * rained.w * ( 0.13 + 0.30 * edge * edge * edge );
 	}
 	#include <opaque_fragment>`)
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= gl_FrontFacing ? mix( 0.16, 1.0, gloss ) : 0.0;\nif ( uWet > 0.0 && gl_FrontFacing ) material.clearcoat = max( material.clearcoat, 0.6 );')
+      .replace('#include <lights_physical_fragment>', /* glsl */`#include <lights_physical_fragment>
+	material.clearcoat *= gl_FrontFacing ? mix( 0.16, 1.0, gloss ) : 0.0;
+	if ( uWet > 0.0 && gl_FrontFacing ) material.clearcoat = max( material.clearcoat, 0.6 );
+	// Colour under a clear coat has hardly any shine of its own: a second, wide
+	// highlight there turns bonnets white against the sun. Flakes have some.
+	float below = mix( 0.35, mix( 0.16, 0.60, uFlake ), gloss );
+	material.specularColor *= below; material.specularF90 *= below;`)
       .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace(
         'clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );',
         /* glsl */`clearcoatRadiance += uPlace < 0.0 ? getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness )
@@ -184,7 +190,12 @@ export function kitMaterial() {
 	}`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSurface; uniform float uWet;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vSurface.x * ( 1.0 - 0.45 * uWet );').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSurface.y;')
-      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nfloat open = mix( 0.25, 1.0, smoothstep( - 0.42, 0.30, vSurface.z ) );\nreflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open; reflectedLight.directSpecular *= 1.0 - 0.8 * uWet;');
+      .replace('#include <aomap_fragment>', /* glsl */`#include <aomap_fragment>
+	// Low down there is mostly car and road to see, but a floor or a splitter
+	// looks up past the body at the sky.
+	float open = mix( 0.25, 1.0, smoothstep( - 0.42, 0.30, vSurface.z ) );
+	open = mix( open, 1.15, smoothstep( 0.2, 0.9, inverseTransformDirection( normal, viewMatrix ).y ) * smoothstep( - 0.19, - 0.26, vSurface.z ) );
+	reflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open; reflectedLight.directSpecular *= 1.0 - 0.8 * uWet;`);
   };
   kit.customProgramCacheKey = () => 'car-kit';
   return kit;
