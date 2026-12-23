@@ -10,6 +10,8 @@ import { outline } from '../city/fabric.js';
 const { rect, oval } = outline;
 const R = 0.325, EACH = 0.245, STACK = 4, HIGH = EACH * STACK, STEP = R * 2.02, PER_BELT = 3;
 const TIGHT = 0.0125;          // 1/m: only corners tighter than this get one
+const GAP = 3;                 // m between one wall and the next
+const OFF = -0.1 - R;          // m from the barrier to the middle of a stack
 
 /** One tyre lying flat with its bottom at y: tread, sidewall and the hole in the middle. */
 function tyre(f, x, z, y, colour, open) {
@@ -28,11 +30,19 @@ export function addTyreWalls(f, { site, lap, corners, r, colours }) {
   for (const corner of corners) {
     if (corner.peak < TIGHT || done.length >= 7) continue;
     // Where the straight before the corner points, and on round its outside.
-    const long = Math.min(54, 18 + (corner.end - corner.s) * 0.45), middle = corner.at + 2, side = corner.outside, belts = Math.round(long / (STEP * PER_BELT)); if (done.some((s) => Math.abs(s - middle) < 50)) continue; done.push(middle);
-    // Metres along the wall are longer than along the road, by how far out it stands.
-    const stretch = 1 + Math.abs(lap.bend(middle)) * lap.armco * 0.9, each = STEP * PER_BELT / stretch;
+    const long = Math.min(54, 18 + (corner.end - corner.s) * 0.45), at = corner.at + 2, side = corner.outside;
+    if (done.some((w) => Math.abs(w.at - at) < 50)) continue;
+    // One that would run into the next corner's stops short of it.
+    let from = at - long / 2, to = at + long / 2;
+    for (const w of done) if (w.side === side && w.from < to + GAP && w.to > from - GAP) { if (w.at > at) to = w.from - GAP; else from = w.to + GAP; }
+    // Belt after belt along the barrier, which is longer than the road where it
+    // goes round the outside of the corner and no longer where the road is straight.
+    const spots = []; let last = null;
+    for (let s = from; s < to; s += 0.04) { const p = lap.beside(s, side, OFF); if (!last || Math.hypot(p.x - last.x, p.z - last.z) >= STEP * PER_BELT) { spots.push(s); last = p; } }
+    const belts = spots.length; if (belts < 4) continue;
+    done.push({ at, side, from, to });
     for (let b = 0; b < belts; b++) {
-      const here = site(middle + (b - (belts - 1) / 2) * each, side, -0.1 - R).open(120 + b), half = STEP * PER_BELT / 2, colour = colours[b % 2], tone = 1 - r() * 0.13, paint = [16, 8, 0].reduce((v, k) => v | (Math.round(((colour >> k) & 255) * tone) << k), 0);
+      const here = site(spots[b], side, OFF).open(120 + b), half = STEP * PER_BELT / 2, colour = colours[b % 2], tone = 1 - r() * 0.13, paint = [16, 8, 0].reduce((v, k) => v | (Math.round(((colour >> k) & 255) * tone) << k), 0);
       f.lid(rect(-half, -R, half, R + 0.12), 0.03, 'plaster', { colour: 0x5d5546 });
       f.box(-half + 0.01, 0.05, R - 0.01, half - 0.01, HIGH + 0.02 + r() * 0.02, R + 0.045, 'plaster', { colour: paint });
       f.box(-half + 0.01, 0.0, R, half - 0.01, 0.11, R + 0.055, 'plaster', { colour: 0x232324, top: null });

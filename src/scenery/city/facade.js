@@ -303,12 +303,12 @@ const FACE = /* glsl */`{
 	paint *= 1.0 + ( fine.r - 0.5 ) * 0.16 * smoothstep( 0.42, 0.8, wall.a ) + ( broad.b - 0.5 ) * 0.22 * joint.w;      // painted steel has no grain
 	if ( joint.z > 0.0 ) {
 		// Stones and panels: a line between them and a shade of their own each.
-		vec2 size = max( joint.xy, vec2( 1e-3 ) ), q = p; vec2 cell = floor( p / size );
-		if ( joint.y > 0.0 ) q.x += 0.5 * size.x * mod( cell.y, 2.0 );
-		vec2 line = clamp( size * 0.09, 0.012, 0.03 ), J = covered( q, w, vec2( 0.0 ), line, size ) * step( vec2( 1e-3 ), joint.xy );
+		vec2 has = step( vec2( 1e-3 ), joint.xy ), size = max( joint.xy, vec2( 1e-3 ) ), q = p;
+		if ( joint.y > 0.0 ) q.x += 0.5 * size.x * mod( floor( p.y / size.y ), 2.0 );
+		vec2 line = clamp( size * 0.09, 0.012, 0.03 ), J = covered( q, w, vec2( 0.0 ), line, size ) * has;
 		paint *= 1.0 - min( 0.9, joint.z * 2.4 ) * ( 1.0 - ( 1.0 - J.x ) * ( 1.0 - J.y ) );
 		float seen = 1.0 - smoothstep( 0.25, 0.8, max( w.x / size.x, joint.y > 0.0 ? w.y / size.y : 0.0 ) );
-		paint *= 1.0 + ( chances( ivec3( floor( q / size ), seed ) ).x - 0.5 ) * joint.z * 0.9 * seen;
+		paint *= 1.0 + ( chances( ivec3( floor( q / size ) * has, seed ) ).x - 0.5 ) * joint.z * 0.9 * seen;
 	}
 	// Rain washes the soot down from every ledge, and it gathers at the foot.
 	float soot = smoothstep( 0.42, 0.86, run.a ) * joint.w;

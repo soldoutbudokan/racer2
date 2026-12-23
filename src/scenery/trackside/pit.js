@@ -11,7 +11,7 @@ import { outline } from '../city/fabric.js';
 import { bannerSign, clockSign, garageSign, standName, wordSign } from '../signs.js';
 
 const { rect } = outline;
-const LOW = 4.5, BAY = 6.05, WHITE = 0xe9e7e0;
+const LOW = 4.5, BAY = 6.05, WHITE = 0xe9e7e0, SKIN = 0.03;
 // One pair of garages to a team: its colour, and the shirt its people wear (crowd/index.js).
 export const TEAMS = [[0xa8211d, 8], [0x1b3259, 2], [0xd9d7cf, 4], [0x0f5b4e, 11], [0xc8961f, 0], [0x3c4249, 5]];
 export const LANE = 11.8;                // m from the pit wall to the doors
@@ -120,12 +120,14 @@ export function buildPits({ f, out, r, S }) {
     }
   }
   f.begin(...out.at, 33); const body = rect(-x, -d, x, 0);
-  f.box(-x, LOW, -1.2, x, LOW + 1.47, 0.5, 'metal', { colour: S.trim, under: true }); f.box(-x, LOW - 0.3, -d - 1.5, x, LOW, -d + 0.1, 'metal', { colour: S.trim, under: true });
+  f.box(-x, LOW, -1.2, x, LOW + 1.47, 0.5, 'metal', { colour: S.trim, under: true }); f.box(-x, LOW - 0.3, -d - 1.5, x, LOW, -d, 'metal', { colour: S.trim, under: true });
   f.walls(body, 0, LOW, 'shutters', { bay, floor: LOW, colour: wall, only: (i) => i === 2 });
   const built = over[S.over]({ f, out, r, S, x, n, d }); f.dim = 0;
   // Its two ends: a door and small windows, and the advertiser who bought the whole wall.
-  f.walls(body, 0, LOW, 'render', { bay: 3.25, floor: LOW, colour: wall, only: (i) => i === 1 || i === 3 }); f.walls(body, LOW, built.top, 'plaster', { colour: wall, only: (i) => i === 1 || i === 3 });
-  for (const e of [-1, 1]) { const w = 5.2, h = w * 2 / 5.333, y = LOW + (built.top - LOW - h) / 2 + 0.1, c = -d / 2, px = e * (x + 0.02), q = [[px, y, c + e * w], [px, y, c - e * w], [px, y + h, c - e * w], [px, y + h, c + e * w]]; if (built.top - LOW > h + 0.4) out.sign(...q, wordSign(e > 0 ? 1 : 3, 1)); }
+  f.walls(body, 0, LOW, 'render', { bay: 3.25, floor: LOW, colour: wall, only: (i) => i === 1 || i === 3 }); 
+  // A skin over them, for all that is built between them ends in the same plane.
+  for (const e of [-1, 1]) f.box(Math.min(e * x, e * (x + SKIN)), LOW, -d, Math.max(e * x, e * (x + SKIN)), built.top, 0, 'plaster', { colour: wall, top: null });
+  for (const e of [-1, 1]) { const w = 5.2, h = w * 2 / 5.333, y = LOW + (built.top - LOW - h) / 2 + 0.1, c = -d / 2, px = e * (x + SKIN + 0.02), q = [[px, y, c + e * w], [px, y, c - e * w], [px, y + h, c - e * w], [px, y + h, c + e * w]]; if (built.top - LOW > h + 0.4) out.sign(...q, wordSign(e > 0 ? 1 : 3, 1)); }
   if (built.name) { const [c, y, z] = built.name, letter = 1.15, wide = letter * 8; f.box(c - wide / 2 - 0.4, y - 0.1, z - 0.1, c + wide / 2 + 0.4, y + 1.5, z + 0.12, 'metal', { colour: 0x18335a }); out.sign([c - wide / 2, y + 0.12, z + 0.14], [c + wide / 2, y + 0.12, z + 0.14], [c + wide / 2, y + 0.12 + letter, z + 0.14], [c - wide / 2, y + 0.12 + letter, z + 0.14], standName(7)); }
   // The wall between lane and track, the teams' stands against it, and boards along the side you see from the road.
   f.box(-x - 5, 0, LANE, x + 5, 1.02, LANE + 0.3, 'concrete', { colour: 0xdad7ce });
@@ -137,8 +139,8 @@ export function buildPits({ f, out, r, S }) {
 /** A team's lorry: a long box with its name along it, and the tractor in front. z along it, the cab toward +z. */
 export function lorry(f, sign, k) {
   const [colour] = TEAMS[k % TEAMS.length], dark = 0x25282a, glass = 0x2a363d, w = 1.26, row = k % 6;
-  f.box(-w, 1.0, -7.6, w, 3.98, 5.3, 'metal', { colour, under: true }); f.box(-w + 0.05, 0.42, -3.4, w - 0.05, 1.0, 2.6, 'metal', { colour: dark, top: null }); f.box(-w - 0.01, 0.98, -7.62, w + 0.01, 1.1, 5.32, 'metal', { colour: 0xb7babb, top: null });
-  for (const e of [-1, 1]) { const px = e * (w + 0.015), long = 9.6; sign([px, 1.5, e * long / 2 - 1.1], [px, 1.5, -e * long / 2 - 1.1], [px, 3.3, -e * long / 2 - 1.1], [px, 3.3, e * long / 2 - 1.1], wordSign(row, 2)); }
+  f.box(-w, 1.0, -7.6, w, 3.98, 5.3, 'metal', { colour, under: true }); f.box(-w + 0.05, 0.42, -3.4, w - 0.05, 1.0, 2.6, 'metal', { colour: dark, top: null }); f.box(-w - 0.025, 0.98, -7.625, w + 0.025, 1.1, 5.325, 'metal', { colour: 0xb7babb });
+  for (const e of [-1, 1]) { const px = e * (w + 0.02), long = 9.6; sign([px, 1.5, e * long / 2 - 1.1], [px, 1.5, -e * long / 2 - 1.1], [px, 3.3, -e * long / 2 - 1.1], [px, 3.3, e * long / 2 - 1.1], wordSign(row, 2)); }
   // The tractor: a flat-faced cab, its screen, bumper and lamps.
   f.box(-1.2, 1.0, 5.62, 1.2, 3.0, 7.7, 'metal', { colour, under: true, top: null }); f.walls(rect(-1.2, 5.62, 1.2, 7.7), 3.0, 3.72, 'metal', { colour, to: rect(-1.12, 5.7, 1.12, 7.25) }); f.lid(rect(-1.12, 5.7, 1.12, 7.25), 3.72, 'metal', { colour });
   f.sheet([-1.08, 1.92, 7.712], [1.08, 1.92, 7.712], [1.08, 2.84, 7.712], [-1.08, 2.84, 7.712], 'metal', { colour: glass }); f.box(-1.16, 2.84, 7.7, 1.16, 3.02, 7.98, 'metal', { colour, under: true }); for (const e of [-0.5, 0.42]) f.beam([e, 1.98, 7.73], [e + 0.5, 2.04, 7.73], 0.02, 0.03, 0.03, 'metal', { colour: dark }); for (const e of [-1, 1]) { const px = e * 1.212, q = [[px, 1.9, e > 0 ? 7.45 : 6.35], [px, 1.9, e > 0 ? 6.35 : 7.45], [px, 2.85, e > 0 ? 6.35 : 7.45], [px, 2.85, e > 0 ? 7.45 : 6.35]]; f.sheet(...q, 'metal', { colour: glass }); f.box(px - 0.12, 1.85, 7.62, px + 0.12, 2.75, 7.8, 'metal', { colour: dark }); f.box(e * 0.86 - 0.2, 0.86, 7.7, e * 0.86 + 0.2, 1.06, 7.76, 'plaster', { colour: 0xe9ebea }); }

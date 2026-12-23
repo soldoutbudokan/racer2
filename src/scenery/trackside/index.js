@@ -135,7 +135,7 @@ export function addTrackside(group, lap, theme, id, { fabric: f, signs, crowd },
   // ---- boards that count down to a corner ----
   const boards = [], feet = [];
   if (theme.brakeMarkers) {
-    const face = new THREE.MeshStandardMaterial({ map: signs.map, roughness: 0.6, envMapIntensity: 0.5 }), shapes = {};
+    const face = new THREE.MeshStandardMaterial({ map: signs.map, roughness: 0.6, envMapIntensity: 0.5, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8 }), shapes = {};
     for (const corner of corners.slice(0, 6)) for (const metres of [150, 100, 50]) {
       const s = corner.s - metres, side = corner.outside, off = town ? 0.75 : -1.35, high = town ? 1.35 : 0.75, p = lap.beside(s, side, off), size = 1.0; if (metres === 150 && Math.abs(lap.bend(s)) > 0.004) continue;
       if (!shapes[metres]) { const g = new THREE.PlaneGeometry(size, size), [u0, v0, u1, v1] = countSign(metres), uv = g.attributes.uv; for (let i = 0; i < 4; i++) uv.setXY(i, uv.getX(i) ? u1 : u0, uv.getY(i) ? v1 : v0); shapes[metres] = g; }

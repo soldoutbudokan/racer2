@@ -199,7 +199,7 @@ function shophouses(f, r, { w, d }, out) {
     f.walls(rest, 0, y1 + 0.5, 'plaster', { colour: paint, only: (k) => k & 1 });
     f.walls(rest, 0, low, 'plaster', back); f.walls(rest, low, y1, 'cottage', { ...back, bay: u / 2, floor: 3.7 }); f.walls(rest, y1, y1 + 0.5, 'plaster', back);
     for (const [a, b, x] of [[-d, 0, x0], [0, -d, x1]]) f.sheet([x, eave, a], [x, eave, b], [x, ridge, -half], [x, ridge, -half], 'plaster', { colour: paint });
-    for (const [a, b, x] of [[-walk, 0, x0], [0, -walk, x1]]) f.sheet([x, low, a], [x, low, b], [x, y1 + 0.5, b], [x, y1 + 0.5, a], 'plaster', { colour: paint });
+    for (const [a, b, x] of [[-walk, -0.3, x0], [-0.3, -walk, x1]]) f.sheet([x, low, a], [x, low, b], [x, y1 + 0.5, b], [x, y1 + 0.5, a], 'plaster', { colour: paint });
     if (r() < 0.55) awning(f, x0 + 0.4, x1 - 0.4, low - 0.4, 0, pick(r, AWNINGS), 1.3);
     shopBoard(f, out, r, x0 + 0.5, x1 - 0.5, low + 0.16, 0.47, 0.06);
     // At the ends of the row the wall is seen: an advert painted up it, and the
@@ -208,9 +208,9 @@ function shophouses(f, r, { w, d }, out) {
       if (i !== (side < 0 ? 0 : n - 1)) continue;
       const x = side < 0 ? x0 : x1, foot = low + 0.3, tall = y1 - foot - 0.3, wide = tall * 2 / 3, across = (z, w, off) => [[x + side * off, z + side * w / 2], [x + side * off, z - side * w / 2]];
       for (const z of [-half - wide / 2 - 1.7, -half + wide / 2 + 1.7]) for (let k = 0; k < floors; k++) {
-        const [[xa, a], [, b]] = across(z, 2.4, 0.01), y = low + k * 3.7; f.sheet([xa, y, a], [xa, y, b], [xa, y + 3.7, b], [xa, y + 3.7, a], 'cottage', { colour: paint, bay: 2.4, floor: 3.7 });
+        const [[xa, a], [, b]] = across(z, 2.4, 0.03), y = low + k * 3.7; f.sheet([xa, y, a], [xa, y, b], [xa, y + 3.7, b], [xa, y + 3.7, a], 'cottage', { colour: paint, bay: 2.4, floor: 3.7 });
       }
-      if (out) { const [[xa, a], [, b]] = across(-half, wide, 0.015); out.sign([xa, foot, a], [xa, foot, b], [xa, foot + tall, b], [xa, foot + tall, a], out.mural()); }
+      if (out) { const [[xa, a], [, b]] = across(-half, wide, 0.045); out.sign([xa, foot, a], [xa, foot, b], [xa, foot + tall, b], [xa, foot + tall, a], out.mural()); }
     }
   }
 }
