@@ -413,12 +413,15 @@ export function addDistantMountains(scene, kind = 'far', terrain = null) {
       // Haze thins with height: a summit is clearer than its foot.
       .replace('#include <fog_vertex>', '#include <fog_vertex>\n\tvFogDepth *= 1.0 - 0.2 * smoothstep( 60.0, 620.0, transformed.y );');
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', /* glsl */`uniform sampler2D tLie, tRock, tWood; uniform vec3 uSunWorld, uSkyUp, uSkyDown; uniform float uWet;\n${vary}${STORM_SKY_GLSL}${STRATA_GLSL}${LONE_GLSL}${kind === 'mesa' ? PILLAR_GLSL : ''}\nvoid main() {`)
+      .replace('void main() {', /* glsl */`uniform sampler2D tLie, tRock, tWood; uniform vec3 uSunWorld, uSkyUp, uSkyDown; uniform float uWet;\nuniform sampler2D tStormNoise;\n${vary}${STORM_SKY_GLSL}${STRATA_GLSL}${LONE_GLSL}${kind === 'mesa' ? PILLAR_GLSL : ''}\nvoid main() {`)
       // In the rain the high ground is in the cloud, whose ragged underside comes
       // down over it, and the rest is seen through miles of falling water.
       .replace('#include <fog_fragment>', /* glsl */`if ( uWet > 0.5 ) {
 		float far_ = length( vFogRay );
-		float hung = smoothstep( ${K.cloud[0].toFixed(1)}, ${K.cloud[1].toFixed(1)}, vPlace.y + 190.0 * ( coarse.a - 0.5 ) + 70.0 * ( fine.a - 0.5 ) );
+		// Its folds are wider than they are tall, and drift with it. (Laid on the
+		// rock instead, they would run down the slope like the teeth of a comb.)
+		vec2 fold = vec2( ( vPlace.x + uDeckTurn ) * 11.0, vPlace.y / 420.0 );
+		float hung = smoothstep( ${(K.cloud[0] - 30).toFixed(1)}, ${(K.cloud[1] + 40).toFixed(1)}, vPlace.y + 230.0 * ( texture2D( tStormNoise, fold ).r - 0.5 ) + 110.0 * ( texture2D( tStormNoise, fold * vec2( 3.0, 2.6 ) + 0.37 ).g - 0.5 ) );
 		vec4 air = vec4( mix( stormLight( vFogRay / far_ ) * rainOnLand( far_ ), stormSky( vFogRay / far_, 1.0 ), hung ), 1.0 ), dim = vec4( uStormLow * 0.10, 1.0 );
 		#ifdef TONE_MAPPING
 			air.rgb = toneMapping( air.rgb ); dim.rgb = toneMapping( dim.rgb );
@@ -426,7 +429,7 @@ export function addDistantMountains(scene, kind = 'far', terrain = null) {
 		// It always rains harder over the hills. What is fine goes first, for the
 		// drops scatter its light over its neighbours: far off only the outline is left.
 		float through = exp( ( far_ + 0.6 * max( far_ - 1000.0, 0.0 ) ) / fogNear );
-		gl_FragColor.rgb = mix( linearToOutputTexel( dim ).rgb, gl_FragColor.rgb, smoothstep( 0.04, 0.55, through ) );
+		gl_FragColor.rgb = mix( linearToOutputTexel( dim ).rgb, gl_FragColor.rgb, smoothstep( 0.04, 0.55, through ) * ( 1.0 - smoothstep( 0.0, 0.45, hung ) ) );
 		gl_FragColor.rgb = mix( gl_FragColor.rgb, linearToOutputTexel( air ).rgb, max( 1.0 - through, hung ) );
 	} else {
 	#include <fog_fragment>
