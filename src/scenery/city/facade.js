@@ -243,16 +243,29 @@ vec4 display( const in vec2 g, const in float soft, const in vec4 luck, const in
 		vec3 box = mix( one, two, step( 0.6, b.y ) ) * ( 0.7 + 0.6 * b.z );
 		box = mix( box, vec3( 0.58, 0.55, 0.49 ), stripe( abs( x ), - 1.0, wide * 0.17, soft ) * stripe( fract( y / tall ), 0.3, 0.72, soft / tall ) );
 		got = mix( got, vec4( box * ( 0.75 + 0.25 * stripe( fract( y / tall ), 0.05, 0.95, soft / tall ) ), 1.0 ), on );
-		on = stripe( x, - 0.17, 0.17, soft ) * stripe( g.y, 1.82, 2.34, soft ) * step( 0.62, k.x );
-		got = mix( got, vec4( mix( warm, vec3( 0.62 ), stripe( g.y, 1.92, 2.08, soft ) ), 1.0 ), on );
+		// The cards: a heading in the shop's own colour, and small print.
+		vec3 house = mix( mix( vec3( 0.05, 0.10, 0.22 ), vec3( 0.36, 0.05, 0.05 ), step( 0.35, luck.w ) ), vec3( 0.04, 0.14, 0.09 ), step( 0.7, luck.w ) );
+		vec2 c = vec2( x, g.y - 2.02 - 0.20 * k.w ), big = vec2( 0.10 + 0.05 * k.y, 0.14 + 0.07 * k.z ); float hung = step( 0.6, k.x ) * step( 0.4, luck.y );
+		vec3 card = vec3( 0.60, 0.585, 0.55 ) * ( 1.0 - 0.55 * stripe( abs( c.x ), - 1.0, big.x * 0.72, soft ) * stripe( fract( c.y / 0.045 ), 0.3, 0.7, soft / 0.045 ) );
+		card = mix( card, house, stripe( c.y, big.y * 0.36, 9.0, soft ) );
+		got = mix( got, vec4( vec3( 0.05 ), 1.0 ), 0.6 * hung * stripe( abs( c.x ), big.x * 0.8 - 0.004, big.x * 0.8 + 0.004, soft ) * step( 0.0, c.y ) );
+		got = mix( got, vec4( card, 1.0 ), hung * stripe( abs( c.x ), - 1.0, big.x, soft ) * stripe( abs( c.y ), - 1.0, big.y, soft ) );
 	} else {
 		// The counter, whoever is at it, and a lamp on a cord.
 		got = mix( got, vec4( two * 0.8 + 0.03, 1.0 ), stripe( g.y, 0.3, 1.04, soft ) ); got.rgb = mix( got.rgb, vec3( 0.42, 0.31, 0.20 ), stripe( g.y, 1.0, 1.07, soft ) );
-		float person = step( 0.42, h.w ), lean = ( k.w - 0.5 ) * 0.12;
-		on = clamp( ( 0.21 * smoothstep( 1.52, 1.40, g.y ) - abs( x - lean * 0.5 ) ) / soft + 0.5, 0.0, 1.0 ) * stripe( g.y, 1.04, 1.50, soft ) * person;
-		got = mix( got, vec4( one * 0.8, 1.0 ), on );
-		on = clamp( ( 0.10 - length( vec2( x - lean, ( g.y - 1.63 ) * 0.8 ) ) ) / soft + 0.5, 0.0, 1.0 ) * person;
-		got = mix( got, vec4( mix( vec3( 0.30, 0.19, 0.13 ), vec3( 0.05, 0.035, 0.03 ), smoothstep( 1.60, 1.66, g.y ) ), 1.0 ), on );
+		// Some taller than others and none quite in line: arms at the sides, an
+		// apron on every other one, hair down to the ears.
+		float person = step( 0.62, h.w ), X = x - ( k.w - 0.5 ) * 0.34, Y = g.y / mix( 0.92, 1.05, k.y ), top = clamp( ( Y - 1.35 ) / 0.16, 0.0, 1.0 );
+		vec3 wear = mix( one, vec3( dot( one, vec3( 0.33 ) ) ), 0.55 ) * 0.75, skin = mix( vec3( 0.38, 0.23, 0.16 ), vec3( 0.10, 0.055, 0.035 ), h.x * h.x );
+		wear *= 1.0 - 0.5 * stripe( abs( X ), 0.112, 0.128, soft ) * step( Y, 1.37 );
+		wear = mix( wear, vec3( 0.045, 0.05, 0.055 ), step( 0.5, k.x ) * stripe( abs( X ), - 1.0, 0.10, soft ) * stripe( Y, - 1.0, 1.32, soft ) );
+		on = clamp( ( mix( 0.222, 0.188, smoothstep( 1.04, 1.30, Y ) ) * sqrt( 1.0 - top * top ) - abs( X ) ) / soft + 0.5, 0.0, 1.0 ) * stripe( g.y, 1.04, 9.0, soft ) * step( Y, 1.51 ) * person;
+		got = mix( got, vec4( wear, 1.0 ), on );
+		got = mix( got, vec4( skin * 0.7, 1.0 ), stripe( abs( X ), - 1.0, 0.046, soft ) * stripe( Y, 1.45, 1.62, soft ) * person );
+		vec2 e = vec2( X - ( h.z - 0.5 ) * 0.04, Y - 1.655 ) / vec2( 0.078, 0.108 );
+		on = clamp( ( 1.0 - length( e ) ) * 0.09 / soft + 0.5, 0.0, 1.0 ) * person;
+		vec3 hair = mix( vec3( 0.022, 0.016, 0.012 ), vec3( 0.20, 0.13, 0.065 ), h.z * h.z );
+		got = mix( got, vec4( mix( skin, hair, smoothstep( 0.10, 0.34, e.y - 0.25 * ( h.z - 0.5 ) * e.x + 0.55 * e.x * e.x - 0.12 ) ), 1.0 ), on );
 		x -= wide * 0.24;
 		on = clamp( ( 0.17 - 0.62 * max( g.y - 2.06, 0.0 ) - abs( x ) ) / soft + 0.5, 0.0, 1.0 ) * stripe( g.y, 2.06, 2.26, soft ) + 0.6 * stripe( x, - 0.008, 0.008, soft ) * step( 2.26, g.y );
 		got = mix( got, vec4( vec3( 0.03 ), 1.0 ), on );
@@ -368,9 +381,9 @@ const FACE = /* glsl */`{
 			glow = garageRoom( front, into, per, vPaint.rgb * vPaint.rgb, chances( ivec3( home, seed + 77 ) ), soft, uStorm > 0.5 ? 0.35 : 1.5 ) * uIndoors * 1.25 * room.y; rear = vec3( 0.004 );
 		} else {
 			// A shop: a room behind the glass, lit from its ceiling.
-			vec3 into = vec3( - eye.xy / eye.z, 1.0 ); vec2 q = p + s - home * per; float D = 4.6;
+			vec3 into = vec3( - eye.xy / eye.z + 1e-4, 1.0 ); vec2 q = p + s - home * per; float D = 4.6;
 			vec4 shopkeeper = chances( ivec3( home, seed + 77 ) );
-			vec2 wide = ( mix( vec2( 0.0 ), per, step( 0.0, into.xy ) ) - q ) / ( into.xy + vec2( 1e-4 ) );
+			vec2 wide = ( mix( vec2( 0.0 ), per, step( 0.0, into.xy ) ) - q ) / into.xy;
 			float t = min( D, min( wide.x, wide.y ) ); vec3 hit = vec3( q, 0.0 ) + into * t;
 			vec3 tint = mix( vec3( 1.0, 0.87, 0.7 ), vec3( 0.92, 0.97, 1.0 ), shopkeeper.x ), surface;
 			float fall = 1.0 / ( 1.0 + 0.09 * hit.z * hit.z );
