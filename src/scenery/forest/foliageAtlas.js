@@ -73,27 +73,24 @@ function leaf(ctx, x, y, tx, ty, wx, wy, k, warm) {
  *   lobes   how far the outline goes in and out
  *   thin    how much the tufts thin out toward it: the end of a branch has no
  *           edge, only single twigs that reach farther than the rest
- *   plume   0 leaves every way, 1 all of them upward in a narrow plume
- *   pairs   leaflets in rows on a common stalk, as an ash has them
+ *   pairs   how many rows of leaflets on a common stalk, as an ash has them
  */
-function paintCluster(ctx, { tufts, apart, each, long, fat, lobes = 0.3, thin = 0.7, plume = 0, wide = 0.45, pairs = 0 }) {
-  const cx = CELL / 2, cy = CELL * 0.49, tall = 0.46, waves = [3, 5, 9].map((n) => [n, rand() * TAU, rnd(0.6, 1)]);
+function paintCluster(ctx, { tufts, apart, each, long, fat, lobes, pairs, thin = 0.7 }) {
+  const cx = CELL / 2, cy = CELL * 0.49, wide = 0.45, tall = 0.46, waves = [3, 5, 9].map((n) => [n, rand() * TAU, rnd(0.6, 1)]);
   const edge = (a) => 1 - lobes * (0.5 - 0.5 * waves.reduce((sum, [n, p, w]) => sum + w * Math.sin(n * a + p), 0) / 1.7);
   const inside = (x, y) => x > 4 && x < CELL - 4 && y > 4 && y < CELL - 4;
   const spots = [];
   for (let tries = 0; spots.length < tufts && tries < 4000; tries++) {
     const x = rnd(-1, 1), y = rnd(-1, 1), r = Math.hypot(x, y), far = r / edge(Math.atan2(x, y));
-    // A plume is widest a third of the way up and comes to a point.
-    if (far > 1 || rand() < thin * smooth(0.35, 1, far) || (plume && Math.abs(x) > 1 - plume * smooth(-0.35, 1, y))) continue;
+    if (far > 1 || rand() < thin * smooth(0.35, 1, far)) continue;
     const px = cx + x * wide * CELL, py = cy - y * tall * CELL;
     if (spots.some((q) => Math.hypot(q.x - px, q.y - py) < apart)) continue;
     spots.push({ x: px, y: py, z: rnd(-1, 1) * Math.sqrt(1 - Math.min(0.96, far * far)), far, up: y });
   }
-  // From the middle outward (a plume: from the foot up), each to the nearest
-  // that is nearer in.
-  const depth = (q) => (plume ? CELL - q.y : Math.hypot(q.x - cx, q.y - cy));
+  // From the middle outward, each to the nearest that is nearer in.
+  const depth = (q) => Math.hypot(q.x - cx, q.y - cy);
   spots.sort((p, q) => depth(p) - depth(q));
-  const root = { x: cx + rnd(-5, 5), y: plume ? CELL - 26 : cy + 26, z: 0 }, twigs = [[cx, CELL + 2, root.x, root.y, 4.2, 0]];
+  const root = { x: cx + rnd(-5, 5), y: cy + 26, z: 0 }, twigs = [[cx, CELL + 2, root.x, root.y, 4.2, 0]];
   spots.forEach((q, i) => {
     let from = root, best = Math.hypot(q.x - root.x, q.y - root.y) * 0.9;
     for (let j = 0; j < i; j++) { const d = Math.hypot(q.x - spots[j].x, q.y - spots[j].y); if (d < best) { best = d; from = spots[j]; } }
@@ -111,9 +108,8 @@ function paintCluster(ctx, { tufts, apart, each, long, fat, lobes = 0.3, thin = 
     leaves.push({ x, y, tx, ty, wx: Math.cos(angle) * half_, wy: Math.sin(angle) * half_, z: q.z + rnd(-0.3, 0.3), k, warm: rnd(-0.05, 0.08) + 0.12 * (k - 0.8) });
   };
   for (const q of spots) for (let j = 0; j < each; j++) {
-    const off = (j + rnd(0.1, 0.9)) / each * 2 - 1, angle = q.dir * (1 - plume * 0.8) + off * (pairs ? 1.5 : 2.3 - plume), face = 0.2 + 0.8 * Math.abs(Math.cos(rnd(-1.4, 1.4))), lean = rnd(-0.6, 1), l = long * rnd(0.62, 1.2);
+    const off = (j + rnd(0.1, 0.9)) / each * 2 - 1, angle = q.dir + off * 1.5, face = 0.2 + 0.8 * Math.abs(Math.cos(rnd(-1.4, 1.4))), lean = rnd(-0.6, 1), l = long * rnd(0.62, 1.2);
     const x = q.x + rnd(-4, 4), y = q.y + rnd(-4, 4);
-    if (!pairs) { put(q, x, y, angle, l, l * fat * 0.5 * face, lean); continue; }
     // A stalk with leaflets either side of it and one at the end.
     const s = l * 0.6, at = (k) => [x + Math.sin(angle) * s * k, y - Math.cos(angle) * s * k];
     for (let k = 1; k <= pairs; k++) for (const side of [-1, 1]) put(q, ...at(k), angle + side * rnd(0.8, 1.15), l, l * fat * 0.5 * face, lean);
