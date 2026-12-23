@@ -461,7 +461,7 @@ export const TRACKS = [
       trees: false,
       mountains: 'mesa',
       desert: true,            // buttes, fallen rock, brush and saguaros (scenery/desert.js)
-      soaked: [0.52, 0.60, 0.66],
+      plants: { soaked: [0.60, 0.60, 0.54], floor: [1.8, 1.3, 0.94] },   // sand throws warm light back up
       clouds: true,
     },
   },

@@ -36,11 +36,12 @@ export const SKYLIGHT = {
   dry: { up: [0.66, 0.79, 0.99], down: [0.53, 0.54, 0.48] },
   rain: { up: [0.37, 0.395, 0.415], down: [0.12, 0.125, 0.12] },
 };
-export function lightForest(sunDir, kind, soaked = [1, 1, 1]) {
+/** @param floor  what the ground here throws back up, against grass  @param soaked  what rain does to the leaves' colour */
+export function lightForest(sunDir, kind, { soaked = [1, 1, 1], floor = [1, 1, 1] } = {}) {
   forest.uSunWorld.value.copy(sunDir).normalize();
   forest.uSunHigh.value = kind === 'rain' ? 1 : 0;
   forest.uSkyUp.value.setRGB(...SKYLIGHT[kind].up);
-  forest.uSkyDown.value.setRGB(...SKYLIGHT[kind].down);
+  forest.uSkyDown.value.setRGB(...SKYLIGHT[kind].down.map((c, i) => c * floor[i]));
   forest.uSoaked.value.setRGB(...(kind === 'rain' ? soaked : [1, 1, 1]));
   forest.uWind.value = kind === 'rain' ? 2 : 1;
 }

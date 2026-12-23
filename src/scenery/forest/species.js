@@ -174,7 +174,7 @@ const BARK = cellRect(CELLS.solid, 'bark');
 // bulges and waists, and the foot goes to cork. The arms leave close to the
 // trunk, thin at the joint, and climb beside it, leaning a little away.
 function cactus(o) {
-  const plant = new Plant(), mid = (BARK.u0 + BARK.u1) / 2, H = o.height, R = o.girth, CORK = [1.12, 0.94, 0.86], SCAR = [0.72, 0.5, 0.4], HOLE = [0.05, 0.045, 0.04];
+  const plant = new Plant(), mid = (BARK.u0 + BARK.u1) / 2, H = o.height, R = o.girth, CORK = [1.12, 0.94, 0.86], SCAR = [0.72, 0.5, 0.4], HOLE = [0.12, 0.1, 0.085], BORE = 21;
   const column = (points, radius, ribs, { cork = 0, scars = 0, holes = 0 } = {}) => {
     const base = plant.count, sides = ribs * 2, dir = new THREE.Vector3(), u = new THREE.Vector3(), v = new THREE.Vector3(), n = new THREE.Vector3(), p = new THREE.Vector3(), side = new THREE.Vector3(1, 0, 0), years = [rnd(0, TAU), rnd(0, TAU)];
     let long = 0; const run = points.map((q, i) => (long += i ? q.distanceTo(points[i - 1]) : 0)), end = radius(1);
@@ -191,26 +191,27 @@ function cactus(o) {
         const skin = o.skin.map((c, j) => { const fresh = c * (1 - young * (j === 1 ? 0.2 : 1)), aged = fresh + (CORK[j] - fresh) * old; return aged + (SCAR[j] - aged) * hurt; });
         plant.vertex(p, plant.probe(p, n, 0, crest ? 1 : 0.55), crest ? mid : k % 4 ? BARK.u1 : BARK.u0, along, skin, 0);
       }
-      // Where a bird has nested.
+      // Where a bird has nested: a dark hole in a ring of scar.
       for (const [at, k] of bored) if (i && run[i] >= at && run[i - 1] < at) {
-        const a = k / sides * TAU, wide = 0.05 + rand() * 0.02; n.copy(u).multiplyScalar(Math.cos(a)).addScaledVector(v, Math.sin(a)); const face = new THREE.Vector3().crossVectors(dir, n), first = plant.count, m = new THREE.Vector3().lerpVectors(points[i - 1], q, (at - run[i - 1]) / (run[i] - run[i - 1])).addScaledVector(n, r * 1.06);
-        for (let j = 0; j < 6; j++) { const b = j / 6 * TAU; p.copy(m).addScaledVector(face, Math.cos(b) * wide).addScaledVector(dir, Math.sin(b) * wide * 1.25); plant.vertex(p, plant.probe(p, n, 0, 0.4), mid, along, HOLE, 0); }
-        for (let j = 1; j < 5; j++) plant.idx.push(first, first + j, first + j + 1);
+        const a = k / sides * TAU, wide = 0.042 + rand() * 0.014; n.copy(u).multiplyScalar(Math.cos(a)).addScaledVector(v, Math.sin(a)); const face = new THREE.Vector3().crossVectors(dir, n), first = plant.count, m = new THREE.Vector3().lerpVectors(points[i - 1], q, (at - run[i - 1]) / (run[i] - run[i - 1]));
+        for (const [size, out, colour] of [[1.75, 1.0, SCAR], [1.15, 1.07, SCAR], [1, 1.065, HOLE]]) for (let j = 0; j < 7; j++) { const b = j / 7 * TAU, w = wide * size * (size > 1 ? rnd(0.86, 1.14) : 1); p.copy(m).addScaledVector(n, r * out).addScaledVector(face, Math.cos(b) * w).addScaledVector(dir, Math.sin(b) * w * 1.2); plant.vertex(p, plant.probe(p, n, 0, 0.7), mid, along, colour, 0); }
+        for (let ring = 0; ring < 2; ring++) for (let j = 0; j < 7; j++) { const e = first + ring * 7 + j, f2 = first + ring * 7 + (j + 1) % 7; plant.idx.push(e, f2, e + 7, f2, f2 + 7, e + 7); }
+        for (let j = 1; j < 6; j++) plant.idx.push(first + 14, first + 14 + j, first + 15 + j);
       }
     });
-    const row = sides + 1, rings = []; { let at = base; for (let i = 0; i < points.length; i++) { rings.push(at); at += row + bored.filter(([d]) => i && run[i] >= d && run[i - 1] < d).length * 6; } }
+    const row = sides + 1, rings = []; { let at = base; for (let i = 0; i < points.length; i++) { rings.push(at); at += row + bored.filter(([d]) => i && run[i] >= d && run[i - 1] < d).length * BORE; } }
     for (let i = 0; i < points.length - 1; i++) for (let k = 0; k < sides; k++) { const a = rings[i] + k, b = a + 1, c = rings[i + 1] + k, d = c + 1; plant.idx.push(a, b, c, b, d, c); }
   };
   // Heights up a column: the last few are close together and make the round end.
   const stops = (tall, steps, r) => [...Array.from({ length: steps }, (_, i) => i / steps * tall).filter((h) => h < tall - r * 1.5), tall - r * 1.15, tall - r * 0.6, tall - r * 0.24, tall];
   const bend = rnd(0, TAU), crook = rnd(0, TAU);
-  column(stops(H, 15, R * 0.75).map((h) => { const t = h / H, s = 0.14 * t * t, c = 0.035 * Math.sin(t * 7 + crook); return new THREE.Vector3(Math.cos(bend) * s + Math.cos(crook) * c, h, Math.sin(bend) * s + Math.sin(crook) * c); }), profile([[0, R * 0.86], [0.12, R * 0.9], [0.42, R], [0.8, R * 0.86], [1, R * 0.62]]), 16, { cork: 1, scars: 1 + Math.floor(rand() * 2), holes: 2 });
+  column(stops(H, 15, R * 0.75).map((h) => { const t = h / H, s = 0.14 * t * t, c = 0.035 * Math.sin(t * 7 + crook); return new THREE.Vector3(Math.cos(bend) * s + Math.cos(crook) * c, h, Math.sin(bend) * s + Math.sin(crook) * c); }), profile([[0, R * 0.86], [0.12, R * 0.9], [0.42, R], [0.8, R * 0.86], [1, R * 0.62]]), 16, { cork: 1, scars: 1 + Math.floor(rand() * 2), holes: 1 });
   for (const [y, a, reach, tall] of o.arms) {
     const r = R * rnd(0.68, 0.84), c = Math.cos(a), s = Math.sin(a), path = [], lean = rnd(0.05, 0.16), skew = rnd(-0.12, 0.12), step = (reach - R * 0.5) * 0.36; let d = R * 0.35, h = y;
     // Out and round, a sixth of the turn at a time, then up.
     path.push([d, h]); for (let k = 0; k <= 5; k++) { const t = -0.12 + (Math.PI / 2 - lean + 0.12) * (k / 5) ** 0.85; d += Math.cos(t) * step; h += Math.sin(t) * step; path.push([d, h]); }
     const [d0, h0] = path[path.length - 1], rest = Math.max(r * 2, tall - (h0 - y)); for (const q of stops(rest, Math.max(3, Math.round(rest / 0.55)), r * 0.8).slice(1)) path.push([d0 + Math.sin(lean) * q * (1 - 0.35 * q / rest) + 0.02 * Math.sin(q * 3 + crook), h0 + q]);
-    column(path.map(([out, up]) => new THREE.Vector3(c * out - s * skew * (up - y), up, s * out + c * skew * (up - y))), profile([[0, r * 0.58], [0.14, r * 0.7], [0.5, r], [0.82, r * 0.94], [1, r * 0.72]]), 12, { scars: rand() < 0.5 ? 1 : 0, holes: rand() < 0.4 ? 1 : 0 });
+    column(path.map(([out, up]) => new THREE.Vector3(c * out - s * skew * (up - y), up, s * out + c * skew * (up - y))), profile([[0, r * 0.58], [0.14, r * 0.7], [0.5, r], [0.82, r * 0.94], [1, r * 0.72]]), 12, { scars: rand() < 0.5 ? 1 : 0, holes: rand() < 0.3 ? 1 : 0 });
   }
   return { plant, grid: 0.5, body: { y: H * 0.6, rx: 0.05, ry: 0.05, all: 'wood' } };
 }
@@ -297,18 +298,18 @@ const SPECIES = {
     { name: 'bougainvillea', build: () => clump({ height: 1.15, width: 1.7, stems: 26, spread: 0.92, wide: 0.95, leaf: [0.86, 0.9, 0.9], cells: [TUFT, TUFT, SPRAY], all: 'leaf' }) },
   ],
   desert: [
-    { name: 'sage', share: 1, build: () => shell({ crown: { base: 0.04, top: 1.0, radius: dome(0.72, 0.42, 0.8), lobes: 0.5 }, bark: TWIGS, leaf: [0.94, 0.98, 0.9], cells: [CELLS.spray], long: [0.4, 0.66], sprays: 52, outward: 0.8, upward: 0.62, heart: 0.6, small: true }) },
+    { name: 'sage', share: 1, build: () => shell({ crown: { base: 0.04, top: 1.0, radius: dome(0.72, 0.42, 0.8), lobes: 0.5 }, bark: TWIGS, leaf: [1.06, 0.98, 0.76], cells: [CELLS.spray], long: [0.4, 0.66], sprays: 52, outward: 0.8, upward: 0.62, heart: 0.6, small: true }) },
     { name: 'creosote', share: 0.7, build: () => clump({ height: 1.65, width: 2.1, stems: 28, spread: 0.92, wide: 0.72, leaf: [0.9, 0.96, 0.8], cells: [CELLS.loose], cover: 0.35 }) },
     { name: 'broom', share: 0.5, build: () => clump({ height: 0.85, width: 1.2, stems: 20, spread: 0.95, wide: 0.86, leaf: [0.98, 1.0, 0.86], cells: [CELLS.hanging], all: 'leaf' }) },
     { name: 'straw', share: 0.8, build: () => clump({ height: 0.62, width: 0.85, stems: 15, spread: 0.85, wide: 0.86, leaf: [0.86, 0.84, 0.82], cells: [CELLS.fine], all: 'leaf' }) },
     { name: 'dead', share: 0.22, build: () => clump({ height: 0.72, width: 1.1, stems: 13, spread: 1.0, wide: 0.92, leaf: [1.6, 1.5, 1.36], cells: [CELLS.curtain], all: 'wood', cover: 0.25 }) },
     { name: 'pear', share: 0.12, build: () => clump({ height: 0.66, width: 1.3, stems: 10, spread: 0.75, wide: 1.2, leaf: [1.3, 1.3, 1.1], cells: [CELLS.tuft], all: 'wood' }) },
     { name: 'juniper', share: 0, build: () => shell({ crown: { base: 0.12, top: 3.5, radius: dome(1.75, 0.45, 0.72), lobes: 0.6 }, girth: 0.16, bark: [0.9, 0.8, 0.7], leaf: [0.76, 0.8, 0.78], cells: [CELLS.fan], long: [0.75, 1.3], sprays: 150, outward: 0.7, upward: 0.8, heart: 0.5 }) },
-    { name: 'saguaro', share: 0, build: () => cactus({ height: 8.6, girth: 0.31, skin: [1.08, 1.13, 1.02], arms: [[2.7, 0.4, 0.78, 3.7], [3.3, 3.5, 0.74, 2.0], [2.9, 1.9, 0.72, 2.9]] }) },
-    { name: 'candelabra', share: 0, build: () => cactus({ height: 7.2, girth: 0.34, skin: [1.14, 1.15, 0.98], arms: [[2.1, 1.0, 0.9, 3.4], [2.5, 2.6, 0.8, 2.3], [2.9, 4.2, 0.86, 3.1], [2.3, 5.6, 0.8, 1.4], [4.2, 0.1, 0.68, 1.1]] }) },
+    { name: 'saguaro', share: 0, build: () => cactus({ height: 8.6, girth: 0.31, skin: [1.13, 1.07, 0.95], arms: [[2.7, 0.4, 0.78, 3.7], [3.3, 3.5, 0.74, 2.0], [2.9, 1.9, 0.72, 2.9]] }) },
+    { name: 'candelabra', share: 0, build: () => cactus({ height: 7.2, girth: 0.34, skin: [1.17, 1.08, 0.92], arms: [[2.1, 1.0, 0.9, 3.4], [2.5, 2.6, 0.8, 2.3], [2.9, 4.2, 0.86, 3.1], [2.3, 5.6, 0.8, 1.4], [4.2, 0.1, 0.68, 1.1]] }) },
     // Snapped off by the wind once: its one long arm has outgrown it.
-    { name: 'lopsided', share: 0, build: () => cactus({ height: 5.4, girth: 0.32, skin: [1.04, 1.08, 1.0], arms: [[2.4, 0.2, 0.86, 4.6], [2.9, 3.4, 0.74, 0.9]] }) },
-    { name: 'spear', share: 0, build: () => cactus({ height: 4.3, girth: 0.25, skin: [1.0, 1.1, 1.0], arms: [] }) },
+    { name: 'lopsided', share: 0, build: () => cactus({ height: 5.4, girth: 0.32, skin: [1.09, 1.03, 0.94], arms: [[2.4, 0.2, 0.86, 4.6], [2.9, 3.4, 0.74, 0.9]] }) },
+    { name: 'spear', share: 0, build: () => cactus({ height: 4.3, girth: 0.25, skin: [1.05, 1.04, 0.94], arms: [] }) },
   ],
 };
 

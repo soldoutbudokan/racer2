@@ -146,7 +146,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     hemi.color.set(bounce?.sky ?? look.hemiSky); hemi.groundColor.set(bounce?.ground ?? look.hemiGround); hemi.intensity = bounce?.strength ?? look.hemi;
     fill.intensity = rain ? 0 : dry.fill;
     renderer.toneMappingExposure = look.exposure;
-    lightForest(look.sunDir, kind, track?.soaked);
+    lightForest(look.sunDir, kind, track?.plants);
     lightTown(kind);
     lightCars(kind);
     scene.environment = (rain ? wetEnv : dryEnv).texture;

@@ -290,8 +290,8 @@ export function createTrack(scene, world, materials, def) {
     // What fills the shade there, if not the open sky.
     bounce: theme.bounce,
     closedIn: theme.closedIn,
-    // How dark its plants go when they are wet, by channel.
-    soaked: theme.soaked,
+    // What sets the light on its plants apart (forest/crownLight.js).
+    plants: theme.plants,
     curve,
     frames,
     spawn,
