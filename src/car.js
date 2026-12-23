@@ -271,6 +271,7 @@ export function createCar(world, materials, options = {}) {
   //   ctrl: { throttle, brake, steer, handbrake }
   //   surfaces: per-wheel ['road'|'kerb'|'grass'|'gravel'] (optional)
   // ------------------------------------------------------------------
+  let handbraked = false;
   function applyControls(ctrl, dt, surfaces) {
     // Copy (callers may reuse a scratch array between cars).
     if (surfaces) for (let i = 0; i < 4; i++) drive.surfaces[i] = surfaces[i];
@@ -516,6 +517,7 @@ export function createCar(world, materials, options = {}) {
     const bf = SPEC.brakeFront * brakeCmd;
     let br = SPEC.brakeRear * brakeCmd;
     if (ctrl.handbrake) br = Math.max(br, SPEC.handbrake);
+    handbraked = !!ctrl.handbrake;
     vehicle.setBrake(bf, 0);
     vehicle.setBrake(bf, 1);
     vehicle.setBrake(br, 2);
@@ -587,6 +589,19 @@ export function createCar(world, materials, options = {}) {
     wheels: [0, 1, 2, 3].map(() => ({ suspension: 0, steering: 0, rotation: 0 })),
   });
   const prev = snap(), curr = snap();
+  // How far each wheel has turned, for drawing. cannon stops a wheel dead the
+  // moment its brake outweighs the engine, which on the way into a corner is
+  // nearly always. A braked tyre rolls on, a little slower than the road; only
+  // the handbrake holds one still.
+  const turned = [0, 0, 0, 0], counted = [0, 0, 0, 0];
+  function rollWheels() {
+    const pace = forwardSpeed();
+    for (let i = 0; i < 4; i++) {
+      const w = vehicle.wheelInfos[i], step = w.rotation - counted[i], held = i > 1 && handbraked;
+      turned[i] += step === 0 && !held && w.brake > 0 ? -0.95 * pace * STEP_S / w.radius : step;
+      counted[i] = w.rotation;
+    }
+  }
   function readState(into) {
     const p = chassisBody.position, q = chassisBody.quaternion;
     into.position.set(p.x, p.y, p.z);
@@ -596,7 +611,7 @@ export function createCar(world, materials, options = {}) {
       const s = into.wheels[i];
       s.suspension = w.suspensionLength;
       s.steering = w.steering;
-      s.rotation = w.rotation;
+      s.rotation = turned[i];
     }
   }
   function syncSnapshots() {
@@ -609,6 +624,7 @@ export function createCar(world, materials, options = {}) {
     prev.position.copy(curr.position);
     prev.quaternion.copy(curr.quaternion);
     for (let i = 0; i < 4; i++) Object.assign(prev.wheels[i], curr.wheels[i]);
+    rollWheels();
     readState(curr);
   }
   world.addEventListener('postStep', postStep);
@@ -698,7 +714,7 @@ export function createCar(world, materials, options = {}) {
       for (let i = 0; i < 4; i++) {
         const w = vehicle.wheelInfos[i];
         placeWheel(i, visual.root.position, visual.root.quaternion,
-          w.suspensionLength, w.steering, w.rotation);
+          w.suspensionLength, w.steering, turned[i]);
       }
     } else {
       const t = Math.max(0, alpha);
