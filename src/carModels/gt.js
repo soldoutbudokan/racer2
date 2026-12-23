@@ -1,4 +1,4 @@
-import { bell, clamp01, curve, cut, ease, heightOf, hump, join, mix, outline, Skin, tucked } from './clay.js';
+import { bell, clamp01, curve, cut, ease, heightOf, hump, join, LAP, mix, outline, Skin, tucked } from './clay.js';
 import { fine, FINISH } from './kit.js';
 import { cockpit, pipe, ring, Shell, slats } from './shell.js';
 import { fitWiper } from './wetSkin.js';
@@ -79,7 +79,7 @@ export function build() {
   // screen, so that no ray grazes the wings.
   const top = new Skin(solid, { core: { x: 0.42, y0: 0.26, y1: 0.30, z0: -1.55, z1: 0.84 }, box: { x: 1.0, y0: 0.26, y1: 1.1, z0: -2.1, z1: 1.2 }, cells: [6, 6, 26] });
   const over = (x, y, z) => cabin(x, y, z) - lower(x, y, z).shell;
-  body.carve(null, over).smooth(); top.carve(null, (x, y, z) => -over(x, y, z)).smooth();
+  body.carve(null, (x, y, z) => over(x, y, z) + LAP).smooth(); top.carve(null, (x, y, z) => LAP - over(x, y, z)).smooth();
   const arch = (hub) => (x, y, z) => (x > 0.72 ? Math.hypot(z - hub, Math.max(y, 0) + Math.min(y, 0) * 0.6) - ARCH : 1);
   for (const hub of [AXLE, -AXLE]) body.carve(null, arch(hub), { fine: 0.025 });
   belly.open(body);

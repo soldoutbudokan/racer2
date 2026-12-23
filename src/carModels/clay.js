@@ -105,7 +105,16 @@ export function heightOf(solid, none = 0) {
   };
 }
 
-/** The same for the front: how far forward the solid reaches at (x, y). */
+/** The same for its side: how far out it reaches at (y, z). */
+export function sideOf(solid, from = 0.3) {
+  return (y, z) => {
+    let lo = from, hi = 1.3;
+    for (let i = 0; i < 16; i++) { const m = (lo + hi) / 2; if (solid(m, y, z) < 0) lo = m; else hi = m; }
+    return lo;
+  };
+}
+
+/** And for the front: how far forward it reaches at (x, y). */
 export function frontOf(solid, from = 1.2) {
   return (x, y) => {
     let lo = from, hi = 2.7;
@@ -117,6 +126,12 @@ export function frontOf(solid, from = 1.2) {
 // ---------- Skin ----------
 
 const FINE = 0.009;        // m: no edge is split below this
+/**
+ * How far two skins of one solid run on past the line where they meet, metres.
+ * Cut at the line itself, each has its own corners along it, and between them
+ * are slits thinner than a pixel: black dots on the finished car.
+ */
+export const LAP = 0.003;
 
 /** A number for each pair of corners, whichever way round: a Map did this in three times the time. Corners stay below 65536. */
 class Edges {

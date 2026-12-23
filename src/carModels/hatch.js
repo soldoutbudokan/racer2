@@ -1,4 +1,4 @@
-import { clamp01, curve, cut, ease, heightOf, hump, join, mix, outline, Skin } from './clay.js';
+import { clamp01, curve, cut, ease, heightOf, hump, join, LAP, mix, outline, Skin } from './clay.js';
 import { fine, FINISH } from './kit.js';
 import { cockpit, pipe, ring, Shell, slats } from './shell.js';
 import { fitWiper } from './wetSkin.js';
@@ -63,7 +63,7 @@ export function build() {
   const body = new Skin(solid, { core: { x: 0.35, y0: 0.05, y1: 0.12, z0: -1.5, z1: 1.45 }, box: { x: 1.35, y0: -0.55, y1: 1.0, z0: -2.35, z1: 2.4 }, cells: [7, 9, 40] });
   const top = new Skin(solid, { core: { x: 0.45, y0: 0.28, y1: 0.33, z0: -1.45, z1: 0.90 }, box: { x: 1.05, y0: 0.28, y1: 1.3, z0: -2.2, z1: 1.35 }, cells: [6, 8, 26] });
   const over = (x, y, z) => cabin(x, y, z) - lower(x, y, z).shell;
-  body.carve(null, over).smooth(); top.carve(null, (x, y, z) => -over(x, y, z)).smooth();
+  body.carve(null, (x, y, z) => over(x, y, z) + LAP).smooth(); top.carve(null, (x, y, z) => LAP - over(x, y, z)).smooth();
   const arch = (hub) => (x, y, z) => (x > 0.70 ? Math.hypot(z - hub, Math.max(y, 0) + Math.min(y, 0) * 0.5) - ARCH : 1);
   for (const hub of [AXLE, -AXLE]) body.carve(null, arch(hub), { fine: 0.025 });
   body.carve(null, (x, y, z) => y - floor(z) - 0.004, { fine: 0.05 });

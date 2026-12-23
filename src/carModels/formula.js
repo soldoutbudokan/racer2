@@ -1,4 +1,4 @@
-import { clamp01, curve, cut, ease, join, mix, outline, Skin } from './clay.js';
+import { clamp01, curve, cut, ease, join, LAP, mix, outline, Skin } from './clay.js';
 import { FINISH } from './kit.js';
 import { ON_SHEET, patchUv } from './livery.js';
 import { driver, pipe, Shell } from './shell.js';
@@ -46,7 +46,7 @@ export function build() {
     [cover, { core: { x: 0.015, y0: 0.0, y1: 0.06, z0: -1.6, z1: -0.46 }, box: { x: 0.65, y0: 0.0, y1: 0.85, z0: -2.3, z1: 0.0 }, cells: [4, 7, 22] }]];
   const [nose, side, engine] = parts.map(([own, place]) => {
     const others = parts.filter(([f]) => f !== own).map(([f]) => f);
-    return new Skin(solid, place).carve(null, (x, y, z) => Math.min(others[0](x, y, z), others[1](x, y, z)) - own(x, y, z)).smooth();
+    return new Skin(solid, place).carve(null, (x, y, z) => Math.min(others[0](x, y, z), others[1](x, y, z)) - own(x, y, z) + LAP).smooth();
   });
   nose.carve('cockpit', (x, y, z) => (y > 0.1 ? COCKPIT.distance(x, z) : 1), { fine: 0.015 });
   side.carve('inlet', (x, y, z) => (z > 0.3 ? INLET.distance(x, y) : 1), { fine: 0.015 });

@@ -1,4 +1,4 @@
-import { bell, clamp01, curve, cut, ease, frontOf, heightOf, hump, join, mix, outline, Skin, tucked } from './clay.js';
+import { bell, clamp01, curve, cut, ease, frontOf, heightOf, hump, join, LAP, mix, outline, Skin, tucked } from './clay.js';
 import { fine, FINISH } from './kit.js';
 import { patchUv } from './livery.js';
 import { cockpit, pipe, ring, Shell, slats } from './shell.js';
@@ -61,7 +61,7 @@ export function build() {
   const body = new Skin(solid, { core: { x: 0.35, y0: 0.0, y1: 0.03, z0: -1.75, z1: 1.75 }, box: { x: 1.35, y0: -0.6, y1: 1.0, z0: -2.7, z1: 2.7 } });
   const top = new Skin(solid, { core: { x: 0.40, y0: 0.13, y1: 0.17, z0: -1.55, z1: 1.18 }, box: { x: 1.0, y0: 0.13, y1: 1.0, z0: -2.1, z1: 1.5 }, cells: [6, 6, 30] });
   const over = (x, y, z) => cabin(x, y, z) - lower(x, y, z).shell;
-  body.carve(null, over).smooth(); top.carve(null, (x, y, z) => -over(x, y, z)).smooth();
+  body.carve(null, (x, y, z) => over(x, y, z) + LAP).smooth(); top.carve(null, (x, y, z) => LAP - over(x, y, z)).smooth();
   const arch = (hub) => (x, y, z) => (x > 0.74 ? Math.hypot(z - hub, Math.max(y, 0) + Math.min(y, 0) * 0.6) - ARCH : 1);
   for (const hub of [AXLE, -AXLE]) body.carve(null, arch(hub), { fine: 0.025 });
   belly.open(body);

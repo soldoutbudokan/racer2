@@ -153,6 +153,21 @@ export function slats(kit, vent, height, at) {
   }
 }
 
+/**
+ * Slats down a side window, `at` metres along the car, each as tall as the
+ * window is where it stands. They lie on the glass with their rear edges up;
+ * `flank(y, z)` is how far out the glass is.
+ */
+export function gills(kit, window, flank, at) {
+  const half = 0.028, lift = 0.012, over = 0.004;
+  for (const z of at) {
+    const fits = Array.from({ length: 200 }, (_, i) => i * 0.005).filter((y) => [-half, 0, half].every((v) => window.distance(z + v, y) < -0.008));
+    if (!fits.length) continue;
+    const rows = Array.from({ length: 6 }, (_, i) => mix(fits[0], fits[fits.length - 1], i / 5));
+    kit.plate([...rows.map((y) => [y, -half]), ...rows.reverse().map((y) => [y, half])], 0.005, (u, v, w) => [flank(u, z + v) + over + lift * (0.5 - v / half * 0.5) + w, u, z + v], FINISH.black, { both: true });
+  }
+}
+
 /** A driver in helmet and harness, seated with the hips at `at`. `light` as for inShade. */
 export function driver(kit, [x, y, z], { helmet = FINISH.white, band = FINISH.dark, suit = FINISH.dark, lean = 0.42, light = null } = {}) {
   const head = { at: [x, y + 0.66, z - 0.20], scale: [0.92, 1.02, 1.12] };

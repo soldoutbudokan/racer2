@@ -1,6 +1,6 @@
-import { bell, clamp01, curve, cut, ease, hump, join, mix, outline, Skin, tucked } from './clay.js';
+import { bell, clamp01, curve, cut, ease, hump, join, LAP, mix, outline, sideOf, Skin, tucked } from './clay.js';
 import { fine, FINISH } from './kit.js';
-import { cockpit, pipe, Shell } from './shell.js';
+import { cockpit, gills, pipe, Shell } from './shell.js';
 import { fitWiper } from './wetSkin.js';
 
 // A big-engined fastback of the late sixties, prepared for the track: long flat
@@ -56,7 +56,7 @@ export function build() {
   const body = new Skin(solid, { core: { x: 0.35, y0: 0.05, y1: 0.12, z0: -1.9, z1: 1.9 }, box: { x: 1.35, y0: -0.55, y1: 1.0, z0: -2.85, z1: 2.8 }, cells: [7, 8, 46] });
   const top = new Skin(solid, { core: { x: 0.42, y0: 0.26, y1: 0.30, z0: -1.75, z1: 0.66 }, box: { x: 1.0, y0: 0.26, y1: 1.1, z0: -2.4, z1: 1.1 }, cells: [6, 6, 28] });
   const over = (x, y, z) => cabin(x, y, z) - lower(x, y, z).shell;
-  body.carve(null, over).smooth(); top.carve(null, (x, y, z) => -over(x, y, z)).smooth();
+  body.carve(null, (x, y, z) => over(x, y, z) + LAP).smooth(); top.carve(null, (x, y, z) => LAP - over(x, y, z)).smooth();
   const arch = (hub) => (x, y, z) => (x > 0.72 ? Math.hypot(z - hub, Math.max(y, 0) + Math.min(y, 0) * 0.6) - ARCH : 1);
   for (const hub of [AXLE, -AXLE]) body.carve(null, arch(hub), { fine: 0.025 });
   belly.open(body);
@@ -88,7 +88,7 @@ export function build() {
   kit.add(pipe(0.043, 0.05).rotateX(Math.PI / 2), FINISH.black, { at: [0.965, -0.238, -0.57], both: true });
   kit.rod(0.062, 0.022, FINISH.chrome, { at: [0, 0.232, -2.40], turn: [Math.PI / 2 - 0.25, 0, 0] }, 20);
   // Louvres over the quarter windows.
-  for (let i = 0; i < 4; i++) kit.box([0.014, 0.225 - i * 0.034, 0.055], FINISH.black, { at: [0.705 - i * 0.006, 0.605 - i * 0.010, -0.605 - i * 0.088], turn: [0, 0.55, -0.40], both: true });
+  gills(kit, SIDE.quarter, sideOf(solid), [-0.60, -0.685, -0.77, -0.855]);
   car.mirrors([0.895, 0.555, 0.42], [0.755, 0.475, 0.44], { size: [0.062, 0.050, 0.085], square: 0.85 });
   fitWiper(car, top, 'screen', { feet: [0.48, -0.06], y: 0.440, reach: 0.50, inner: 0.12, from: 173, to: 86 });
   kit.plate([[-0.60, -2.0], [0.60, -2.0], [0.55, -2.34], [-0.55, -2.34]], 0.01, (u, v, w) => [u, -0.15 + 0.10 * ease(-2.0, -2.4, v) + w, v], FINISH.satin);
