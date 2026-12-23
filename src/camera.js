@@ -28,10 +28,11 @@ export const TV = 3;
  * @param {number[]} onboard      where the car carries its own camera: metres above the road, and ahead of its origin
  * @param {() => object} track    the circuit being driven, for the cameras beside it
  * @param {() => object[]} cars  every car in the race, likewise
+ * @param {() => boolean} wet      whether it rains
  */
-export function createChaseCamera(camera, { onboard = [1.32, 0.35], chassisHeight = CAMERA_DATUM, track = null, cars = null } = {}) {
+export function createChaseCamera(camera, { onboard = [1.32, 0.35], chassisHeight = CAMERA_DATUM, track = null, cars = null, wet } = {}) {
   let mode = 0;
-  const tv = createTvCamera(camera, cars);
+  const tv = createTvCamera(camera, cars, wet);
   const targetPos = new THREE.Vector3();
   const targetLook = new THREE.Vector3();
   const currentPos = new THREE.Vector3();

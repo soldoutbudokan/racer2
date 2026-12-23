@@ -726,6 +726,7 @@ function addPlayerCar(ctx, bindings, color, gridIdx, archetype = 'gt') {
     chassisHeight: car.stance.chassisHeight,
     track: () => ctx.track,
     cars: () => ctx.cars.map((c) => c.car),
+    wet: () => ctx.weather.kind === 'rain',
   });
   ctx.cars.push({
     car, color, gridIdx,

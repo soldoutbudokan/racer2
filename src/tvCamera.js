@@ -20,13 +20,17 @@ const LOW = 0.09;                     // how far below the middle the car is hel
 const WIDER = Math.tan(THREE.MathUtils.degToRad(LONGEST / 2)) * 1.96;      // half of what the longest lens still takes in, for a metre away
 const FASTEST_PAN = 1.25;             // rad/s
 const SHUTTER = 1 / 140;              // s it stays open
+const HIDES = [0.55, 0.30];           // the share of the car another must hide to have the focus instead, and to lose it
+const RACK = 0.16;                    // s: how fast the focus is pulled from one to the other
 
 /**
  * Where the posts stand: { x, y, z, from, to, away, lane }, metres round the lap.
+ * In the dry every fourth sees the car off down the road. In the wet none does
+ * (`wet`): it would look into the spray, with the car behind it.
  * `lane` is the ground a post looks along: a rectangle around its stretch of
  * road, `x`, `z` its middle, `dx`, `dz` the way it runs, and half its size.
  */
-export function planPosts(track) {
+export function planPosts(track, wet = false) {
   const { frames } = track, n = frames.length, r = makeRandom(`tv ${track.id}`), out = track.armcoOffset - 0.8, arc = [0];
   for (let i = 1; i <= n; i++) arc.push(arc[i - 1] + frames[i % n].pos.distanceTo(frames[i - 1].pos));
   const total = arc[n], at = (i) => frames[((i % n) + n) % n], metres = (i) => arc[((i % n) + n) % n] + Math.floor(i / n) * total;
@@ -92,7 +96,7 @@ export function planPosts(track) {
     return best;
   }
   while (from < total && posts.length < 120) {
-    let away = posts.length % 4 === 3, best = away ? choose(from, true) : null;
+    let away = !wet && posts.length % 4 === 3, best = away ? choose(from, true) : null;
     if (!best) {
       away = false; best = choose(from, false);
       if (!best || best.seen < 75) { const high = choose(from, false, true); if (high && high.seen > (best?.seen ?? 0) + 15) best = high; }
@@ -111,17 +115,27 @@ export function planPosts(track) {
  * to know (longLens.js) it leaves in the camera's userData: `focus`, metres to
  * the car; `pan`, how far what stands still slides across the picture while
  * the shutter is open; and `held`, where the cars are and how well each keeps
- * up with the picture.
+ * up with the picture. `wet()` says whether it rains.
  */
-export function createTvCamera(camera, cars = null) {
-  let plan = null, planned = null, post = null, clock = 0;
+export function createTvCamera(camera, cars = null, wet = () => false) {
+  let plan = null, planned = null, plannedWet = false, post = null, clock = 0, front = null;
   const look = new THREE.Vector3(), aim = new THREE.Vector3(), before = new THREE.Vector3(), moved = new THREE.Vector3();
   const pan = new THREE.Vector3(), turned = new THREE.Quaternion(), lens = new THREE.Vector2();
   /** Start again: the next frame picks a post and points straight at the car. */
   function cut() { post = null; }
 
+  // How much of the car in the middle of the picture, `half` metres to either
+  // side of it, another one hides, 0 to 1; and how far off that one is.
+  function hidden(car, half) {
+    const { x, z } = car.pose.position, dx = look.x - post.x, dz = look.z - post.z, l = Math.hypot(dx, dz), along = ((x - post.x) * dx + (z - post.z) * dz) / l, aside = ((x - post.x) * dz - (z - post.z) * dx) / l;
+    // Close to a high post the line of sight passes over its roof.
+    if (along < 4 || along > l - 2 || post.y + (0.6 - post.y) * along / l > 1.1) return [0, along];
+    const own = half * along / l;
+    return [Math.max(0, Math.min(aside + half, own) - Math.max(aside - half, -own)) / (2 * own), along];
+  }
+
   function update(dt, track, body) {
-    if (planned !== track) { planned = track; plan = planPosts(track); post = null; }
+    if (planned !== track || plannedWet !== wet()) { planned = track; plannedWet = wet(); plan = planPosts(track, plannedWet); post = null; }
     const { posts, total } = plan, s = placeOnLap(track, body.position) * total;
     const along = (p) => ((s - p.from) % total + total) % total, holds = (p) => along(p) <= p.to - p.from;
     clock += dt;
@@ -144,7 +158,12 @@ export function createTvCamera(camera, cars = null) {
     const wide = THREE.MathUtils.lerp(...WIDTH, Math.min(1, side * 1.25)), want = Math.min(WIDEST, Math.max(LONGEST, THREE.MathUtils.radToDeg(2 * Math.atan(wide / (2 * camera.aspect * far)))));
     camera.fov = fresh ? want : camera.fov * (want / camera.fov) ** (1 - Math.exp(-dt / 0.35));
     camera.updateProjectionMatrix();
-    camera.userData.focus = far;       // metres (longLens.js)
+    // The focus is on the car, or on the one that has got in front of it.
+    let sharp = far, by = null;
+    for (const car of cars?.() ?? []) { const [share, along] = hidden(car, THREE.MathUtils.lerp(1, 2.2, side)); if (share > HIDES[car === front ? 1 : 0] && along < sharp) { sharp = along; by = car; } }
+    front = by;
+    const { focus } = camera.userData;
+    camera.userData.focus = fresh || !(focus > 0) ? sharp : focus * (sharp / focus) ** (1 - Math.exp(-dt / RACK));       // metres (longLens.js)
     camera.position.set(post.x, post.y, post.z);
     camera.lookAt(look);
     camera.rotateX(LOW * THREE.MathUtils.degToRad(camera.fov));
