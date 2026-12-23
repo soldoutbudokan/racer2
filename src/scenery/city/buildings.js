@@ -7,9 +7,10 @@
  * with a base you can walk into, a body, and a top that is not just an edge.
  *
  * `out`, given for the ones along the lap, takes their boards: sign(a, b, c, d,
- * spot) as in signs.js, and name(design), a name for the whole building.
+ * spot) as in signs.js, name(design), a name for the whole building, and
+ * mural(), what is painted on the next blind end of a row.
  */
-import { BIG_SIGNS, bigSign, SHOP_SIGNS, shopSign } from '../signs.js';
+import { BIG_SIGNS, bigSign, posterSign, SHOP_SIGNS, shopSign } from '../signs.js';
 import { inset, outline } from './fabric.js';
 
 const { rect, round, cut, notch, oval, bow } = outline;
@@ -35,6 +36,12 @@ function nameBoard(f, out, design, c, y, high, z) {
 export function makeNames() {
   const list = { gallery: ['GRAND ARCADE', 'BAYVIEW PLAZA', 'QUAYSIDE'], crate: ['HOTEL MERIDIAN'], civic: ['CITY HALL'], carpark: ['CENTRAL PARKING'], fillet: ['HARBOUR BANK'], ribbed: ['NORTHSTAR'] }, given = {};
   return (design) => { if (!list[design]) return null; given[design] = (given[design] ?? -1) + 1; const name = list[design][given[design]]; return name ? bigSign(BIG_SIGNS[name]) : null; };
+}
+
+/** Adverts painted on the ends of the terraces: posters as tall as the house, each one once. */
+export function makeMurals() {
+  const order = [7, 5, 1, 8, 11, 3]; let next = 0;
+  return () => posterSign(order[next++ % order.length]);
 }
 
 /** Machines on a roof: a louvred screen, lift housings, a few boxes. */
@@ -188,11 +195,23 @@ function shophouses(f, r, { w, d }, out) {
       f.sheet([x, ya, za], [x, yb, zb], [x, yb + 0.4, zb], [x, ya + 0.4, za], 'plaster', { colour: white, both: true }); f.sheet([x + 0.2, ya, za], [x + 0.2, yb, zb], [x + 0.2, yb + 0.4, zb], [x + 0.2, ya + 0.4, za], 'plaster', { colour: white, both: true });
       f.sheet([x, ya + 0.4, za], [x + 0.2, ya + 0.4, za], [x + 0.2, yb + 0.4, zb], [x, yb + 0.4, zb], 'plaster', { colour: white, both: true });
     }
-    f.walls(rect(x0, -d, x1, -walk), 0, y1 + 0.5, 'plaster', { colour: paint, only: (k) => k !== 0 });
+    const rest = rect(x0, -d, x1, -walk), back = { colour: paint, only: (k) => k === 2 };
+    f.walls(rest, 0, y1 + 0.5, 'plaster', { colour: paint, only: (k) => k & 1 });
+    f.walls(rest, 0, low, 'plaster', back); f.walls(rest, low, y1, 'cottage', { ...back, bay: u / 2, floor: 3.7 }); f.walls(rest, y1, y1 + 0.5, 'plaster', back);
     for (const [a, b, x] of [[-d, 0, x0], [0, -d, x1]]) f.sheet([x, eave, a], [x, eave, b], [x, ridge, -half], [x, ridge, -half], 'plaster', { colour: paint });
     for (const [a, b, x] of [[-walk, 0, x0], [0, -walk, x1]]) f.sheet([x, low, a], [x, low, b], [x, y1 + 0.5, b], [x, y1 + 0.5, a], 'plaster', { colour: paint });
     if (r() < 0.55) awning(f, x0 + 0.4, x1 - 0.4, low - 0.4, 0, pick(r, AWNINGS), 1.3);
     shopBoard(f, out, r, x0 + 0.5, x1 - 0.5, low + 0.16, 0.47, 0.06);
+    // At the ends of the row the wall is seen: an advert painted up it, and the
+    // windows of the stairs and the kitchens on either side.
+    for (const side of [-1, 1]) {
+      if (i !== (side < 0 ? 0 : n - 1)) continue;
+      const x = side < 0 ? x0 : x1, foot = low + 0.3, tall = y1 - foot - 0.3, wide = tall * 2 / 3, across = (z, w, off) => [[x + side * off, z + side * w / 2], [x + side * off, z - side * w / 2]];
+      for (const z of [-half - wide / 2 - 1.7, -half + wide / 2 + 1.7]) for (let k = 0; k < floors; k++) {
+        const [[xa, a], [, b]] = across(z, 2.4, 0.01), y = low + k * 3.7; f.sheet([xa, y, a], [xa, y, b], [xa, y + 3.7, b], [xa, y + 3.7, a], 'cottage', { colour: paint, bay: 2.4, floor: 3.7 });
+      }
+      if (out) { const [[xa, a], [, b]] = across(-half, wide, 0.015); out.sign([xa, foot, a], [xa, foot, b], [xa, foot + tall, b], [xa, foot + tall, a], out.mural()); }
+    }
   }
 }
 

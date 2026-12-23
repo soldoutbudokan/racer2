@@ -13,7 +13,7 @@ import { makeRandom } from '../rng.js';
 import { makeSigns, signSheet } from '../signs.js';
 import { addTrackside } from '../trackside/index.js';
 import { addBay, farBank, WHEEL_AT } from './bay.js';
-import { designs, makeNames } from './buildings.js';
+import { designs, makeMurals, makeNames } from './buildings.js';
 import { makeFabric } from './fabric.js';
 import { makeFacadeMaterial, town } from './facade.js';
 import { plantTown } from './greenery.js';
@@ -26,12 +26,12 @@ import { addStreetWall, THICK } from './wall.js';
 import { addFence } from '../fence.js';
 
 export function addTown(group, frames, D, lap, theme) {
-  const plan = planTown(frames, D.armco), skin = makeFacadeMaterial(), fabric = makeFabric(skin), across = farBank(), names = makeNames();
+  const plan = planTown(frames, D.armco), skin = makeFacadeMaterial(), fabric = makeFabric(skin), across = farBank(), names = makeNames(), mural = makeMurals();
   const signs = makeSigns(signSheet('track'), { name: 'boards' }), shops = makeSigns(signSheet(), { name: 'shop-boards' }), crowd = makeCrowd(group, 'people');
   addTownGround(group, frames, D.armco, plan);
   for (const b of [...plan.buildings, ...across.buildings]) {
     const near = b.id < 2000 && plan.near(b.x, b.z) < 48; fabric.begin(b.x, b.z, b.yaw, b.id); if (near) shops.begin(b.x, b.z, b.yaw);
-    designs[b.design](fabric, makeRandom(`building ${b.id}`), b, near ? { sign: shops.board, name: names } : null);
+    designs[b.design](fabric, makeRandom(`building ${b.id}`), b, near ? { sign: shops.board, name: names, mural } : null);
   }
   addStreetWall(group, 0, plan);
   const STEP = 2.5, count = Math.round(plan.lap / STEP);
