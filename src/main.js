@@ -22,6 +22,7 @@ import { createRacingLine } from './racingLine.js';
 import { idealLineFor, hasIdealLine, adoptIdealLine } from './idealLine.js';
 import { CAR_SPECS } from './carSpecs.js';
 import { createAudio } from './audio.js';
+import { showTrouble } from './trouble.js';
 import { STATIC_CHASSIS_HEIGHT } from './stance.js';
 import { wheelSurfaces, nearestFrameIndex, placeOnLap } from './surfaces.js';
 import {
@@ -86,7 +87,11 @@ const AI_DRIVERS = [
   { code: 'LIN', name: 'S. Lindqvist' },
 ];
 
-bootstrap();
+bootstrap().catch((error) => {
+  // three throws this when the browser gives it no context.
+  showTrouble(/WebGL context/.test(error?.message) ? 'refused' : 'failed');
+  throw error;
+});
 
 async function bootstrap() {
   const status = document.getElementById('loading-status');
@@ -101,6 +106,12 @@ async function bootstrap() {
 
   const canvas = document.getElementById('game');
   const { renderer, scene, camera, composer, updateShadowTarget, graphics, weather } = createScene(canvas);
+  // The scenery is painted once on the graphics card, and is gone with it.
+  let ctx = null;
+  canvas.addEventListener('webglcontextlost', () => {
+    if (ctx) setPaused(ctx, true);
+    showTrouble('lost');
+  });
 
   setProgress(0.25, 'Building physics world');
   await frame();
@@ -128,7 +139,7 @@ async function bootstrap() {
   document.getElementById('loading').classList.add('fade');
 
   // ---- Mode selection ----
-  const ctx = {
+  ctx = {
     renderer, scene, camera, camera2, composer, world, materials, track, hud,
     racingLine, graphics, weather,
     selectedTrackId: DEFAULT_TRACK_ID,

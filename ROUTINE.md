@@ -463,6 +463,14 @@ typeface on."
 
 ## Changelog (accepted to `main`)
 
+- **2026-12-23** (after the owner's "stuck for a couple mins" on "Booting
+  renderer") — **The game says so when it cannot be drawn** (`src/trouble.js`).
+  After a few crashes of its graphics process Chrome refuses WebGL until it is
+  restarted; the loading screen then stayed up for good, and a context lost
+  during a race left a white view behind a running clock. Both now stop on a
+  page that says what to do. Checked by refusing the context and by losing it
+  in a race.
+
 - **2026-12-23** (fix to the entry below, reported by the owner: "This is what
   i see when i start a race", a white view under a working HUD) — **Races
   start again in Chrome on Windows.** The noise in `scenery/paint.js` divided
