@@ -77,8 +77,7 @@ void main() {
 	gl_FragColor = vec4( nearest );
 }`;
 
-// After McGuire et al., A Reconstruction Filter for Plausible Motion Blur (2012).
-const SWEEP = /* glsl */`
+const SLIDE_GLSL = /* glsl */`
 uniform sampler2D tTaken, tNearest;
 uniform mat4 uThen;
 uniform vec2 uView, uSize;
@@ -88,6 +87,11 @@ vec2 slide( const in vec2 uv, const in float z ) {
 	vec4 was = uThen * vec4( ( uv * 2.0 - 1.0 ) * uView * z, - z, 1.0 );
 	return uv - ( was.xy / max( - was.z, 0.1 ) / uView * 0.5 + 0.5 );
 }
+`;
+
+// After McGuire et al., A Reconstruction Filter for Plausible Motion Blur (2012).
+const SWEEP = /* glsl */`
+${SLIDE_GLSL}
 void main() {
 	vec4 here = texture2D( tTaken, vUv ); float near = texture2D( tNearest, vUv ).r, z = here.a < 0.0 ? near : here.a;
 	vec2 line = slide( vUv, min( near, z ) ); float far = length( line * uSize );
@@ -108,6 +112,24 @@ void main() {
 	gl_FragColor = total > 1e-3 ? vec4( sum / total, smoothstep( 0.9, 3.0, far ) ) : vec4( here.rgb, 0.0 );
 }`;
 
+// Where things go by fastest the looks along the line are pixels apart, and a
+// bright edge comes out as a flight of steps. This fills in between them.
+const FILL = /* glsl */`
+uniform sampler2D tSwept;
+${SLIDE_GLSL}
+void main() {
+	vec4 own = texture2D( tSwept, vUv ); float z = texture2D( tTaken, vUv ).a, near = texture2D( tNearest, vUv ).r;
+	vec2 line = slide( vUv, z < 0.0 ? near : min( near, z ) ); float far = length( line * uSize );
+	gl_FragColor = own;
+	if ( own.a <= 0.0 || far < ${(TAPS * 1.15).toFixed(2)} ) return;
+	line *= min( 1.0, uMost / far ) / ${TAPS.toFixed(1)}; vec4 sum = vec4( 0.0 ); float total = 0.0;
+	for ( int i = 0; i < 4; i ++ ) {
+		vec4 s = textureLod( tSwept, vUv + line * ( float( i ) * 0.25 - 0.375 ), 0.0 );
+		if ( s.a > 0.0 ) { sum += s; total += 1.0; }
+	}
+	if ( total > 0.0 ) gl_FragColor = sum / total;
+}`;
+
 /** Lays the streaks over the sharp picture. For the final pass, which is GLSL ES 1.0 and has the depth already. */
 export const SHUTTER_GLSL = /* glsl */`
 uniform sampler2D tStreaks;
@@ -125,16 +147,17 @@ export class Shutter {
     const target = (options) => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, ...options });
     const make = (fragmentShader, own = {}) => new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader, uniforms: { ...uniforms, ...own }, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
     this.uniforms = uniforms;
-    this.taken = target(); this.nearest = target({ format: THREE.RedFormat }); this.streaks = target();
+    this.taken = target(); this.nearest = target({ format: THREE.RedFormat }); this.swept = target(); this.streaks = target();
     this.take = make(TAKE, { tScene: { value: null } });
     this.find = make(NEAREST, { tTaken: { value: this.taken.texture } });
-    this.sweep = make(SWEEP, { tTaken: { value: this.taken.texture }, tNearest: { value: this.nearest.texture }, uThen: { value: new THREE.Matrix4() }, uSize: { value: new THREE.Vector2(1, 1) }, uMost: { value: 1 } });
+    const along = { tTaken: { value: this.taken.texture }, tNearest: { value: this.nearest.texture }, uThen: { value: new THREE.Matrix4() }, uSize: { value: new THREE.Vector2(1, 1) }, uMost: { value: 1 } };
+    this.sweep = make(SWEEP, along); this.fill = make(FILL, { ...along, tSwept: { value: this.swept.texture } });
     this.quad = new FullScreenQuad();
   }
 
   setSize(width, height) {
     const w = Math.max(1, Math.ceil(width / 2)), h = Math.max(1, Math.ceil(height / 2)), size = this.sweep.uniforms;
-    this.taken.setSize(w, h); this.streaks.setSize(w, h);
+    for (const each of [this.taken, this.swept, this.streaks]) each.setSize(w, h);
     this.nearest.setSize(Math.ceil(w / TILE), Math.ceil(h / TILE));
     size.uSize.value.set(w, h); size.uMost.value = FURTHEST * w;
   }
@@ -151,9 +174,9 @@ export class Shutter {
     this.sweep.uniforms.uThen.value.copy(then);
     this.take.uniforms.tScene.value = from.texture; tFocusDepth.value = from.depthTexture;
     const draw = (material, into) => { renderer.setRenderTarget(into); this.quad.material = material; this.quad.render(renderer); };
-    draw(this.take, this.taken); draw(this.find, this.nearest); draw(this.sweep, this.streaks);
+    draw(this.take, this.taken); draw(this.find, this.nearest); draw(this.sweep, this.swept); draw(this.fill, this.streaks);
     tStreaks.value = this.streaks.texture; uStreaks.value = 1;
   }
 
-  dispose() { for (const t of [this.taken, this.nearest, this.streaks, this.take, this.find, this.sweep, this.quad]) t.dispose(); }
+  dispose() { for (const t of [this.taken, this.nearest, this.swept, this.streaks, this.take, this.find, this.sweep, this.fill, this.quad]) t.dispose(); }
 }
