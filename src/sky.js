@@ -10,8 +10,8 @@ import { CLOUD_LOOKUP_GLSL } from './scenery/clouds.js';
  * from the horizon to the zenith on every circuit. This dome is a gradient
  * with the parts that make a clear sky read as one:
  *
- *   - a deep blue zenith that pales to a bright band only in the last ~15°
- *     above the horizon,
+ *   - a deep blue zenith that pales on the way down, still blue a hand's
+ *     breadth above the ground and a clean white only at the very bottom,
  *   - a horizon colour taken from the circuit's fog, so distant terrain
  *     melts into the sky instead of meeting it at an edge,
  *   - forward scattering round the sun (two lobes and a disc) and a warm
@@ -46,7 +46,7 @@ export const CLEAR_SKY_GLSL = /* glsl */`
   ${CLOUD_LOOKUP_GLSL}
   vec3 clearSky(const in vec3 dir, const in float wide) {
     float t = max(dir.y, 0.0);
-    vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.26, t));
+    vec3 col = mix(uHorizon * 1.07, uMid, 1.0 - exp(-t * 10.0));
     col = mix(col, uZenith, smoothstep(0.10, 0.95, t));
 
     // Away from the sun the sky deepens a touch (Rayleigh phase).
@@ -92,12 +92,13 @@ const fragmentShader = /* glsl */`
     vec3 dir = normalize(vWorldPosition - cameraPosition);
     vec3 col = uStorm > 0.5 ? stormSky(dir, 1.0) : clearSky(dir);
 
-    // A small solar disc inside the broad atmospheric glow, and behind the
-    // clouds. The former 3° disc read as an oversized white spotlight in the
-    // driving view.
+    // The sun itself, behind the clouds. No lens shows its rim: the glare falls
+    // off with the square of the distance from the middle, so a few degrees of
+    // sky burn out and there is no edge to them.
     if (uStorm < 0.5) {
       float veil = uClouds > 0.0 ? cloudsAt(tClouds, dir, 0.0).a : 0.0;
-      col += uSunColor * smoothstep(0.999975, 0.999989, dot(dir, uSunDir)) * uDisc * (1.0 - veil);
+      vec3 off = dir - uSunDir;
+      col += mix(uSunColor, vec3(1.0), 0.6) * uDisc / (1.0 + dot(off, off) * 27000.0) * (1.0 - veil);
     }
 
     // Below the horizon: ground bounce, reached quickly so reflections get a
