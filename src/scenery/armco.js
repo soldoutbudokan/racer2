@@ -18,6 +18,7 @@ import * as THREE from 'three';
 import { makeRandom } from './rng.js';
 import { rainNoise } from '../rain/noise.js';
 import { wet } from '../rain/shared.js';
+import { thin } from './thin.js';
 
 const BAY = 4;                                   // m from post to post
 const BEAM = 0.312, PITCH = 0.332;               // m, how high a beam is, and from one to the next above it
@@ -102,10 +103,16 @@ function stand(out, { x, z, ix, iz }, y, back, r, w, top, kind, number, corners)
 function railMaterial() {
   const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.62, metalness: 0.12, envMapIntensity: 0.85 });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { tNoise: { value: rainNoise() }, uWet: wet.uWet });
+    Object.assign(shader.uniforms, { tNoise: { value: rainNoise() }, uWet: wet.uWet, uPixel: thin.uPixel });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 rail, paint;\nvarying vec2 vRail;\nflat varying vec2 vSheet; flat varying vec4 vPaint;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRail = rail.xy; vSheet = rail.zw; vPaint = paint;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 rail, paint;\nuniform float uPixel;\nvarying vec2 vRail;\nflat varying vec2 vSheet; flat varying vec4 vPaint;')
+      .replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
+	vRail = rail.xy; vSheet = rail.zw; vPaint = paint;
+	// Up the road the gap between two beams is thinner than a pixel, and shows
+	// as a dash of whatever is behind it wherever it meets a pixel's middle.
+	// There the upper beam reaches down to the lower one.
+	if ( paint.a < 0.5 && rail.y > 0.1 && mod( rail.y, ${PITCH.toFixed(3)} ) < 0.005 )
+		transformed.y -= ${(PITCH - BEAM + 0.004).toFixed(3)} * smoothstep( 0.25, 0.8, uPixel * length( ( modelViewMatrix * vec4( position, 1.0 ) ).xyz ) / ${(PITCH - BEAM).toFixed(3)} );`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', /* glsl */`#include <common>
 varying vec2 vRail;
