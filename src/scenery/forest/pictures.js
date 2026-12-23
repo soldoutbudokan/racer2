@@ -14,7 +14,7 @@
 import * as THREE from 'three';
 import { VERTEX_SHADE_GLSL } from '../../standingShade.js';
 import { SPRAY_SPAN, TINT_SPAN } from './build.js';
-import { forest, plantLights, KEEP_COVERAGE_GLSL, LEAF_ALPHA_GLSL, SPRAY_GLSL, SUN_ON_GLSL, SUN_SHARE_GLSL, UNPACK_GLSL } from './crownLight.js';
+import { forest, plantLights, FIND_CELL_GLSL, KEEP_COVERAGE_GLSL, LEAF_ALPHA_GLSL, LEAF_CELL_GLSL, SOLID, SPRAY_GLSL, SUN_ON_GLSL, SUN_SHARE_GLSL, UNPACK_GLSL } from './crownLight.js';
 
 const VIEWS = 16, SAMPLES = 3, WIDTH = 256 * VIEWS;
 const TALL = 256, SMALL = 128;                       // px: pictures of trees and of bushes
@@ -55,8 +55,9 @@ function subject(atlas, output) {
       attribute vec4 axis, light; attribute vec3 tint; attribute vec2 corner;
       uniform vec3 toEye;
       varying vec2 vMapUv; varying vec3 vTint, vViewPosition; varying vec4 vLight;
-      ${SPRAY_GLSL}
+      ${LEAF_CELL_GLSL}${SPRAY_GLSL}
       void main() {
+        ${FIND_CELL_GLSL}
         vMapUv = uv; vTint = tint * ${TINT_SPAN.toFixed(1)}; vLight = light;
         vec4 mv = modelViewMatrix * vec4( position + sprayCorner( axis.xyz, corner * ${SPRAY_SPAN.toFixed(1)}, toEye ), 1.0 );
         vViewPosition = - mv.xyz;
@@ -65,7 +66,7 @@ function subject(atlas, output) {
     fragmentShader: /* glsl */`
       uniform sampler2D atlas;
       varying vec2 vMapUv; varying vec3 vTint, vViewPosition; varying vec4 vLight;
-      ${KEEP_COVERAGE_GLSL}
+      ${LEAF_CELL_GLSL}${KEEP_COVERAGE_GLSL}
       void main() {
         vec4 diffuseColor = texture2D( atlas, vMapUv );
         ${LEAF_ALPHA_GLSL.replace('normalize( vViewPosition )', 'vec3( 0.0, 0.0, 1.0 )')}
@@ -111,12 +112,12 @@ const reducer = () => new THREE.ShaderMaterial({
 // finds the picture taken from nearest that side.
 const PLACE_GLSL = /* glsl */`
 #define SPECIES %SPECIES%
-uniform vec4 uStrip[ SPECIES ]; uniform vec4 uBody[ SPECIES ]; uniform vec2 uSheet;
+uniform vec4 uStrip[ SPECIES ]; uniform vec4 uBody[ SPECIES ]; uniform float uFoot[ SPECIES ]; uniform vec2 uSheet;
 ${UNPACK_GLSL}
-struct Placed { vec3 world, right, up, toEye; float turn, halfWidth, tall; vec4 strip, body; vec2 at; };
+struct Placed { vec3 world, right, up, toEye; float turn, halfWidth, tall, foot; vec4 strip, body; vec2 at; };
 Placed placeTree( mat4 tree, vec3 eye, vec3 corner, float kind ) {
 	Placed p;
-	p.strip = uStrip[ int( kind + 0.5 ) ]; p.body = uBody[ int( kind + 0.5 ) ];
+	p.strip = uStrip[ int( kind + 0.5 ) ]; p.body = uBody[ int( kind + 0.5 ) ]; p.foot = uFoot[ int( kind + 0.5 ) ];
 	p.halfWidth = length( tree[ 0 ].xyz ); p.tall = length( tree[ 1 ].xyz );
 	p.up = tree[ 1 ].xyz / p.tall;
 	vec2 flatEye = eye.xz / max( length( eye.xz ), 1e-3 );
@@ -145,24 +146,28 @@ export function makePictures(species, atlas) {
     // The crown's centre and radii, and how much it narrows toward the top; or
     // below nought, that it is all wood (-1) or all leaf (-2).
     uBody: { value: species.map((s) => new THREE.Vector4(s.body.y / s.height, s.body.rx / s.half, s.body.ry / s.height, s.body.all ? (s.body.all === 'wood' ? -1 : -2) : s.body.cone ?? 0)) },
+    // Where its lowest leaves are.
+    uFoot: { value: species.map((s) => (s.body.foot ?? 0) / s.height) },
     uColour: { value: colour.texture }, uLight: { value: light.texture }, uSheet: { value: new THREE.Vector2(WIDTH, height) },
   };
   const place = PLACE_GLSL.replace('%SPECIES%', species.length);
 
-  // shadowSide: the quad facing the sun is seen from its front.
-  const material = new THREE.MeshLambertMaterial({ alphaTest: 0.5, shadowSide: THREE.DoubleSide });
-  material.pictureColour = colour.texture; material.pictureLight = light.texture;      // for disposal
-  material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, forest, layout);
-    shader.vertexShader = shader.vertexShader
-      .replace('void main() {', /* glsl */`
+  // Drawn twice, like the models: what fills a pixel, and the fringe (crownLight.js, SOLID).
+  const makeMaterial = (fringe) => {
+    // shadowSide: the quad facing the sun is seen from its front.
+    const material = new THREE.MeshLambertMaterial({ alphaTest: fringe ? 0 : 0.5, shadowSide: THREE.DoubleSide, transparent: fringe, depthWrite: !fringe });
+    material.pictureColour = colour.texture; material.pictureLight = light.texture;      // for disposal
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, forest, layout);
+      shader.vertexShader = shader.vertexShader
+        .replace('void main() {', /* glsl */`
 uniform vec2 uHandover;
-varying vec4 vFrames, vSpot; varying vec3 vSun, vTint; varying vec2 vPlace, vSlide, vBody;
+varying vec4 vFrames, vSpot; varying vec3 vSun, vTint, vBody; varying vec2 vPlace, vSlide;
 ${place}${SUN_ON_GLSL}${VERTEX_SHADE_GLSL}
 void main() {`)
-      .replace('#include <color_vertex>', 'vColor = vec3( 1.0 );\nvTint = treeTint( instanceColor );')
-      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3( 0.0, 1.0, 0.0 );')
-      .replace('#include <project_vertex>', /* glsl */`
+        .replace('#include <color_vertex>', 'vColor = vec3( 1.0 );\nvTint = treeTint( instanceColor );')
+        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3( 0.0, 1.0, 0.0 );')
+        .replace('#include <project_vertex>', /* glsl */`
 mat4 tree = modelMatrix * instanceMatrix;
 vec3 eye = cameraPosition - tree[ 3 ].xyz;
 Placed p = placeTree( tree, eye - tree[ 1 ].xyz * 0.5, position, treeSpecies( instanceColor ) );
@@ -173,43 +178,53 @@ vSlide = sin( vec2( part, part - 1.0 ) * ${(Math.PI * 2 / VIEWS).toFixed(6)} ) *
 // Where on the crown this is, 1 at its sides, and where the sun stands to it.
 vPlace = vec2( position.x / p.body.y, ( position.y - p.body.x ) / p.body.z );
 vSun = vec3( sunBearing( tree ), uSunHigh );
-vBody = vec2( treeCrowd( instanceColor ), p.body.w );
+vBody = vec3( treeCrowd( instanceColor ), p.body.w, p.foot );
 vec2 swap = uHandover * handoverShare( p.tall );
 vSpot = vec4( part, smoothstep( swap.x - swap.y, swap.x, length( eye.xz ) ), position.y, shadeAt( tree[ 3 ].xyz + p.up * p.tall * mix( 0.12, 0.92, position.y ) ) );
 vec4 mvPosition = viewMatrix * vec4( p.world, 1.0 );
 gl_Position = vSpot.y > 0.0 ? projectionMatrix * mvPosition : vec4( 2.0, 2.0, 2.0, 1.0 );`);
-    shader.fragmentShader = plantLights(shader.fragmentShader)
-      .replace('void main() {', /* glsl */`
+      shader.fragmentShader = plantLights(shader.fragmentShader)
+        .replace('void main() {', /* glsl */`
 uniform sampler2D uColour, uLight; uniform vec2 uSheet; uniform vec3 uSoaked;
-varying vec4 vFrames, vSpot; varying vec3 vSun, vTint; varying vec2 vPlace, vSlide, vBody;
+varying vec4 vFrames, vSpot; varying vec3 vSun, vTint, vBody; varying vec2 vPlace, vSlide;
 ${KEEP_COVERAGE_GLSL}${SUN_SHARE_GLSL}${UNPACK_GLSL}
 void main() {`)
-      .replace('#include <map_fragment>', /* glsl */`
+        .replace('#include <map_fragment>', /* glsl */`
 	float mip = min( mipOf( vFrames.xy * uSheet ), ${MIPS}.0 );
 	// Turn both pictures the rest of the way, as if painted on the front of
 	// the crown, so that they agree where they meet. The outline stays put.
 	float cone = max( vBody.y, 0.0 ), girth = max( 0.03, 1.0 - cone * vSpot.z );
 	vec2 across = vPlace * vec2( 1.0 / girth, 1.0 - cone );
-	float front = max( 0.0, 1.0 - dot( across, across ) ) * girth;
+	// (What stands below the crown, the trunk, is in the middle and not on it.)
+	float front = max( 0.0, 1.0 - dot( across, across ) ) * girth * smoothstep( - 0.01, 0.04, vSpot.z - vBody.z );
 	// A picture is stretched on the side it was not taken from, so each gives
 	// way to the other there: the seam crosses the crown as the tree turns.
 	float turned = smoothstep( 0.36, 0.64, vSpot.x + 0.36 * clamp( across.x, - 1.0, 1.0 ) );
 	vec2 at = vFrames.xy + vec2( front * vSlide.x, 0.0 ), next = vFrames.zw + vec2( front * vSlide.y, 0.0 );
 	vec4 a = textureLod( uColour, at, mip ), b = textureLod( uColour, next, mip );
-	float cover = mix( a.a, b.a, turned );
-	if ( cover * ( 1.0 + mip * 0.2 ) < mix( 1.9, alphaTest, vSpot.y ) ) discard;
-	float share = b.a * turned / max( cover, 1e-3 );
-	vec3 painted = mix( a.rgb, b.rgb, share );
+	// Leaf by leaf, the thin parts first: were the two mixed, a branch that is
+	// on one of them only would be a ghost.
+	float going = 1.2 * turned, coming = 1.2 - going;
+	a.a *= smoothstep( going - 0.15, going + 0.05, a.a ); b.a *= smoothstep( coming - 0.15, coming + 0.05, b.a );
+	float cover = min( 1.0, max( a.a, b.a ) * ( 1.0 + mip * 0.2 ) );
+	bool solid = cover >= mix( 1.01, ${SOLID.toFixed(2)}, vSpot.y );
+	cover *= vSpot.y;
+	${fringe ? 'if ( solid || cover < 0.04 ) discard;' : 'if ( ! solid ) discard;'}
+	float share = b.a * turned / max( a.a * ( 1.0 - turned ) + b.a * turned, 1e-3 );
+	vec3 painted = 1.025 * mix( a.rgb, b.rgb, share );             // small leaves lose a little light in the shrinking
 	vec4 given = mix( textureLod( uLight, at, mip - 1.0 ), textureLod( uLight, next, mip - 1.0 ), share );
 	// Bark is the redder of the two.
 	leafKind = vBody.y > - 0.5 ? smoothstep( -0.015, 0.02, painted.g - painted.r ) : step( vBody.y, - 1.5 );
-	diffuseColor = vec4( painted * painted * mix( vec3( 1.0 ), vTint, 0.35 + 0.65 * leafKind ) * uSoaked, 1.0 );
+	diffuseColor = vec4( painted * painted * mix( vec3( 1.0 ), vTint, 0.35 + 0.65 * leafKind ) * uSoaked, cover );
 	float crowded = crowdShade( vBody.x, vSpot.z );
 	leafSun = sunShare( given, vSun.xy, vSun.z ) * crowded * vSpot.w;
 	leafSky = given.w * mix( 1.0, crowded, 0.7 );`)
-      .replace('#include <alphatest_fragment>', '');
+        .replace('#include <alphatest_fragment>', '');
+    };
+    material.customProgramCacheKey = () => `tree-picture-${species.length}-${fringe}`;
+    return material;
   };
-  material.customProgramCacheKey = () => `tree-picture-${species.length}`;
+  const material = makeMaterial(false), fringe = makeMaterial(true);
 
   const shadow = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaTest: 0.5 });
   shadow.onBeforeCompile = (shader) => {
@@ -274,5 +289,5 @@ gl_Position = projectionMatrix * mvPosition;`);
     renderer.setRenderTarget(was.target); renderer.autoClear = was.auto; renderer.setClearColor(was.colour, was.alpha); renderer.shadowMap.autoUpdate = was.shadows;
     for (const t of [rough, roughLight, paint, measure, reduce, sheet.geometry]) t.dispose();
   }
-  return { quad, material, shadow, draw, colour, light };
+  return { quad, material, fringe, shadow, draw, colour, light };
 }

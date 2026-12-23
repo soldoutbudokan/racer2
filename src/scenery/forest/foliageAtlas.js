@@ -70,20 +70,21 @@ function leaf(ctx, x, y, tx, ty, wx, wy, k, warm) {
  * and any pattern in them is what the eye finds.
  *
  *   tufts   how many, `apart` px, with `each` leaves, `long` px and `fat` wide
- *   lobes   how far the outline goes in and out. The gaps are wide on purpose:
- *           one the size of a leaf is gone two mip levels down
+ *   lobes   how far the outline goes in and out
+ *   thin    how much the tufts thin out toward it: the end of a branch has no
+ *           edge, only single twigs that reach farther than the rest
  *   plume   0 leaves every way, 1 all of them upward in a narrow plume
  *   pairs   leaflets in rows on a common stalk, as an ash has them
  */
-function paintCluster(ctx, { tufts, apart, each, long, fat, lobes = 0.3, plume = 0, wide = 0.45, pairs = 0 }) {
-  const cx = CELL / 2, cy = CELL * 0.49, tall = 0.46, waves = [3, 4, 7].map((n) => [n, rand() * TAU, rnd(0.6, 1)]);
+function paintCluster(ctx, { tufts, apart, each, long, fat, lobes = 0.3, thin = 0.7, plume = 0, wide = 0.45, pairs = 0 }) {
+  const cx = CELL / 2, cy = CELL * 0.49, tall = 0.46, waves = [3, 5, 9].map((n) => [n, rand() * TAU, rnd(0.6, 1)]);
   const edge = (a) => 1 - lobes * (0.5 - 0.5 * waves.reduce((sum, [n, p, w]) => sum + w * Math.sin(n * a + p), 0) / 1.7);
   const inside = (x, y) => x > 4 && x < CELL - 4 && y > 4 && y < CELL - 4;
   const spots = [];
   for (let tries = 0; spots.length < tufts && tries < 4000; tries++) {
     const x = rnd(-1, 1), y = rnd(-1, 1), r = Math.hypot(x, y), far = r / edge(Math.atan2(x, y));
     // A plume is widest a third of the way up and comes to a point.
-    if (far > 1 || (plume && Math.abs(x) > 1 - plume * smooth(-0.35, 1, y))) continue;
+    if (far > 1 || rand() < thin * smooth(0.35, 1, far) || (plume && Math.abs(x) > 1 - plume * smooth(-0.35, 1, y))) continue;
     const px = cx + x * wide * CELL, py = cy - y * tall * CELL;
     if (spots.some((q) => Math.hypot(q.x - px, q.y - py) < apart)) continue;
     spots.push({ x: px, y: py, z: rnd(-1, 1) * Math.sqrt(1 - Math.min(0.96, far * far)), far, up: y });
@@ -124,6 +125,63 @@ function paintCluster(ctx, { tufts, apart, each, long, fat, lobes = 0.3, plume =
   const paintLeaves = (list) => { for (const l of list) leaf(ctx, l.x, l.y, l.tx, l.ty, l.wx, l.wy, l.k, l.warm); };
   const half = leaves.findIndex((l) => l.z > 0);
   paintTwigs(false); paintLeaves(leaves.slice(0, half)); paintTwigs(true); paintLeaves(leaves.slice(half));
+}
+
+/**
+ * The end of a branch: a stem that parts into shoots, each with leaves either
+ * side of it and shoots of its own. Fingers with the sky between them, so that
+ * where a crown ends it ends in twigs, and not in the round edge of a cluster.
+ *
+ *   shoots  how many leave the stem, `reach` of them as a share of the cell
+ *   spread  how far they lean over, radians, the lowest most
+ *   gap     px between one leaf and the next, each `long` and `fat` wide
+ *   bend    1 a shoot turns to point the way the stem does, 0 it runs straight on
+ */
+function paintShoots(ctx, { shoots, reach = 0.44, spread = 1.35, gap, long, fat, bend = 0.35, forks = 3 }) {
+  const inside = (x, y, m = 5) => x > m && x < CELL - m && y > m && y < CELL - m, runs = [], leaves = [];
+  const grow = (x, y, dir, length, level, z) => {
+    const line = [[x, y, dir]], steps = Math.max(3, Math.round(length / 11));
+    for (let i = 0, a = dir; i < steps; i++) {
+      a += rnd(-0.16, 0.16) - a * bend / steps; x += Math.sin(a) * length / steps; y -= Math.cos(a) * length / steps;
+      if (!inside(x, y, 9)) break;
+      line.push([x, y, a]);
+    }
+    runs.push({ line, level, z, length });
+    if (level > 1 || line.length < 3) return;
+    const n = Math.round(forks * (level ? 0.5 : 1) * length / (CELL * 0.4)), way = rand() < 0.5 ? -1 : 1;
+    for (let k = 0; k < n; k++) {
+      const t = 0.22 + 0.62 * (k + rnd(0.2, 0.8)) / n, [px, py, a] = line[Math.min(line.length - 1, Math.floor(t * line.length))];
+      grow(px, py, a + way * (k % 2 ? -1 : 1) * rnd(0.5, 0.95), length * rnd(0.32, 0.55) * (1.15 - 0.5 * t), level + 1, z + rnd(-0.3, 0.3));
+    }
+  };
+  const stem = CELL * 0.62, foot = [CELL / 2, CELL + 2];
+  grow(foot[0], CELL - 12, rnd(-0.08, 0.08), CELL * 0.9, 1, 0.3);
+  for (let i = 0; i < shoots; i++) {
+    const t = (i + rnd(0.1, 0.9)) / shoots, side = i % 2 ? 1 : -1;
+    grow(CELL / 2 + rnd(-3, 3), CELL * 0.86 - stem * t, side * spread * (1 - 0.62 * t) * rnd(0.72, 1.15), CELL * reach * rnd(0.62, 1.08) * (1 - 0.3 * t), 0, rnd(-1, 1));
+  }
+  for (const { line, z, level } of runs) {
+    const put = (x, y, angle, l, t) => {
+      const tx = Math.sin(angle) * l, ty = -Math.cos(angle) * l; if (!inside(x + tx, y + ty)) return;
+      const face = 0.24 + 0.76 * Math.abs(Math.cos(rnd(-1.4, 1.4))), lean = rnd(-0.6, 1), up = (CELL / 2 - y) / (CELL / 2);
+      const k = Math.max(0.24, 0.74 + 0.34 * lean + 0.16 * z + 0.14 * up + 0.1 * t + rnd(-0.22, 0.22));
+      leaves.push({ x, y, tx, ty, wx: Math.cos(angle) * l * fat * 0.5 * face, wy: Math.sin(angle) * l * fat * 0.5 * face, z: z + rnd(-0.3, 0.3), k, warm: rnd(-0.05, 0.08) + 0.12 * (k - 0.8) });
+    };
+    let way = 1, left = gap * rnd(0.2, 1) + (level ? 0 : CELL * 0.05);
+    for (let i = 1; i < line.length; i++) {
+      const [x0, y0] = line[i - 1], [x1, y1, a] = line[i], run = Math.hypot(x1 - x0, y1 - y0);
+      for (; left < run; left += gap * rnd(0.7, 1.3), way = -way) { const f = left / run, t = (i - 1 + f) / (line.length - 1); put(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, a + way * rnd(0.45, 1.25), long * rnd(0.72, 1.2) * (1 - 0.3 * t), t); }
+      left -= run;
+    }
+    const [x, y, a] = line[line.length - 1];
+    for (const off of [-0.55, 0, 0.5]) put(x, y, a + off + rnd(-0.2, 0.2), long * rnd(0.6, 0.85), 1);
+  }
+  leaves.sort((p, q) => p.z - q.z);
+  const half = Math.max(0, leaves.findIndex((l) => l.z > 0));
+  const wood = (front) => { for (const { line, level, z } of runs) if (z >= 0 === front) for (let i = 1; i < line.length; i++) stroke(ctx, line[i - 1][0], line[i - 1][1], line[i][0], line[i][1], [2.4, 1.7, 1.2][level] * (1 - 0.5 * i / line.length), shade(TWIG, 0.6 + 0.2 * z)); };
+  stroke(ctx, ...foot, CELL / 2, CELL * 0.5, 3.4, shade(TWIG, 0.6));
+  wood(false); for (const l of leaves.slice(0, half)) leaf(ctx, l.x, l.y, l.tx, l.ty, l.wx, l.wy, l.k, l.warm);
+  wood(true); for (const l of leaves.slice(half)) leaf(ctx, l.x, l.y, l.tx, l.ty, l.wx, l.wy, l.k, l.warm);
 }
 
 // Needles along a twig, dense and thick enough to survive two mip levels.
@@ -213,10 +271,10 @@ function paintSolid(ctx) {
 
 /** Leaves and needles of a temperate wood; desertFoliage.js has another set. */
 export const WOODLAND = {
-  [CELLS.spray]: (ctx) => paintCluster(ctx, { tufts: 44, apart: 18, each: 8, long: 20, fat: 0.62, lobes: 0.8 }),
-  [CELLS.loose]: (ctx) => paintCluster(ctx, { tufts: 30, apart: 27, each: 4, long: 15, fat: 0.46, lobes: 0.7, pairs: 3 }),
-  [CELLS.fine]: (ctx) => paintCluster(ctx, { tufts: 76, apart: 13, each: 8, long: 14, fat: 0.68, lobes: 0.85 }),
-  [CELLS.hanging]: (ctx) => paintCluster(ctx, { tufts: 80, apart: 13, each: 7, long: 14, fat: 0.8, lobes: 0.25, plume: 0.85, wide: 0.34 }),
+  [CELLS.spray]: (ctx) => paintShoots(ctx, { shoots: 9, gap: 5.6, long: 18, fat: 0.62 }),
+  [CELLS.loose]: (ctx) => paintCluster(ctx, { tufts: 46, apart: 21, each: 4, long: 11, fat: 0.44, lobes: 0.5, pairs: 3 }),
+  [CELLS.fine]: (ctx) => paintShoots(ctx, { shoots: 12, gap: 4.4, long: 13.5, fat: 0.68, forks: 4 }),
+  [CELLS.hanging]: (ctx) => paintShoots(ctx, { shoots: 10, reach: 0.62, spread: 0.85, gap: 4.6, long: 11, fat: 0.8, bend: 1.5 }),
   [CELLS.fan]: (ctx) => paintBough(ctx, { twigs: 17, wide: 0.46, lean: 0.1 }), [CELLS.curtain]: (ctx) => paintBough(ctx, { twigs: 13, wide: 0.52, lean: -0.5, bare: 0.2 }), [CELLS.solid]: paintSolid, [CELLS.tuft]: paintTuft,
 };
 

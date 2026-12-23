@@ -23,19 +23,19 @@ const about = (green, spread = 0.16) => { const k = rnd(1 - spread, 1 + spread),
  * outer side. A few stand clear of it, so that the outline is never a curve.
  */
 const u = new THREE.Vector3(), out = new THREE.Vector3(), nudge = new THREE.Vector3();
-function leafMass(plant, { at, r, flat }, body, { green, cells, long, fill, rise = 0.45, stray = 0.1 }) {
+function leafMass(plant, { at, r, flat }, body, { green, cells, long, fill, rise = 0.45, stray = 0.2 }) {
   const own = about(green, 0.07), n = Math.max(3, Math.round(fill * r * r)), turn = rand() * TAU, longer = rnd(1.05, 1.4), cos = Math.cos(turn), sin = Math.sin(turn);
   out.set(at.x, 0, at.z); if (out.lengthSq() > 0.04) out.normalize();
   for (let k = 0; k < n; k++) {
     anyWay(u); u.y = u.y * 0.85 + 0.15; u.addScaledVector(out, 0.35).normalize();
-    const loose = rand() < stray, far = r * (loose ? rnd(1.0, 1.25) : rnd(0.42, 0.95)), length = rnd(...long) * (loose ? 0.7 : 1);
+    const loose = rand() < stray, far = r * (loose ? rnd(1.0, 1.3) : rnd(0.42, 0.95)), length = rnd(...long) * (loose ? 0.8 : 1);
     // A mass is longer one way than the other.
     const a = (u.x * cos + u.z * sin) * longer, b = (u.z * cos - u.x * sin) / longer, place = new THREE.Vector3(at.x + (a * cos - b * sin) * far, at.y + u.y * far * flat, at.z + (a * sin + b * cos) * far);
     const axis = u.clone().multiplyScalar(0.75).addScaledVector(UP, rise).addScaledVector(anyWay(nudge), 0.35).normalize();
     // One lying level would spin as the eye goes past its end.
     if (Math.abs(axis.y) < 0.3) { axis.y = 0.3 * (rise < 0 ? -1 : 1); axis.normalize(); }
     const normal = new THREE.Vector3(place.x / body.rx, (place.y - body.y) / body.ry, place.z / body.rx).multiplyScalar(0.55).addScaledVector(u, 0.7).normalize();
-    spray(plant, { at: place, axis, normal, length, width: length * rnd(0.88, 1.08), cell: pick(cells), colour: about(own, 0.12), flip: rand() < 0.5 });
+    spray(plant, { at: place, axis, normal, length, width: length * (loose ? rnd(0.5, 0.75) : rnd(0.88, 1.08)), cell: pick(cells), colour: about(own, 0.12), flip: rand() < 0.5 });
   }
 }
 
@@ -46,21 +46,37 @@ function broadleaf(o) {
   for (const { at, r } of masses) for (let k = 0; k < 4; k++) points.push(k ? at.clone().addScaledVector(anyWay(u), r * rnd(0.2, 0.7)) : at.clone().setY(at.y - r * 0.2));
   const nodes = growLimbs(trunk, points, { step: o.step ?? 0.8, reach: o.reach ?? 9, kill: o.kill ?? 0.8, lift: o.lift ?? 0.12, from });
   thicken(nodes, o.girth, 0.018);
-  for (const run of limbRuns(nodes)) {
-    const first = nodes[run[Math.min(1, run.length - 1)]].r, main = run[0] === 0;
+  // A limb ends well inside the crown: the sprays past it have twigs of their
+  // own, and one that ran on would show against the sky like a bent wire.
+  const inside = (k, p = nodes[k].p) => k < trunk.length || p.y < o.crown.base || Math.hypot(p.x, p.z) < 0.66 * crown.reach(p.y, Math.atan2(p.z, p.x)) && p.y < o.crown.base + 0.86 * (o.crown.top - o.crown.base);
+  for (const whole of limbRuns(nodes)) {
+    const main = whole[0] === 0, end = whole.findIndex((k, j) => j > 0 && !inside(k)), run = end < 0 ? whole : whole.slice(0, end);
+    if (run.length < 2) continue;
+    const first = nodes[run[Math.min(1, run.length - 1)]].r;
     if (!main && first < 0.026) continue;
     const kept = run.filter((_, k) => k === 0 || k === run.length - 1 || k % (main ? 1 : first > 0.12 ? 2 : 3) === 0);
     const radii = kept.map((k, j) => (j === 0 && !main ? Math.min(nodes[k].r, first * 1.15) : nodes[k].r));
     tube(plant, kept.map((k) => nodes[k].p), radii, main ? 8 : first > 0.12 ? 5 : 3, o.bark, { flare: main ? 0.5 : 0 });
   }
-  if (o.heart) heart(plant, crown, o.heart, o.leaf);
+  const span = o.crown.top - o.crown.base, within = (y, reach) => { const a = rand() * TAU, r = crown.reach(y, a) * reach; return new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r); };
+  const facing = (p) => new THREE.Vector3(p.x / body.rx, (p.y - body.y) / body.ry, p.z / body.rx).normalize();
+  // The dark of a dense crown's middle, which hides the far side of it: big
+  // clusters, so that what shows of it through a gap has an edge of leaves.
+  for (let k = 0; k < (o.heart ? 20 : 0); k++) {
+    const place = within(o.crown.base + span * (0.5 + (k / 19 - 0.5) * (o.heart + 0.2)), o.heart * Math.sqrt(rand()) * 0.85), length = o.long[1] * rnd(1.3, 1.6);
+    spray(plant, { at: place, axis: anyWay(nudge).clone().setY(0.7).normalize(), normal: facing(place), length, width: length, cell: pick(o.cells), colour: about(o.leaf), flip: rand() < 0.5, dark: 0.7 });
+  }
   for (const mass of masses) leafMass(plant, mass, body, { green: o.leaf, cells: o.cells, long: o.long, fill: o.fill, rise: o.rise, stray: o.stray });
   // And some between them, farther in: what is behind a gap is more leaves.
-  const span = o.crown.top - o.crown.base;
   for (let k = 0; k < (o.between ?? 90); k++) {
-    const t = 1 - Math.sqrt(rand() * 0.96), y = o.crown.base + span * (0.06 + 0.86 * t), a = rand() * TAU, r = crown.reach(y, a) * rnd(0.5, 0.8), length = rnd(...o.long);
-    const place = new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r), normal = new THREE.Vector3(place.x / body.rx, (y - body.y) / body.ry, place.z / body.rx).normalize();
+    const t = 1 - Math.sqrt(rand() * 0.96), place = within(o.crown.base + span * (0.06 + 0.86 * t), rnd(0.5, 0.8)), normal = facing(place), length = rnd(...o.long);
     spray(plant, { at: place, axis: normal.clone().addScaledVector(UP, 0.7).addScaledVector(anyWay(nudge), 0.4).normalize(), normal, length, width: length, cell: pick(o.cells), colour: about(o.leaf), flip: rand() < 0.5 });
+  }
+  // What stays close round a stem that runs up to the tip.
+  for (let k = 0; k < (o.leader ?? 0); k++) {
+    const t = k / (o.leader - 1), y = o.crown.base + span * (0.7 + 0.24 * t), a = k * 2.39996, f = Math.min(trunk.length - 1.001, y / trunk[trunk.length - 1].y * (trunk.length - 1)), i = Math.floor(f), length = rnd(...o.long) * (1 - 0.3 * t);
+    out.set(Math.cos(a), 0, Math.sin(a));
+    spray(plant, { at: trunk[i].clone().lerp(trunk[i + 1], f - i).setY(y).addScaledVector(out, 0.62 - 0.4 * t), axis: out.clone().multiplyScalar(0.7).setY(0.8).normalize(), normal: out.clone().setY(0.35).normalize(), length, width: length, cell: pick(o.cells), colour: about(o.leaf), flip: rand() < 0.5 });
   }
   return { plant, body, grid: o.grid ?? 0.55 };
 }
@@ -271,7 +287,7 @@ const SPECIES = {
     { name: 'lime', share: 1.4, build: () => broadleaf({ crown: { base: 1.9, top: 18.4, radius: dome(5.4, 0.36, 0.7), lobes: 0.16 }, masses: { count: 50, size: [1.2, 1.9], flat: 0.8, apart: 0.6 }, heart: 0.44, trunk: 12, girth: 0.44, bark: [0.72, 0.68, 0.6], leaf: [0.92, 1.0, 0.86], cells: [FINE, FINE, SPRAY], long: [1.3, 1.9], fill: 3.5, lift: 0.22, rise: 0.3 }) },
     { name: 'ash', share: 1.1, build: () => broadleaf({ crown: { base: 4.6, top: 18.8, radius: dome(6.0, 0.52, 0.42), lobes: 0.3 }, masses: { count: 34, size: [1.2, 2.0], flat: 0.74, apart: 0.74, inner: 0.1 }, trunk: 10.5, girth: 0.4, bark: [1.0, 0.98, 0.9], leaf: [1.08, 1.06, 0.84], cells: [LOOSE, LOOSE, FINE], long: [1.5, 2.1], fill: 4.2, lift: 0.3, rise: 0.55, stray: 0.16 }) },
     { name: 'poplar', share: 0, build: () => sheaf({ height: 22, foot: 0.9, outline: [[0, 1.1], [0.1, 1.9], [0.42, 2.35], [0.76, 1.8], [0.94, 0.95], [1, 0.4]], girth: 0.46, bark: [0.82, 0.78, 0.68], leaf: [0.92, 1.0, 0.82], cells: [HANGING, HANGING, FINE], plumes: 21, plume: [4.4, 7.2], long: [1.3, 1.9], fill: 3.4 }) },
-    { name: 'birch', share: 0.75, build: () => broadleaf({ crown: { base: 2.8, top: 14.0, radius: dome(3.1, 0.38, 0.55), lobes: 0.24 }, masses: { count: 36, size: [0.75, 1.2], flat: 1.0, apart: 0.66, inner: 0.1 }, trunk: 12.2, trunkSteps: 9, girth: 0.17, bark: [3.4, 3.3, 3.1], leaf: [1.2, 1.14, 0.76], cells: [HANGING, FINE], long: [1.0, 1.6], fill: 8.5, step: 0.6, kill: 0.6, rise: -0.85, lean: 0.8, stray: 0.2 }) },
+    { name: 'birch', share: 0.75, build: () => broadleaf({ crown: { base: 2.8, top: 14.0, radius: dome(3.1, 0.38, 0.55), lobes: 0.24 }, masses: { count: 36, size: [0.75, 1.2], flat: 1.0, apart: 0.66, inner: 0.1 }, trunk: 12.2, trunkSteps: 9, girth: 0.17, bark: [3.4, 3.3, 3.1], leaf: [1.2, 1.14, 0.76], cells: [HANGING, HANGING, FINE], long: [0.85, 1.35], fill: 12, step: 0.6, kill: 0.6, rise: -0.85, lean: 0.8, stray: 0.2 }) },
     { name: 'thorn', share: 1, under: true, build: () => shell({ crown: { base: 0.05, top: 3.7, radius: dome(2.5, 0.42, 0.86), lobes: 0.55 }, bark: TWIGS, leaf: [0.8, 0.86, 0.72], cells: [FINE, SPRAY], long: [0.9, 1.7], sprays: 130, outward: 0.8, upward: 0.7, heart: 0.56 }) },
     { name: 'hazel', share: 0.8, under: true, build: () => shell({ crown: { base: 0.05, top: 2.4, radius: dome(2.2, 0.4, 0.9), lobes: 0.6 }, bark: TWIGS, leaf: [0.94, 0.98, 0.72], cells: [FINE, SPRAY, LOOSE], long: [0.8, 1.5], sprays: 105, outward: 0.6, upward: 1.0, heart: 0.5 }) },
   ],
@@ -282,7 +298,7 @@ const SPECIES = {
     { name: 'larch', share: 0.8, alone: 1.0, build: () => conifer({ height: 19, skirt: 0.13, girth: 0.3, profile: [[0, 2.0], [0.16, 3.0], [0.5, 2.3], [0.82, 1.1], [1, 0.22]], whorl: 7, gap: 0.92, gaps: 0.16, droop: 0.36, rise: 0.5, spray: 1.5, bark: [0.8, 0.62, 0.46], leaf: [1.3, 1.24, 0.78], lean: 0.5 }) },
     { name: 'snag', share: 0.1, alone: 0.12, build: () => snag({ height: 10.5, girth: 0.24, bark: [2.2, 2.05, 1.8] }) },
     // The oldest of them have lost their point, and stand in tiers with sky between.
-    { name: 'arolla', share: 0.5, alone: 0.4, build: () => broadleaf({ crown: { base: 1.5, top: 13.6, radius: profile([[0, 2.3], [0.1, 3.5], [0.3, 3.9], [0.55, 3.1], [0.78, 2.0], [0.93, 1.0], [1, 0.4]]), lobes: 0.42 }, masses: { count: 38, size: [0.85, 1.45], flat: 0.62, apart: 0.7 }, trunk: 12.4, trunkSteps: 9, girth: 0.36, bark: [0.78, 0.62, 0.48], leaf: [0.9, 0.98, 0.84], cells: [TUFT], long: [0.95, 1.45], fill: 6.6, step: 0.65, lift: 0.12, rise: 0.6, lean: 0.7, stray: 0.16, between: 60 }) },
+    { name: 'arolla', share: 0.5, alone: 0.4, build: () => broadleaf({ crown: { base: 1.5, top: 13.6, radius: profile([[0, 2.3], [0.1, 3.5], [0.3, 3.9], [0.55, 3.1], [0.78, 2.0], [0.93, 1.0], [1, 0.4]]), lobes: 0.42 }, masses: { count: 38, size: [0.85, 1.45], flat: 0.62, apart: 0.7 }, trunk: 12.4, trunkSteps: 9, leader: 14, girth: 0.36, bark: [0.78, 0.62, 0.48], leaf: [0.9, 0.98, 0.84], cells: [TUFT], long: [0.95, 1.45], fill: 6.6, step: 0.65, lift: 0.12, rise: 0.6, lean: 0.7, stray: 0.16, between: 60 }) },
     // Sycamore: what is left standing in a mountain meadow, for the shade.
     { name: 'maple', share: 0, alone: 1.7, build: () => broadleaf({ crown: { base: 2.5, top: 13.8, radius: dome(6.1, 0.42, 0.62), lobes: 0.3 }, masses: { count: 44, size: [1.3, 2.1], flat: 0.68, apart: 0.64 }, trunk: 7.4, girth: 0.46, bark: [0.96, 0.88, 0.78], leaf: [0.92, 0.98, 0.68], cells: [SPRAY, SPRAY, FINE], long: [1.25, 1.85], fill: 3.7, lift: 0.1, rise: 0.4, lean: 0.6 }) },
     { name: 'mountainPine', share: 1, under: true, build: () => shell({ crown: { base: 0.02, top: 1.9, radius: dome(2.0, 0.4, 0.92), lobes: 0.6 }, bark: TWIGS, leaf: [0.76, 0.86, 0.72], cells: [TUFT], long: [0.7, 1.2], sprays: 110, outward: 0.6, upward: 1.0, heart: 0.5 }) },

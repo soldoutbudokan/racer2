@@ -11,6 +11,15 @@ import * as THREE from 'three';
 import { VERTEX_SHADE_GLSL } from '../../standingShade.js';
 import { SPRAY_SPAN, TINT_SPAN } from './build.js';
 
+/**
+ * Leaves far off are finer than a pixel, so a pixel at the edge of a crown holds
+ * some of the tree and some of what is behind it. A tree is therefore drawn
+ * twice: first what fills at least this share of a pixel, as a solid thing, and
+ * after the sky the rest (`fringe`), blended over what is there. With the first
+ * alone the outline looks cut out with scissors.
+ */
+export const SOLID = 0.7;
+
 // Toward the sun, in world space, and its strength against the ambient.
 export const forest = {
   uSunWorld: { value: new THREE.Vector3(0, 1, 0) },
@@ -27,6 +36,7 @@ export const forest = {
   // Distance from the camera at which a model hands over to its picture, and
   // the width of the band in which it does.
   uHandover: { value: new THREE.Vector2(56, 12) },
+  uFilled: { value: SOLID },
 };
 /** The same distance as the graphics setting has it, for the driver's view. */
 export const nearTrees = { metres: 56 };
@@ -160,16 +170,23 @@ float mipOf( vec2 texel ) {
 
 // Coverage of a card: thinned to nothing as it turns edge-on, where it would
 // only be a line across the crown. Bark and the mat of leaves are solid.
+// The cell a triangle is painted from comes as a whole number (LEAF_CELL_GLSL):
+// a pixel on a leaf's edge can lie past the cell, where its neighbour begins.
+export const LEAF_CELL_GLSL = 'flat varying vec2 vCell;\n';
+export const FIND_CELL_GLSL = 'vCell = floor( uv * vec2( 4.0, 2.0 ) );\n';
 export const LEAF_ALPHA_GLSL = /* glsl */`
 	float mip = mipOf( vMapUv * vec2( 1024.0, 512.0 ) );
 	vec3 across = cross( dFdx( vViewPosition ), dFdy( vViewPosition ) );
 	float facing = abs( dot( normalize( across ), normalize( vViewPosition ) ) );
-	bool solid = vMapUv.y < 0.5 && vMapUv.x > 0.5 && vMapUv.x < 0.75;
-	diffuseColor.a = solid ? 1.0 : diffuseColor.a * ( 1.0 + mip * 0.16 ) * smoothstep( 0.08, 0.34, facing );`;
+	bool solid = vCell.x > 1.5 && vCell.x < 2.5 && vCell.y < 0.5;
+	// The last half texel of a cell has some of the next in it too.
+	vec2 off = abs( vMapUv * vec2( 4.0, 2.0 ) - vCell - 0.5 );
+	float rim = clamp( ( 0.5 - max( off.x, off.y ) ) * 512.0 * exp2( - ceil( mip ) ) - 1.0, 0.0, 1.0 );
+	diffuseColor.a = solid ? 1.0 : diffuseColor.a * ( 1.0 + mip * 0.16 ) * smoothstep( 0.08, 0.34, facing ) * rim;`;
 
 /** The modelled trees. */
-export function makeTreeMaterial(atlas, { height }) {
-  const material = new THREE.MeshLambertMaterial({ map: atlas, alphaTest: 0.5, side: THREE.DoubleSide });
+export function makeTreeMaterial(atlas, { height }, fringe = false) {
+  const material = new THREE.MeshLambertMaterial({ map: atlas, alphaTest: fringe ? 0 : 0.5, side: THREE.DoubleSide, transparent: fringe, depthWrite: !fringe });
   material.tall = { value: height };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, forest, { uTall: material.tall });
@@ -180,9 +197,9 @@ ${UNPACK_GLSL}${SUN_ON_GLSL}${SUN_SHARE_GLSL}${SPRAY_GLSL}
 uniform vec2 uHandover;
 uniform float uForestTime, uWind, uTall; uniform vec3 uSoaked;
 varying vec4 vLeaf;
-${VERTEX_SHADE_GLSL}
+${VERTEX_SHADE_GLSL}${LEAF_CELL_GLSL}
 void main() {`)
-      .replace('#include <color_vertex>', `vColor = tint * ${TINT_SPAN.toFixed(1)} * mix( vec3( 1.0 ), treeTint( instanceColor ), 0.35 + 0.65 * axis.w ) * uSoaked;`)
+      .replace('#include <color_vertex>', `vColor = tint * ${TINT_SPAN.toFixed(1)} * mix( vec3( 1.0 ), treeTint( instanceColor ), 0.35 + 0.65 * axis.w ) * uSoaked;\n${FIND_CELL_GLSL}`)
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3( 0.0, 1.0, 0.0 );')
       .replace('#include <project_vertex>', /* glsl */`
 mat4 tree = modelMatrix * instanceMatrix;
@@ -204,11 +221,15 @@ vLeaf.z = axis.w;
 vec2 swap = uHandover * handoverShare( tall * uTall );
 vLeaf.w = 1.0 - smoothstep( swap.x, swap.x + swap.y, distance( cameraPosition.xz, stand.xz ) );`);
     shader.fragmentShader = plantLights(shader.fragmentShader)
-      .replace('void main() {', `varying vec4 vLeaf;\n${KEEP_COVERAGE_GLSL}\nvoid main() {\n\tleafSun = vLeaf.x; leafSky = vLeaf.y; leafKind = vLeaf.z;`)
+      .replace('void main() {', `varying vec4 vLeaf; uniform float uFilled;\n${LEAF_CELL_GLSL}${KEEP_COVERAGE_GLSL}\nvoid main() {\n\tleafSun = vLeaf.x; leafSky = vLeaf.y; leafKind = vLeaf.z;`)
       .replace('#include <alphatest_fragment>', /* glsl */`
 	${LEAF_ALPHA_GLSL}
-	if ( diffuseColor.a < mix( 1.9, alphaTest, vLeaf.w ) ) discard;`);
+	diffuseColor.a = min( diffuseColor.a, 1.0 );
+	bool filled = diffuseColor.a >= mix( 1.01, uFilled, vLeaf.w );
+	diffuseColor.a *= vLeaf.w;
+	${fringe ? 'if ( filled || diffuseColor.a < 0.04 ) discard;' : 'if ( ! filled ) discard;'}`)
+      .replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D( map, vMapUv, - 0.6 )'));
   };
-  material.customProgramCacheKey = () => 'tree-near';
+  material.customProgramCacheKey = () => `tree-near-${fringe}`;
   return material;
 }

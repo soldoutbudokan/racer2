@@ -153,5 +153,5 @@ export function bodyOf(crown) {
     let r = 0; for (let a = 0; a < TAU; a += TAU / 12) r += crown.reach(y, a) / 12;
     wide = Math.max(wide, r); area += r; moment += r * y;
   }
-  return { y: moment / area, rx: wide, ry: Math.max((crown.top - crown.base) * 0.52, 0.5) };
+  return { y: moment / area, rx: wide, ry: Math.max((crown.top - crown.base) * 0.52, 0.5), foot: crown.base };
 }

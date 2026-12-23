@@ -14,8 +14,9 @@ import { DESERT } from './desertFoliage.js';
 import { TOWN } from './townFoliage.js';
 import { buildSpecies } from './species.js';
 import { makePictures } from './pictures.js';
+import { hideFromOverridePasses } from '../noise.js';
 import { lensOf } from '../thin.js';
-import { forest, handoverShare, makeTreeMaterial, nearTrees, packTint } from './crownLight.js';
+import { forest, handoverShare, makeTreeMaterial, nearTrees, packTint, SOLID } from './crownLight.js';
 
 const BATCH = 340;         // m, side of the square whose trees are drawn together
 const CELL = 30;           // m, grid the near trees are looked up in
@@ -34,6 +35,17 @@ const UP = new THREE.Vector3(0, 1, 0);
 export function makeForest(parent, type) {
   const atlas = makeFoliageAtlas({ desert: DESERT, town: TOWN }[type] ?? WOODLAND), species = buildSpecies(type), pictures = makePictures(species, atlas);
   const batches = [];
+
+  // The soft edges of the trees in `mesh` (crownLight.js, SOLID), after the sky
+  // and before what stands in front of trees. The same trees: what is taken out
+  // of the mesh is gone from here too.
+  function addEdges(mesh, material) {
+    const edge = new THREE.InstancedMesh(mesh.geometry, material, 0);
+    edge.name = `tree-edges-${mesh.name}`; edge.renderOrder = -2; edge.frustumCulled = mesh.frustumCulled;
+    edge.instanceMatrix = mesh.instanceMatrix; edge.instanceColor = mesh.instanceColor;
+    for (const same of ['count', 'boundingSphere']) Object.defineProperty(edge, same, { get: () => mesh[same], set() {} });
+    hideFromOverridePasses(edge); mesh.add(edge); return edge;
+  }
 
   // A site is { x, y, z, kind, size, slim, yaw, up, tint, crowd }.
   function plant(sites) {
@@ -56,16 +68,18 @@ export function makeForest(parent, type) {
       });
       mesh.computeBoundingSphere();
       batches.push(mesh); parent.add(mesh);
+      addEdges(mesh, pictures.fringe);
     }
   }
 
   // ---- models near the camera ----
-  const pools = species.map((s) => {
+  const edges = [], pools = species.map((s) => {
     const mesh = new THREE.InstancedMesh(s.geometry, makeTreeMaterial(atlas, s), POOL);
     mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(POOL * 3), 3);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     mesh.name = `trees-near-${s.name}`; mesh.count = 0;
     mesh.frustumCulled = false;                    // the pool only holds what is in view
+    edges.push(addEdges(mesh, makeTreeMaterial(atlas, s, true)));
     parent.add(mesh);
     return mesh;
   });
@@ -112,6 +126,10 @@ export function makeForest(parent, type) {
     } else calm = Infinity;
     const band = Math.min(BAND * lens, reach * 0.3);
     forest.uHandover.value.set(reach - band, band);
+    // Through a long lens many more are modelled, all of them out of focus:
+    // there one drawing will do.
+    const soft = lens <= 1.5; for (const edge of edges) edge.visible = soft;
+    forest.uFilled.value = soft ? SOLID : 0.5;
     for (const pool of pools) pool.count = 0;
     for (const t of found) {
       const pool = pools[t.kind], { half, height } = species[t.kind], n = pool.count;
