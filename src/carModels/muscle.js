@@ -1,6 +1,6 @@
 import { bell, clamp01, curve, cut, ease, hump, join, LAP, mix, outline, sideOf, Skin, tucked } from './clay.js';
 import { fine, FINISH } from './kit.js';
-import { cockpit, gills, pipe, Shell } from './shell.js';
+import { cockpit, exhaust, gills, Shell } from './shell.js';
 import { fitWiper } from './wetSkin.js';
 
 // A big-engined fastback of the late sixties, prepared for the track: long flat
@@ -85,7 +85,7 @@ export function build() {
   kit.pebble([0.175, 0.036, 0.012], 0.45, FINISH.hole, { at: [0, 0.496, 1.468] }, 14);
   for (const s of [0.52]) kit.rod(0.011, 0.02, FINISH.chrome, { at: [s, 0.418, 2.08], both: true }, 8);
   kit.tube([[0.90, -0.20, 1.00], [0.955, -0.235, 0.85], [0.965, -0.238, 0.3], [0.965, -0.238, -0.55]], 0.040, FINISH.steel, { sides: 10, both: true });
-  kit.add(pipe(0.043, 0.05).rotateX(Math.PI / 2), FINISH.black, { at: [0.965, -0.238, -0.57], both: true });
+  exhaust(kit, 0.044, 0.07, { at: [0.965, -0.238, -0.60], both: true });
   kit.rod(0.062, 0.022, FINISH.chrome, { at: [0, 0.232, -2.40], turn: [Math.PI / 2 - 0.25, 0, 0] }, 20);
   // Louvres over the quarter windows.
   gills(kit, SIDE.quarter, sideOf(solid), [-0.60, -0.685, -0.77, -0.855]);

@@ -1,7 +1,7 @@
 import { bell, clamp01, curve, cut, ease, frontOf, heightOf, hump, join, LAP, mix, outline, Skin, tucked } from './clay.js';
 import { fine, FINISH } from './kit.js';
 import { patchUv } from './livery.js';
-import { cockpit, pipe, ring, Shell, slats } from './shell.js';
+import { cockpit, exhaust, ring, Shell, slats } from './shell.js';
 import { fitWiper } from './wetSkin.js';
 
 // A mid-engined hypercar: the cabin a bubble pushed far forward, tall front
@@ -101,7 +101,7 @@ export function build() {
   const ramp = (z) => -0.258 + 0.235 * ease(-1.45, -2.48, z);
   kit.plate([[-0.72, -1.55], [0.72, -1.55], [0.72, -2.33], [-0.72, -2.33]], 0.010, (u, v, w) => [u, ramp(v) + w, v], FINISH.satin);
   for (let i = -3; i <= 3; i++) { const line = [-1.62, -1.86, -2.10, -2.33].map((z) => [z, ramp(z)]); kit.plate([...line, [-2.27, -0.175], [-2.08, -0.245], [-1.62, -0.262]], 0.009, (u, v, w) => [i * 0.232 + w, v, u], FINISH.carbon); }
-  for (const x of [0.085]) { kit.add(pipe(0.056, 0.14).rotateX(Math.PI / 2), FINISH.steel, { at: [x, 0.205, -2.235], both: true }); kit.add(ring(0.056, 0.007), FINISH.dark, { at: [x, 0.205, -2.305], both: true }); }
+  exhaust(kit, 0.056, 0.14, { at: [0.085, 0.205, -2.305], both: true }); kit.add(ring(0.056, 0.007), FINISH.dark, { at: [0.085, 0.205, -2.305], both: true });
 
   // Wing: low and wide, on two short legs, with turned-down tips.
   const span = [[-0.86, -0.075, 0.05], [-0.72, 0, 0], [-0.36, 0.006, 0], [0, 0.008, 0], [0.36, 0.006, 0], [0.72, 0, 0], [0.86, -0.075, 0.05]].map(([x, dy, dz]) => ({ at: [x, 0.650 + dy, -1.985 - dz], chord: 0.275 - dz, pitch: 7, thick: 0.12, camber: 0.05 }));

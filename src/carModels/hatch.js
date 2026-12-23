@@ -1,6 +1,6 @@
 import { clamp01, curve, cut, ease, heightOf, hump, join, LAP, mix, outline, Skin } from './clay.js';
 import { fine, FINISH } from './kit.js';
-import { cockpit, pipe, ring, Shell, slats } from './shell.js';
+import { cockpit, exhaust, pipe, ring, Shell, slats } from './shell.js';
 import { fitWiper } from './wetSkin.js';
 
 // A rally hatchback: short, tall and square, on fat bolted-on arches, with a
@@ -109,9 +109,9 @@ export function build() {
   car.mirrors([0.915, 0.60, 0.50], [0.77, 0.545, 0.53], { size: [0.085, 0.065, 0.055], square: 0.5 });
   fitWiper(car, top, 'screen', { feet: [0.50, -0.04], y: 0.500, reach: 0.56, inner: 0.12, from: 173, to: 84 });
   kit.rod(0.004, 0.34, FINISH.black, { at: [0.0, 1.11, -1.15], turn: [-0.6, 0, 0] }, 5);
-  kit.add(ring(0.034, 0.009), FINISH.yellow, { at: [0.40, 0.095, -1.93] });
-  kit.add(ring(0.034, 0.009), FINISH.yellow, { at: [-0.62, -0.16, 1.915] });
-  kit.add(pipe(0.048, 0.16).rotateX(Math.PI / 2), FINISH.steel, { at: [0.34, -0.11, -1.92] });
+  // Tow eyes, half out of the bumpers.
+  for (const at of [[0.44, 0.075, -1.945], [-0.62, -0.10, 1.935]]) kit.add(ring(0.030, 0.007), FINISH.yellow, { at, turn: [0, Math.PI / 2, 0] });
+  exhaust(kit, 0.048, 0.16, { at: [0.34, -0.11, -2.0] });
   kit.plate([[-0.62, -1.45], [0.62, -1.45], [0.58, -1.94], [-0.58, -1.94]], 0.01, (u, v, w) => [u, -0.205 + 0.085 * ease(-1.45, -2.0, v) + w, v], FINISH.satin);
   for (let i = 0; i < 5; i++) kit.box([1.04, 0.004, 0.006], fine(FINISH.dark, 4), { at: [0, -0.055 + i * 0.019, -1.905] });
   car.inside();

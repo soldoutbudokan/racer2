@@ -1,7 +1,7 @@
 import { clamp01, curve, cut, ease, join, LAP, mix, outline, Skin } from './clay.js';
 import { FINISH } from './kit.js';
 import { ON_SHEET, patchUv } from './livery.js';
-import { driver, pipe, Shell } from './shell.js';
+import { driver, exhaust, Shell } from './shell.js';
 
 // A single-seater: a needle of a tub, undercut sidepods squeezed in ahead of
 // the back wheels, wings in several elements, and nothing over the wheels.
@@ -79,7 +79,7 @@ export function build() {
   arm([0.72, 0.120, -1.46], [0.10, 0.165, -1.18]); arm([0.72, 0.120, -1.47], [0.05, 0.120, -1.78]);
   arm([0.72, -0.135, -1.44], [0.26, -0.150, -1.08], 0.060); arm([0.72, -0.135, -1.46], [0.12, -0.130, -1.84], 0.060);
   arm([0.69, 0.095, -1.45], [0.13, -0.080, -1.30], 0.036); arm([0.72, -0.02, -1.62], [0.10, -0.01, -1.66], 0.036);
-  kit.rod(0.022, 0.60, FINISH.steel, { at: [0.42, 0, -1.45], turn: [0, 0, Math.PI / 2], both: true }, 8);
+  kit.rod(0.022, 0.60, FINISH.dark, { at: [0.42, 0, -1.45], turn: [0, 0, Math.PI / 2], both: true }, 8);
   for (const z of [AXLE, -AXLE]) {
     kit.rod(0.185, 0.075, FINISH.carbon, { at: [TRACK - 0.155, 0, z], turn: [0, 0, Math.PI / 2], both: true }, 20);
     kit.pebble([0.045, 0.085, 0.10], 0.5, FINISH.carbon, { at: [TRACK - 0.205, 0.055, z + 0.10], both: true }, 10);
@@ -105,7 +105,8 @@ export function build() {
   kit.box([0.115, 0.125, 0.03], FINISH.black, { at: [0, -0.02, -2.145] });
   car.tail.box([0.088, 0.098, 0.012], {}, { at: [0, -0.02, -2.163] }); car.tail.box([0.014, 0.25, 0.012], {}, { at: [0.506, 0.40, -2.170], both: true });
   car.shines('tail', [0, -0.02, -2.18], 0.075);
-  kit.add(pipe(0.046, 0.16).rotateX(Math.PI / 2), FINISH.steel, { at: [0, 0.135, -1.99] });
+  // Out over the beam wing, either side of the pylon's foot.
+  exhaust(kit, 0.046, 0.28, { at: [0, 0.222, -1.945] });
 
   // ---------- Fin, camera, mirrors, halo, driver ----------
   paint.plate([[-0.60, 0.560], [-0.72, 0.592], [-1.20, 0.575], [-1.62, 0.520], [-1.67, 0.32], [-1.58, 0.235], [-1.25, 0.370], [-0.9, 0.500]], 0.010, (u, v, w) => [w, v, u], () => ON_SHEET);

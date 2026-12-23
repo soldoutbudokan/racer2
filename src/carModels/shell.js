@@ -1,4 +1,4 @@
-import { CircleGeometry, CylinderGeometry, SphereGeometry, TorusGeometry } from 'three';
+import { CircleGeometry, CylinderGeometry, RingGeometry, SphereGeometry, TorusGeometry } from 'three';
 import { chains, mix } from './clay.js';
 import { ON_SHEET, patchUv } from './livery.js';
 import { FINISH, Kit } from './kit.js';
@@ -130,9 +130,17 @@ export class Shell {
   }
 }
 
-/** Open pipe and ring, for exhausts and tow eyes. */
+/** Open pipe and ring, for bezels and tow eyes. */
 export const pipe = (r, l) => new CylinderGeometry(r, r, l, 14, 1, true);
 export const ring = (r, t) => new TorusGeometry(r, t, 6, 16);
+/** An exhaust `l` metres long with its mouth `at` a spot, to the rear unless turned: a thin wall, and soot inside. */
+export function exhaust(kit, r, l, where, look = FINISH.steel) {
+  const bore = r * 0.86, deep = Math.min(l, 3 * r);
+  kit.add(new CylinderGeometry(r, r, l, 16, 1, true).rotateX(Math.PI / 2).translate(0, 0, l / 2), look, where);
+  kit.add(new RingGeometry(bore, r, 16).rotateY(Math.PI), look, where);
+  kit.add(new CylinderGeometry(bore, bore, deep, 16, 1, true).rotateX(Math.PI / 2).translate(0, 0, deep / 2), FINISH.hole, where);
+  kit.add(new CircleGeometry(bore, 16).rotateY(Math.PI).translate(0, 0, deep), FINISH.hole, where);
+}
 
 /** The same stuff with less light on it: `light`, a share, by height. */
 const inShade = (look, light) => (light ? (_, p) => { const k = light(p.y); return { ...look, color: look.color.map((c) => c * k) }; } : look);
