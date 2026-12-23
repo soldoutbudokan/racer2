@@ -210,28 +210,36 @@ float mistRange( const in vec2 uv ) {
 }
 // A lamp's glow is light without any water in it.
 float watery( const in vec4 mist ) { return 1.0 - smoothstep( 1.1, 2.6, max( mist.r, mist.g ) / max( mist.a, 1e-3 ) ); }
-// Spread and swept like the picture. What is on a car and what is not are kept apart.
-vec4 looseMist( const in vec2 uv ) {
-	float total = 0.0, first = fract( dot( floor( gl_FragCoord.xy ), vec2( 0.5, 0.25 ) ) ); vec4 sum = vec4( 0.0 );
+// What it does to the picture: rgb is added, and what is behind is dimmed to a.
+// Light added along the way is dimmed by the mist in front of it: with no mist
+// at all (a lamp's glow in clear air) it is simply added.
+vec4 veil( const in vec4 mist ) {
+	return vec4( mist.rgb * ( mist.a > 1e-3 ? ( 1.0 - exp( - mist.a ) ) / mist.a : 1.0 ), exp( - mist.a ) );
+}
+// The same, spread and swept like the picture. What is on a car and what is not
+// are kept apart; where something close by is spread over the pixel there are
+// two veils, one before it and one before what it half hides. all: the mist.
+vec4 looseVeil( const in vec2 uv, out vec4 all ) {
+	float first = fract( dot( floor( gl_FragCoord.xy ), vec2( 0.5, 0.25 ) ) ), n = 0.0, f = 0.0, wide = looseNear > 0.004 ? max( looseSpread, uLens.w ) : looseSpread;
+	vec4 near = vec4( 0.0 ), far = vec4( 0.0 );
 	for ( int i = 0; i < 8; i ++ ) {
 		float k = float( i ), turn = 2.39996 * k;
 		vec2 p = uv + looseWay * ( ( mod( 3.0 * k, 8.0 ) + first + 0.125 ) / 8.0 - 0.5 )
-			+ ( vec2( cos( turn ), sin( turn ) ) * sqrt( ( k + 0.5 ) / 8.0 ) * looseSpread / 3.0 + 0.5 - vec2( mod( k, 2.0 ), step( 1.5, mod( k, 4.0 ) ) ) ) / uThickSize;
-		float w = 1.002 - looseEdge * abs( texture2D( tMarks, p ).r - looseCar );
-		sum += texture2D( tThick, p ) * w; total += w;
+			+ ( vec2( cos( turn ), sin( turn ) ) * sqrt( ( k + 0.5 ) / 8.0 ) * wide / 3.0 + 0.5 - vec2( mod( k, 2.0 ), step( 1.5, mod( k, 4.0 ) ) ) ) / uThickSize;
+		vec4 mist = texture2D( tThick, p ); float w = 1.002 - looseEdge * abs( texture2D( tMarks, p ).r - looseCar );
+		if ( looseNear > 0.004 && softness( metresOff( texture2D( tFocusDepth, p ).x ) ) < - 0.6 ) {
+			// Along its edge the coarse picture has some of what is behind it.
+			w /= 0.01 + mist.a * mist.a; near += mist * w; n += w;
+		} else { far += mist * w; f += w; }
 	}
-	return sum / total;
-}
-vec3 seenThrough( const in vec4 mist, const in vec3 color ) {
-	// Light added along the way, dimmed by the mist in front of it: with no
-	// mist at all (a lamp's glow in clear air) it is simply added.
-	return color * exp( - mist.a ) + mist.rgb * ( mist.a > 1e-3 ? ( 1.0 - exp( - mist.a ) ) / mist.a : 1.0 );
+	near /= max( n, 1e-6 ); far /= max( f, 1e-6 ); all = f > 0.0 ? far : near;
+	return f <= 0.0 ? veil( near ) : looseNear > 0.004 ? mix( veil( far ), veil( near ), looseNear ) : veil( far );
 }
 vec3 throughMist( const in vec3 color, const in vec2 uv ) {
-	vec4 plain = texture2D( tThick, uv ), loose = vec4( 0.0 ); float share = 0.0;
+	vec4 plain = texture2D( tThick, uv ), loose = vec4( 0.0 ), all; float share = 0.0;
 	if ( looseness > 0.0 ) {
-		loose = looseMist( uv ); share = looseness * watery( loose );
-		if ( share > 0.99 ) return seenThrough( loose, color );
+		loose = looseVeil( uv, all ); share = looseness * watery( all );
+		if ( share > 0.99 ) return color * loose.a + loose.rgb;
 	}
 	if ( share <= 0.0 && plain.r + plain.g + plain.a < 1e-4 ) return color;
 	float here = mistRange( uv ), much = smoothstep( 0.02, 0.30, plain.a ) * watery( plain );
@@ -258,7 +266,8 @@ vec3 throughMist( const in vec3 color, const in vec2 uv ) {
 		total += weight;
 	}
 	sum *= ( 1.0 + 0.24 * one.x ) / total;
-	return seenThrough( mix( sum, loose, share ), color );
+	sum = mix( veil( sum ), loose, share );
+	return color * sum.a + sum.rgb;
 }
 `;
 

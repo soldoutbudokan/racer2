@@ -90,13 +90,13 @@ void main() {
 // One in the middle, seven round it, fourteen round those.
 const DISC = [[0, 0]];
 for (const [n, r] of [[7, 0.5333], [14, 1]]) for (let i = 0; i < n; i++) DISC.push([Math.cos(i / n * 2 * Math.PI) * r, Math.sin(i / n * 2 * Math.PI) * r]);
+const DISC_GLSL = `const vec2 DISC[ ${DISC.length} ] = vec2[ ${DISC.length} ]( ${DISC.map(([x, y]) => `vec2( ${x.toFixed(5)}, ${y.toFixed(5)} )`).join(', ')} );\n`;
 
 const SPREAD = /* glsl */`
 uniform sampler2D tTaken;
 varying vec2 vUv;
 uniform float uReach;       // pixels of this half-size picture
-const vec2 DISC[ ${DISC.length} ] = vec2[ ${DISC.length} ]( ${DISC.map(([x, y]) => `vec2( ${x.toFixed(5)}, ${y.toFixed(5)} )`).join(', ')} );
-void main() {
+${DISC_GLSL}void main() {
 	vec2 texel = 1.0 / vec2( textureSize( tTaken, 0 ) );
 	ivec2 of = ivec2( gl_FragCoord.xy ) & 1; float turn = 0.224399 * float( of.x + 2 * of.y ), size = uReach * ( 1.0 - 0.09 * float( ( of.x ^ of.y ) + 2 * of.y ) );
 	mat2 turned = size * mat2( cos( turn ), sin( turn ), - sin( turn ), cos( turn ) );
@@ -116,15 +116,26 @@ void main() {
 }`;
 
 // Where the cars are. A pixel of this picture that is part car, or right next
-// to one, counts as car: the soft picture has some of its colour there.
+// to one, counts as car: the soft picture has some of its colour there. And in
+// green, how much of what spreads over this spot comes off a car: one nearer
+// than the focus has a soft edge, and that is not swept either.
 const MARK = /* glsl */`
+uniform sampler2D tSoft;
 uniform highp sampler2D tFocusDepth;
+uniform float uReach;
 varying vec2 vUv;
-${LENS_GLSL}${HELD_GLSL}
+${LENS_GLSL}${HELD_GLSL}${DISC_GLSL}
 void main() {
 	ivec2 at = ivec2( gl_FragCoord.xy ) * 2, last = textureSize( tFocusDepth, 0 ) - 1; float nearest = 1.0;
 	for ( int j = - 1; j < 3; j ++ ) for ( int i = - 1; i < 3; i ++ ) nearest = min( nearest, texelFetch( tFocusDepth, clamp( at + ivec2( i, j ), ivec2( 0 ), last ), 0 ).x );
-	gl_FragColor = vec4( held( vUv, metresOff( nearest ) ) );
+	vec2 h = 0.5 / vec2( textureSize( tSoft, 0 ) ); float all = 0.0, cars = 0.0,
+		over = 0.25 * ( texture2D( tSoft, vUv + h ).a + texture2D( tSoft, vUv - h ).a + texture2D( tSoft, vUv + vec2( h.x, - h.y ) ).a + texture2D( tSoft, vUv + vec2( - h.x, h.y ) ).a );
+	if ( over > 0.004 ) for ( int i = 0; i < ${DISC.length}; i ++ ) {
+		vec2 to = uReach * DISC[ i ], by = vUv + to * 2.0 / vec2( last + 1 ); float z = metresOff( textureLod( tFocusDepth, by, 0.0 ).x ), s = - 0.5 * softness( z );
+		float w = clamp( s - length( to ) + 1.0, 0.0, 1.0 ) * step( 0.3, s );
+		if ( w > 0.0 ) { all += w; cars += w * held( by, z ); }
+	}
+	gl_FragColor = vec4( held( vUv, metresOff( nearest ) ), min( 1.0, 3.0 * over * cars / max( all, 0.01 ) ), 0.0, 1.0 );
 }`;
 
 // What stands still, swept along. On a car it goes on with what is beside it.
@@ -137,7 +148,7 @@ void main() {
 	vec2 way = ( uPan.xy + ( vUv - 0.5 ) * uPan.z ) / ${SWEPT.toFixed(1)}, texel = 1.0 / vec2( textureSize( tSoft, 0 ) ); vec4 sum = vec4( 0.0 );
 	for ( int i = 0; i < ${SWEPT}; i ++ ) {
 		vec2 at = vUv + way * ( ( float( i ) + 0.5 ) / ${SWEPT.toFixed(1)} - 0.5 ) + texel * vec2( ( i & 2 ) == 0 ? 0.5 : - 0.5, ( i & 1 ) == 0 ? 0.5 : - 0.5 );
-		sum += vec4( texture2D( tSoft, at ).rgb, 1.0 ) * ( 1.0 - texture2D( tMarks, at ).r );
+		vec2 mark = texture2D( tMarks, at ).rg; sum += vec4( texture2D( tSoft, at ).rgb, 1.0 ) * ( 1.0 - max( mark.r, mark.g ) );
 	}
 	gl_FragColor = sum / ${SWEPT.toFixed(1)};
 }`;
@@ -160,14 +171,15 @@ uniform vec4 uPan;
 uniform vec2 uSquare;       // half a pixel of the soft picture
 // For what hangs in the air before all this (rain/spray.js): how little is left
 // here of the sharp picture, along what it is swept, how many pixels it spreads,
-// whether this is a car, and whether that has an edge to keep.
-float looseness = 0.0, looseSpread = 0.0, looseCar = 0.0, looseEdge = 1.0;
+// whether this is a car, whether that has an edge to keep, and how much of the
+// pixel is something nearer that spreads over it.
+float looseness = 0.0, looseSpread = 0.0, looseCar = 0.0, looseEdge = 1.0, looseNear = 0.0;
 vec2 looseWay = vec2( 0.0 );
 vec3 inFocus( const in vec3 sharp, const in vec2 uv ) {
 	vec4 soft = 0.25 * ( texture2D( tSoft, uv + uSquare ) + texture2D( tSoft, uv - uSquare ) + texture2D( tSoft, uv + vec2( uSquare.x, - uSquare.y ) ) + texture2D( tSoft, uv + vec2( - uSquare.x, uSquare.y ) ) );
 	float z = metresOff( texture2D( tFocusDepth, uv ).x );
-	looseSpread = abs( softness( z ) ); looseCar = held( uv, z ); looseEdge = 1.0 - smoothstep( 0.0, 0.3, soft.a );
-	float unsharp = max( smoothstep( 0.3, 3.2, looseSpread ), soft.a ), swept = uPan.w * ( 1.0 - looseCar );
+	looseSpread = abs( softness( z ) ); looseCar = held( uv, z ); looseNear = soft.a; looseEdge = 1.0 - smoothstep( 0.0, 0.3, soft.a );
+	float unsharp = max( smoothstep( 0.3, 3.2, looseSpread ), soft.a ), swept = uPan.w * ( 1.0 - max( looseCar, texture2D( tMarks, uv ).g ) );
 	looseness = 1.0 - ( 1.0 - unsharp ) * ( 1.0 - swept ); looseWay = swept * ( uPan.xy + ( uv - 0.5 ) * uPan.z );
 	vec3 c = mix( sharp, soft.rgb, unsharp );
 	return swept > 0.0 ? mix( c, texture2D( tSwept, uv ).rgb, swept ) : c;
@@ -197,10 +209,10 @@ export class LongLens {
     const target = (options) => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, ...options });
     const make = (fragmentShader, own = {}) => new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader, uniforms: { ...uniforms, ...own }, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
     this.uniforms = uniforms;
-    this.taken = target(); this.soft = target(); this.swept = target(); this.marks = target({ type: THREE.UnsignedByteType, format: THREE.RedFormat });
+    this.taken = target(); this.soft = target(); this.swept = target(); this.marks = target({ type: THREE.UnsignedByteType, format: THREE.RGFormat });
     this.take = make(TAKE, { tScene: { value: null } });
     this.spread = make(SPREAD, { tTaken: { value: this.taken.texture }, uReach: { value: 1 } });
-    this.mark = make(MARK);
+    this.mark = make(MARK, { uReach: this.spread.uniforms.uReach });
     uniforms.tMarks.value = this.marks.texture;
     this.sweep = make(SWEEP, { tSoft: { value: this.soft.texture }, tMarks: { value: this.marks.texture } });
     this.sweepOn = make(SWEEP_ON, { tSoft: { value: this.soft.texture }, tTaken: { value: this.taken.texture } });
