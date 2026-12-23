@@ -102,11 +102,15 @@ export class Kit extends Mould {
     for (let i = 0; i <= points * 2; i++) {
       const upper = i <= points, t = upper ? 1 - i / points : (i - points) / points, c = (1 - Math.cos(t * Math.PI)) / 2;
       const half = 2.9 * (0.2969 * Math.sqrt(c) - 0.126 * c - 0.3516 * c * c + 0.2843 * c ** 3 - 0.1036 * c ** 4);
-      section.push([c, upper ? half : -half, 4 * c * (1 - c)]);
+      section.push([c, upper ? half : -half, 4 * c * (1 - c), (upper ? 0.0025 : -0.0025) * c]);
     }
+    // Its back edge is cut square, five millimetres thick. Were it sharp, the
+    // two faces would lie so close there that far away they show through each
+    // other in a row of teeth.
+    section.push([...section[0]]);
     const rings = stations.map(({ at, chord, pitch = 0, thick = 0.12, camber = 0.05 }) => {
       const a = pitch * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
-      return section.map(([c, h, m]) => { const back = c * chord, up = (h * thick * 1.0 - m * camber) * chord; return [at[0], at[1] + up * cos + back * sin, at[2] - back * cos + up * sin]; });
+      return section.map(([c, h, m, cut]) => { const back = c * chord, up = (h * thick - m * camber) * chord + cut; return [at[0], at[1] + up * cos + back * sin, at[2] - back * cos + up * sin]; });
     });
     for (const side of both ? [1, -1] : [1]) {
       const start = this.count, m = section.length;

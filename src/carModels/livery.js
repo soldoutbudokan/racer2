@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mix } from './clay.js';
+import { clamp01, mix } from './clay.js';
 
 /**
  * A car's livery: one sheet holding the car seen from the left, the right,
@@ -168,7 +168,14 @@ function dirty(g, seed) {
   for (const [face, name] of [[0, 'left'], [1, 'right']]) {
     const pen = new Pen(g, face), [x, y] = VIEWS[name];
     g.save(); g.beginPath(); g.rect(x, y, 1700, 458); g.clip();
-    pen.fade([[2.5, 0.06], [-2.5, 0.06], [-2.5, -0.4], [2.5, -0.4]], [0, -0.30], [0, 0.06], '46,42,38', 0.42);
+    // The film thins toward the nose, to what the front has too: where one
+    // view gives way to the other there must be no step.
+    const SLICE = 8;
+    for (let k = 0; k < 1700 / SLICE; k++) {
+      const z = LONG - (k + 0.5) * SLICE / S, share = 0.42 - 0.24 * clamp01((z - 1.0) / 0.75);
+      const from = LONG - k * SLICE / S, to = from - SLICE / S;
+      pen.fade([[from, 0.06], [to, 0.06], [to, -0.4], [from, -0.4]], [0, -0.30], [0, 0.06], '46,42,38', share);
+    }
     // Behind each wheel a soft brown fan, and grit too fine to see one by one.
     for (const wheel of [0.92, -1.72]) {
       const [px, py] = pen.spot(wheel, -0.26), film = g.createRadialGradient(0, 0, 0, 0, 0, 0.62 * S), back = face === 0 ? 1 : -1;
@@ -181,7 +188,9 @@ function dirty(g, seed) {
     }
     g.restore();
   }
-  const rear = new Pen(g, 4);
+  const front = new Pen(g, 3), rear = new Pen(g, 4);
+  g.save(); g.beginPath(); g.rect(VIEWS.front[0], VIEWS.front[1], 748, 362); g.clip();
+  front.fade([[-1.1, 0.06], [1.1, 0.06], [1.1, -0.45], [-1.1, -0.45]], [0, -0.30], [0, 0.06], '46,42,38', 0.18); g.restore();
   g.save(); g.beginPath(); g.rect(VIEWS.rear[0], VIEWS.rear[1], 748, 362); g.clip();
   rear.fade([[-1.1, 0.4], [1.1, 0.4], [1.1, -0.45], [-1.1, -0.45]], [0, -0.25], [0, 0.35], '40,37,34', 0.4); g.restore();
 }
