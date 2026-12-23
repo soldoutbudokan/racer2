@@ -82,11 +82,11 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     const lamps = createLamps(soft);
     const spray = createSpray(soft);
     const mirror = createMirror();
-    const rainfall = createRainfall(over);
+    const rainfall = createRainfall(renderer, over);
     const plumes = createPlumes(soft, spray.uniforms);
     spray.scene.add(lamps.glows, plumes.group);
     const drops = new THREE.Scene();
-    drops.add(rainfall.thrown, rainfall.streaks);
+    drops.add(rainfall.sheet, rainfall.thrown, rainfall.streaks);
     fx = { lamps, spray, plumes, mirror, rainfall, drops };
     // Spray is lit by the cloud from every side, and by its own neighbours.
     spray.uniforms.uSky.value.copy(storm.uStormLow.value).multiplyScalar(0.84);
@@ -196,7 +196,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
       // Close by, or as good as close through a long lens.
       const volumeOf = (car) => (!deep ? 0 : car === followed ? 1 : 1 - THREE.MathUtils.smoothstep(camera.position.distanceTo(car.pose.position) / lensOf(camera), 22, 34));
       fx.spray.update(dt, now, cars, sprayScale, volumeOf, followed);
-      for (const car of cars) { const share = volumeOf(car); fx.plumes.follow(car, share && fx.spray.amount(car, share), dt, 0.34 * tailStrength(car, now)); }
+      for (const car of cars) { const share = volumeOf(car); fx.plumes.follow(car, share && fx.spray.amount(car, share), dt, 0.11 * tailStrength(car, now)); }
       fx.rainfall.follow(cars, (car) => fx.spray.amount(car, sprayScale(car)));
     },
     /** The field has been put back on the grid: nothing hangs in the air. */

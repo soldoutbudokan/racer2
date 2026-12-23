@@ -39,6 +39,7 @@ uniform vec3 uRoad, uAhead, uRight, uSky;
 uniform vec4 uFlow;       // how much water, metres driven, how the way bends, half the track
 uniform vec2 uGrow;       // how high it is flung, and a number that is another each frame
 uniform vec4 uGlowAt[ ${GLOWS} ];      // tail lamps: to the right, up, behind, and how strong
+uniform float uWarm;      // how far that light carries: from behind it is a halo, from beside the track it fills the mist
 uniform vec4 uSubject;    // what a camera beside the track is trained on, and how far this car is in its picture, 0 to 1
 varying vec3 vWorld;
 ${BEFORE_GLSL}
@@ -46,24 +47,24 @@ ${BEFORE_GLSL}
 // and behind the rear axle; and how high in the plume, 1 at its top.
 float water( const in vec3 p, out float high ) {
 	float s = max( p.z, 0.0 ), x = p.x - uFlow.z * s * s, side = abs( x );
-	float wide = 0.12 + 0.16 * s, off = ( side - uFlow.w - 0.07 * s ) / wide, fan = exp( - 0.5 * off * off );
-	float tall = 0.14 + uGrow.x * ( 1.30 * ( 1.0 - exp( - s / 1.5 ) ) + 0.12 * s ), low = 0.06 + uGrow.x * ( 1.0 * ( 1.0 - exp( - s / 2.6 ) ) + 0.13 * s );
-	float curtain = exp( - pow( side / ( uFlow.w + 0.20 + 0.17 * s ), 4.0 ) ) * ( 1.0 - exp( - s / 0.8 ) );
+	float wide = 0.17 + 0.27 * s, off = ( side - uFlow.w - 0.10 * s ) / wide, fan = exp( - 0.5 * off * off );
+	float tall = 0.22 + uGrow.x * ( 1.25 * ( 1.0 - exp( - s / 1.1 ) ) + 0.17 * s ), low = 0.10 + uGrow.x * ( 0.95 * ( 1.0 - exp( - s / 1.9 ) ) + 0.17 * s );
+	float curtain = exp( - pow( side / ( uFlow.w + 0.35 + 0.25 * s ), 4.0 ) ) * ( 1.0 - exp( - s / 0.8 ) );
 	high = p.y / mix( low, tall, fan );
 	if ( high > 1.35 || p.z < - 0.4 ) return 0.0;
+	// Thick only where it leaves the tyre: a metre on it is a cloud, not a beam.
 	// Gone by the end of the box: from there on the puffs carry it.
-	float there = ( fan * 2.6 * pow( 0.12 / wide, 0.72 ) + curtain * 0.30 ) * exp( - s / 7.0 ) * smoothstep( ${BACK.toFixed(1)}, ${(BACK - 6).toFixed(1)}, s ) * smoothstep( ${X.toFixed(1)}, ${(X - 1.4).toFixed(1)}, abs( p.x ) );
+	float there = ( fan * 1.7 * 0.17 / wide * exp( - s / 3.5 ) + curtain * 0.27 * exp( - s / 7.0 ) ) * smoothstep( ${BACK.toFixed(1)}, ${(BACK - 6).toFixed(1)}, s ) * smoothstep( ${X.toFixed(1)}, ${(X - 1.4).toFixed(1)}, abs( p.x ) );
 	if ( there < 0.012 ) return 0.0;
 	// Where on the road this water left it, and where it was in the fan then.
 	float left = uFlow.y - ${SLOWS.toFixed(2)} * log( ( exp( s / ${SLOWS.toFixed(2)} ) - ${KEPT.toFixed(2)} ) / ${(1 - KEPT).toFixed(2)} );
 	float aside = x / ( 0.8 + 0.20 * s );
-	vec3 q = vec3( left * 0.1875, aside * 0.46, high * 0.36 - left * 0.03125 );
-	float billow = textureLod( tBillows, q, 0.0 ).r * 0.50 + textureLod( tBillows, q * vec3( 2.6666667, 2.8, 2.0 ) + 0.37, 0.0 ).r * 0.32;
-	// While the shutter is open the finest of it is drawn out along the way it flies.
-	billow += 0.18 * textureLod( tBillows, vec3( left * 0.25, aside * 1.3, high * 1.1 + 0.61 ), 0.6 ).r;
+	vec3 q = vec3( left * 0.1875, aside * 0.58, high * 0.40 - left * 0.03125 );
+	float billow = textureLod( tBillows, q, 0.0 ).r * 0.48 + textureLod( tBillows, q * vec3( 2.6666667, 2.8, 2.2 ) + 0.37, 0.0 ).r * 0.32;
+	billow += 0.20 * textureLod( tBillows, vec3( left * 0.75, aside * 3.1, high * 2.1 + 0.61 ), 0.0 ).r;
 	// Torn off at the top, and whole where it leaves the tyre.
-	float eaten = mix( 0.02, 0.22, min( s, 1.0 ) ) + 0.46 * high * high;
-	return there * smoothstep( - 0.4, 0.0, p.z ) * smoothstep( eaten, eaten + 0.38, billow ) * smoothstep( 1.35, 0.55, high );
+	float eaten = mix( 0.12, 0.30, min( s, 1.0 ) ) + 0.40 * high * high;
+	return there * smoothstep( - 0.4, 0.0, p.z ) * 1.35 * smoothstep( eaten, eaten + 0.30, billow ) * smoothstep( 1.35, 0.55, high );
 }
 
 void main() {
@@ -88,8 +89,8 @@ void main() {
 		if ( much <= 0.0 ) continue;
 		much *= gap * smoothstep( 0.8, 5.0, t ) * max( aside, before( t ) );
 		// Lit by the cloud, from above: less further down in it, and close behind the car.
-		vec3 lit = uSky * mix( 0.42, 0.95, smoothstep( 0.0, 1.1, high ) ) * mix( 0.62, 1.0, smoothstep( 0.2, 2.4, p.z ) );
-		for ( int k = 0; k < ${GLOWS}; k ++ ) { vec3 off = p - uGlowAt[ k ].xyz; float d2 = dot( off, off ); lit += vec3( 1.0, 0.045, 0.03 ) * uGlowAt[ k ].w * exp( - 1.1 * d2 ) / ( d2 + 0.16 ); }
+		vec3 lit = uSky * mix( 0.50, 1.0, smoothstep( 0.0, 1.1, high ) ) * mix( 0.70, 1.0, smoothstep( 0.2, 2.4, p.z ) );
+		for ( int k = 0; k < ${GLOWS}; k ++ ) { vec3 off = p - uGlowAt[ k ].xyz; float d2 = dot( off, off ); lit += vec3( 1.0, 0.045, 0.03 ) * uGlowAt[ k ].w * ( exp( - 4.0 * d2 ) / ( d2 + 0.05 ) + uWarm * exp( - 0.9 * d2 ) / ( d2 + 0.30 ) ); }
 		light += lit * much; thick += much;
 	}
 	gl_FragColor = vec4( light, thick ) * uFlow.x;
@@ -104,7 +105,7 @@ export function createPlumes(soft, { uSky, uFocus }) {
       ...shared,
       uRoad: { value: new THREE.Vector3() }, uAhead: { value: new THREE.Vector3(0, 0, 1) }, uRight: { value: new THREE.Vector3(-1, 0, 0) },
       uFlow: { value: new THREE.Vector4() }, uGrow: { value: new THREE.Vector2(1, 0) },
-      uGlowAt: { value: Array.from({ length: GLOWS }, () => new THREE.Vector4()) }, uSubject: { value: new THREE.Vector4() },
+      uGlowAt: { value: Array.from({ length: GLOWS }, () => new THREE.Vector4()) }, uWarm: { value: 0 }, uSubject: { value: new THREE.Vector4() },
     };
     const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
       uniforms, name: 'plume', vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthTest: false, depthWrite: false, side: THREE.BackSide,
@@ -118,6 +119,7 @@ export function createPlumes(soft, { uSky, uFocus }) {
     group,
     /** What `camera` is trained on, if it stands beside the track, and which of the cars it has in the picture. */
     aim({ userData: { focus, subject }, matrixWorldInverse, projectionMatrix }) {
+      for (const { uniforms } of plumes.values()) uniforms.uWarm.value = focus > 0 ? 2 : 0.3;
       if (!(focus > 0) || !subject) return;
       for (const [car, { uniforms: { uSubject } }] of plumes) {
         at.copy(car.pose.position).applyMatrix4(matrixWorldInverse); const ahead = at.z < -1; at.applyMatrix4(projectionMatrix);

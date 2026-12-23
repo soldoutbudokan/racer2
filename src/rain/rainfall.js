@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeRandom } from '../scenery/rng.js';
+import { COLUMNS, paintTorn, ROWS } from './torn.js';
 
 /**
  * Falling rain: thin pale streaks in a box of air that travels with the
@@ -13,7 +14,7 @@ import { makeRandom } from '../scenery/rng.js';
  * therefore comes at the lens, and a panning camera slants it.
  */
 const COUNT = 1500, BOX = new THREE.Vector3(26, 15, 26);
-const WHEELS = 16, PER_WHEEL = 200;
+const WHEELS = 16, PER_WHEEL = 300, SHEETS = 20;
 
 const STREAK = /* glsl */`
 attribute vec4 aDrop;
@@ -61,10 +62,19 @@ void main() {
  * forward, and the air stops it within a metre or two. Where a drop is follows
  * from the clock and the wheel it left; nothing is stored for it.
  */
-const THROWN = /* glsl */`${STREAK}
+const OFF_A_WHEEL = /* glsl */`
 attribute float aWheel;
 uniform vec4 uWheelAt[ ${WHEELS} ];       // where the tyre meets the road, and how much water it throws
 uniform vec4 uWheelRun[ ${WHEELS} ];      // how it travels, and which side of the car it is on
+uniform float uFocus;                     // what a long lens is focused on, metres off, or 0
+// Through a long lens the same drops show from much farther off, but only
+// those at the distance it is focused on.
+float shown( const in float away ) {
+	float near = away / max( projectionMatrix[ 1 ][ 1 ] * 0.6, 1.0 );
+	return smoothstep( 60.0, 25.0, near ) * ( uFocus < 1.0 ? 1.0 : 1.0 - smoothstep( 0.05, 0.22, abs( away / uFocus - 1.0 ) ) );
+}
+`;
+const THROWN = /* glsl */`${STREAK}${OFF_A_WHEEL}
 void main() {
 	vec4 wheel = uWheelAt[ int( aWheel + 0.5 ) ], run = uWheelRun[ int( aWheel + 0.5 ) ];
 	float speed = length( run.xyz ), life = 0.16 + 0.30 * aDrop.x;
@@ -83,10 +93,11 @@ void main() {
 	float was = max( age - uMoment, 0.0 );
 	vec3 q = from + fly * DRAG * ( 1.0 - exp( - was / DRAG ) ) - vec3( 0.0, 3.2 * was * was, 0.0 );
 	vec4 head = uAfter * vec4( p, 1.0 ), tail = uBefore * vec4( q, 1.0 );
-	if ( head.w < 0.7 || tail.w < 0.7 || head.w > 60.0 || p.y < 0.0 ) return;
+	float near = shown( head.w );
+	if ( head.w < 0.7 || tail.w < 0.7 || near <= 0.0 || p.y < 0.0 ) return;
 	// A shorter shutter than the rain's, and no two drops alike: most are fine
-	// and show as faint scratches, one in a dozen is large enough to glint.
-	float big = r.y * r.y * r.y * r.y;
+	// and show as faint scratches, few are large enough to glint.
+	float big = r.y * r.y; big *= big * big;
 	vec2 at = head.xy / head.w, back = mix( at, tail.xy / tail.w, 0.10 + 0.30 * aDrop.z ), way = ( at - back ) / uPixel;
 	float len = length( way ), real = ( 0.0009 + 0.0042 * big ) / head.w * 1.7 / uPixel.y, wide = max( real, 1.0 );
 	vec2 dir = len > 0.01 ? way / len : vec2( 0.0, 1.0 );
@@ -95,7 +106,86 @@ void main() {
 	gl_Position = vec4( mid * head.w, head.z, head.w );
 	vRange = head.w;
 	float t = age / life;
-	vAlpha = min( real / wide * 1.9, 1.0 ) * clamp( 9.0 / ( len + 7.0 ), 0.15, 1.0 ) * smoothstep( 0.0, 0.06, t ) * ( 1.0 - t * t ) * smoothstep( 60.0, 25.0, head.w ) * mix( 0.7, 2.2, big );
+	vAlpha = min( real / wide * 1.9, 1.0 ) * clamp( 9.0 / ( len + 7.0 ), 0.15, 1.0 ) * smoothstep( 0.0, 0.06, t ) * ( 1.0 - t ) * ( 1.0 - t ) * near * mix( 0.75, 1.7, big );
+}
+`;
+
+/**
+ * Before it is drops it is a sheet, torn as it leaves the tyre (torn.js). Each
+ * of these pictures hangs from the back of a tyre by its left end and grows
+ * away from it: up and out behind a rear wheel, low along the floor behind a
+ * front one, and flat along the road behind both, where the tread has just let
+ * the water go. How long one lasts goes by the metres it has been dragged, not by
+ * the clock, so a tyre looks alike at any speed; and they take turns, so there
+ * is never a gap.
+ */
+const SHEET = /* glsl */`
+attribute vec4 aDrop;         // three random numbers, and its turn
+uniform float uNow;
+uniform mat4 uAfter;
+uniform vec2 uPixel;
+varying vec2 vAt;
+varying vec3 vAge;            // 0 fresh to 1 gone, how thick, and how nearly it flies at the lens
+varying float vRange;
+${OFF_A_WHEEL}
+void main() {
+	int w = int( aWheel + 0.5 ); vec4 wheel = uWheelAt[ w ], run = uWheelRun[ w ];
+	float speed = length( run.xyz ), rear = step( 1.5, mod( aWheel, 4.0 ) );
+	gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 ); vAt = vec2( 0.0 ); vAge = vec3( 1.0, 0.0, 0.0 ); vRange = 1.0;
+	if ( speed < 6.0 || wheel.w < 0.02 ) return;
+	float life = clamp( 4.6 / speed, 0.055, 0.30 ), turn = uNow / life + aDrop.w, t = fract( turn );
+	vec4 r = fract( aDrop + floor( turn ) * vec4( 0.6180, 0.3820, 0.7549, 0.0 ) );
+	vec3 fwd = run.xyz / speed, out3 = vec3( - fwd.z, 0.0, fwd.x ) * run.w;
+	// Up the back of the tyre, or away under the floor, or flat along the road.
+	float flat_ = step( fract( aDrop.w * 10.0 ), 0.5 ), thrown = rear * ( 1.0 - flat_ );
+	float up = thrown > 0.5 ? mix( 0.16, 1.05, r.x * sqrt( r.x ) ) : mix( 0.01, 0.16, r.x ) * ( 1.0 - 0.7 * flat_ );
+	vec3 way = normalize( - fwd * cos( up ) + vec3( 0.0, sin( up ), 0.0 ) + out3 * ( thrown > 0.5 ? mix( - 0.30, 0.55, r.y ) : mix( - 0.06, 0.20, r.y ) ) );
+	float grown = 1.0 - ( 1.0 - t ) * ( 1.0 - t ), size = ( thrown > 0.5 ? mix( 0.7, 1.5, r.z ) : mix( 1.0, 2.5, r.z ) ) * mix( 0.6, 1.0, wheel.w );
+	vec3 from = wheel.xyz - fwd * ( mix( 0.02, 0.16, thrown ) + 0.55 * t * t ) + vec3( 0.0, 0.03 + 0.20 * sin( up ) + mix( 0.02, 0.10, thrown ) * t, 0.0 ) + out3 * ( r.z - 0.5 ) * 0.22;
+	vec3 to = from + way * size * mix( 0.35, 1.0, grown );
+	vec4 a = uAfter * vec4( from, 1.0 ), b = uAfter * vec4( to, 1.0 );
+	float near = shown( a.w );
+	if ( min( a.w, b.w ) < 0.8 || near <= 0.0 ) return;
+	vec2 p = a.xy / a.w, q = b.xy / b.w, line = ( q - p ) / uPixel;        // in pixels
+	float px = size * mix( 0.45, 1.0, grown ) * projectionMatrix[ 1 ][ 1 ] / ( uPixel.y * 0.5 * ( a.w + b.w ) ), len = length( line ), wide = px * mix( mix( 0.17, 0.075, flat_ ), 0.34, thrown );
+	vec2 dir = len > 0.5 ? line / len : vec2( 0.0, 1.0 );
+	// Flying at the lens it is seen end on, and is as long as it is broad.
+	float half_ = 0.5 * max( len, 1.5 * wide );
+	vec2 mid = 0.5 * ( p + q ) + ( dir * half_ * position.x * 2.0 + vec2( - dir.y, dir.x ) * wide * ( position.y * 2.0 - 1.0 ) ) * uPixel;
+	float deep = mix( a.w, b.w, position.x + 0.5 );
+	gl_Position = vec4( mid * deep, mix( a.z / a.w, b.z / b.w, position.x + 0.5 ) * deep, deep );
+	vRange = deep;
+	float pick = floor( fract( r.y * 7.13 + r.x * 3.7 ) * ${(COLUMNS * ROWS).toFixed(1)} ), column = mod( pick, ${COLUMNS.toFixed(1)} );
+	vec2 cell = vec2( position.x + 0.5, r.z > 0.5 ? position.y : 1.0 - position.y );
+	vAt = ( vec2( column, floor( pick / ${COLUMNS.toFixed(1)} ) ) + cell ) / vec2( ${COLUMNS.toFixed(1)}, ${ROWS.toFixed(1)} );
+	vAge = vec3( t, near * smoothstep( 0.0, 0.10, t ) * ( 1.0 - t * t ) * smoothstep( 0.02, 0.55, wheel.w ), 1.0 - clamp( len / max( px, 1.0 ), 0.0, 1.0 ) );
+}
+`;
+const SHEET_COLOUR = /* glsl */`
+uniform vec3 uTint;
+uniform float uStrength;
+uniform sampler2D tTorn;
+#ifdef SOFT
+uniform highp sampler2D tDepth;
+uniform vec2 uTexel;
+uniform vec2 uNearFar;
+#endif
+varying vec2 vAt;
+varying vec3 vAge;
+varying float vRange;
+void main() {
+	// Fresh from the tread it is white.
+	vec2 torn = texture2D( tTorn, vAt ).rg; vec3 tint = mix( uTint, vec3( 0.93, 0.94, 0.95 ), torn.r * ( 1.0 - vAge.x ) );
+	// The air eats it from its thin parts inward, until only drops are left. End
+	// on, one looks through the sheet, and it is mostly drops.
+	float a = clamp( ( torn.r - 0.55 * vAge.x ) * 1.5, 0.0, 1.0 ) * mix( 1.0, 0.55, vAge.z ) + torn.g * mix( 0.8, 1.2, vAge.z );
+	a = min( a, 1.0 ) * vAge.y * uStrength;
+	#ifdef SOFT
+		float z = texture2D( tDepth, gl_FragCoord.xy * uTexel ).x, behind = uNearFar.x * uNearFar.y / ( uNearFar.y - z * ( uNearFar.y - uNearFar.x ) );
+		a *= smoothstep( - 0.16, 0.06, behind - vRange );
+	#endif
+	if ( a < 0.004 ) discard;
+	gl_FragColor = vec4( tint * a, a );
 }
 `;
 const FRAGMENT = /* glsl */`
@@ -119,7 +209,7 @@ void main() {
 }
 `;
 
-export function createRainfall(soft) {
+export function createRainfall(renderer, soft) {
   const random = makeRandom('rainfall');
   const geometry = new THREE.InstancedBufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3));
@@ -147,11 +237,23 @@ export function createRainfall(soft) {
   thrownDrops.setAttribute('aWheel', new THREE.InstancedBufferAttribute(Float32Array.from({ length: thrownCount }, (_, i) => i % WHEELS), 1));
   thrownDrops.instanceCount = 0;
   const list = () => ({ value: Array.from({ length: WHEELS }, () => new THREE.Vector4()) });
-  const thrownUniforms = { ...uniforms, uWheelAt: list(), uWheelRun: list(), uStrength: { value: 0.75 } };
+  const thrownUniforms = { ...uniforms, uWheelAt: list(), uWheelRun: list(), uStrength: { value: 0.62 }, uFocus: { value: 0 } };
   const thrownOver = new THREE.ShaderMaterial({ ...common, uniforms: thrownUniforms, vertexShader: THROWN, name: 'thrown-drops', defines: { SOFT: '' }, depthTest: false });
   const thrownDirect = new THREE.ShaderMaterial({ ...common, uniforms: thrownUniforms, vertexShader: THROWN, name: 'thrown-drops-direct' });
   const thrown = new THREE.Mesh(thrownDrops, thrownOver);
   thrown.frustumCulled = false;
+
+  const sheets = new THREE.InstancedBufferGeometry(), sheetCount = WHEELS * SHEETS;
+  sheets.setAttribute('position', geometry.getAttribute('position').clone());
+  sheets.setIndex([0, 1, 2, 0, 2, 3]);
+  sheets.setAttribute('aDrop', new THREE.InstancedBufferAttribute(Float32Array.from({ length: sheetCount * 4 }, (_, i) => (i % 4 < 3 ? random() : ((i >> 2) % SHEETS + 0.5 * random()) / SHEETS)), 4));
+  sheets.setAttribute('aWheel', new THREE.InstancedBufferAttribute(Float32Array.from({ length: sheetCount }, (_, i) => Math.floor(i / SHEETS)), 1));
+  sheets.instanceCount = 0;
+  const torn = paintTorn(renderer), sheetUniforms = { ...thrownUniforms, tTorn: { value: torn }, uTint: { value: new THREE.Color(0.82, 0.84, 0.855) }, uStrength: { value: 0.72 } };
+  const sheetOver = new THREE.ShaderMaterial({ ...common, uniforms: sheetUniforms, vertexShader: SHEET, fragmentShader: SHEET_COLOUR, name: 'torn-water', defines: { SOFT: '' }, depthTest: false });
+  const sheetDirect = new THREE.ShaderMaterial({ ...common, uniforms: sheetUniforms, vertexShader: SHEET, fragmentShader: SHEET_COLOUR, name: 'torn-water-direct' });
+  const sheet = new THREE.Mesh(sheets, sheetOver);
+  sheet.frustumCulled = false;
 
   // The camera as it was last frame, one per camera for split screen.
   const before = new WeakMap();
@@ -159,8 +261,8 @@ export function createRainfall(soft) {
   const SHUTTER = 1 / 60;
 
   return {
-    streaks, thrown,
-    useDirect(on) { streaks.material = on ? direct : overFrame; thrown.material = on ? thrownDirect : thrownOver; },
+    streaks, thrown, sheet,
+    useDirect(on) { streaks.material = on ? direct : overFrame; thrown.material = on ? thrownDirect : thrownOver; sheet.material = on ? sheetDirect : sheetOver; },
     /** Where the wheels are this frame, and how much water each throws. `amountOf(car)` is 0 to 1. */
     follow(cars, amountOf) {
       let any = 0;
@@ -174,12 +276,12 @@ export function createRainfall(soft) {
         at.x = p.x; at.z = p.z;
         run.set(v.x, 0, v.z, side < 0 ? -1 : 1);
       }
-      thrownDrops.instanceCount = any ? thrownCount : 0;
+      thrownDrops.instanceCount = any ? thrownCount : 0; sheets.instanceCount = any * SHEETS;
     },
     /** Aim the box at a camera, and work out where that camera was a shutter ago. */
     aim(camera, now, width, height) {
       camera.getWorldDirection(ahead);
-      uniforms.uNow.value = now;
+      uniforms.uNow.value = now; thrownUniforms.uFocus.value = camera.userData.focus ?? 0;
       uniforms.uPixel.value.set(2 / width, 2 / height);
       uniforms.uCentre.value.copy(camera.position).addScaledVector(ahead, BOX.x * 0.42);
       uniforms.uCentre.value.y = camera.position.y + 1.5;
@@ -196,6 +298,6 @@ export function createRainfall(soft) {
       uniforms.uMoment.value = SHUTTER;
       if (!old || dt > 1e-4) before.set(camera, { now, position: camera.position.clone(), quaternion: camera.quaternion.clone() });
     },
-    dispose() { for (const part of [geometry, overFrame, direct, thrownDrops, thrownOver, thrownDirect]) part.dispose(); },
+    dispose() { for (const part of [geometry, overFrame, direct, thrownDrops, thrownOver, thrownDirect, sheets, sheetOver, sheetDirect, torn]) part.dispose(); },
   };
 }
