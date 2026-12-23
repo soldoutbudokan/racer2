@@ -109,8 +109,14 @@ if ( uWet > 0.0 ) {
 	// Where the tyres have swept it thin the stones stand clear of the water
 	// and scatter what a whole film would mirror.
 	wetFilm = mix( mix( mix( 0.72, 1.06, film ), 1.0, pool ), 0.46 + 0.56 * film, 0.8 * low );
-	// No road is quite flat: every couple of metres it leans a little more or less.
-	lean += toward * ( wetGrain * mix( 0.105, 0.055, film ) * ( 1.0 - 0.6 * low ) + ( texture2D( tStormNoise, wetAt.xz * 0.11 ).g - 0.5 ) * 0.045 );
+	// The more stones share a pixel the less is left of any one of them. Far off
+	// they only smear what is mirrored; and as those that lean away from the eye
+	// hide behind the rest, they smear it upward, to the sky over the trees.
+	float across1 = uPixel * range, told = pow( 1.0 + across1 * across1 / ( max( graze, 0.01 ) * 6e-4 ), - 0.42 );
+	// No road is quite flat. It is laid and worn lengthwise, so its hollows are
+	// many metres long and less than a lane wide.
+	float worn = 0.65 * texture2D( tStormNoise, vec2( off * 0.21 + 0.53, down * 0.0125 ) ).g + 0.35 * texture2D( tStormNoise, wetAt.xz * 0.11 ).g - 0.5;
+	lean += toward * ( wetGrain * told * mix( 0.105, 0.055, film ) * ( 1.0 - 0.6 * low ) + ( 1.0 - told ) * 0.030 * ( 1.0 - pool ) + worn * mix( 0.030, 0.050, told ) );
 	` : kind === 'paving' ? /* glsl */`
 	// Stone drains into its joints. What stays is a film that its pores break
 	// up, no two slabs lying quite level, and a puddle where some have sunk.

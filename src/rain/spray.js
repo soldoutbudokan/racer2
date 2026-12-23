@@ -33,7 +33,7 @@ float before( const in float away ) { return uFocus < 1.0 ? 1.0 : 0.08 + 0.92 * 
  */
 // Room for each kind, enough for four cars flat out: puffs are written round
 // and round, and a kind with a short life may not push out one with a long life.
-const ROOM = { jet: 1500, sheet: 1300, wake: 1100 }, CAPACITY = ROOM.jet + ROOM.sheet + ROOM.wake;
+const ROOM = { jet: 1500, sheet: 1300, wake: 1200 }, CAPACITY = ROOM.jet + ROOM.sheet + ROOM.wake;
 
 const VERTEX = /* glsl */`
 attribute vec4 aFrom;     // where it was born, and when
@@ -72,8 +72,9 @@ void main() {
 	float away = - mv.z;
 
 	float young = 1.0 - t;
-	float thick = aForm.z * pow( aForm.x / size, 1.05 );
-	thick *= smoothstep( 0.0, 0.06, t ) * pow( young, 1.7 );
+	float cloud = smoothstep( 1.2, 1.8, aForm.y );        // 1: the car's wake, 0: from a tyre
+	float thick = aForm.z * pow( aForm.x / size, mix( 1.05, 0.80, cloud ) );
+	thick *= smoothstep( 0.0, 0.06, t ) * pow( young, mix( 1.7, 1.25, cloud ) );
 	// Never a wall right at the lens, nor between the chase camera and its car.
 	thick *= smoothstep( 1.4, 7.0 + 2.5 * step( 1.6, aForm.y ), away );
 	thick *= before( away );
@@ -87,6 +88,9 @@ void main() {
 	float side = length( flight.xy );
 	vec2 axis = side > 1e-3 ? flight.xy / side : vec2( 1.0, 0.0 );
 	float fine = 1.0 - smoothstep( 0.55, 1.5, size );
+	// Seen from behind, what the tyres throw all lies in one line of sight. Taken
+	// for what it weighs it would hide the car behind a ball of white.
+	thick *= mix( mix( 0.34, 1.0, side ), 1.0, cloud );
 	float stretch = min( pace * ( 0.035 + 0.035 * fine ), 1.8 + 0.7 * fine ) * young * young;
 	vec3 reach = ( vec3( axis * vAt.x + vec2( - axis.y, axis.x ) * vAt.y, 0.0 ) + flight * vAt.x * stretch ) * size;
 	mv.xyz += reach;
@@ -105,7 +109,7 @@ void main() {
 	// The cloud lights a plume from above. Low down, the car and the rest of the
 	// plume stand in the way of most of it.
 	// Fresh off the tyre it is still water, not mist, and whiter.
-	vec3 light = uSky * mix( 0.36 + 0.74 * smoothstep( - 0.4, 3.8, here.y ), 1.12, fine * young ) * ( 0.94 + 0.12 * aForm.w );
+	vec3 light = uSky * mix( 0.36 + 0.68 * smoothstep( - 0.4, 3.8, here.y ), 1.08, fine * young * side ) * ( 0.94 + 0.12 * aForm.w );
 	float most = 0.0;
 	vec3 mostly = vec3( 0.0 );
 	vFromLamp = vec3( 0.0 ); vLampLight = vec3( 0.0 );
@@ -375,13 +379,13 @@ export function createSpray(soft) {
       const ago = trail.wake / speed;
       trail.side = -trail.side;
       const far = trail.far - trail.wake, tongue = 0.62 * gust(far, 4.7) + 0.38 * gust(far + 200, 12.3), body = 0.55 * gust(far + 500, 7.9) + 0.45 * gust(far + 700, 21);
-      const across = trail.side * between(0.05, 0.95) + 1.1 * (gust(far + 900, 6.1) - 0.5), back = between(1.9, 3.0);
+      const across = trail.side * between(0.05, 1.05) + 1.1 * (gust(far + 900, 6.1) - 0.5), back = between(1.9, 3.0);
       const keep = between(0.16, 0.42);
       puff(wakes,
         position.x - v.x * ago - ahead.x * back + right.x * across, between(0.25, 0.8),
         position.z - v.z * ago - ahead.z * back + right.z * across, now - ago,
-        v.x * keep + right.x * across * 1.1, (0.6 + 5.6 * tongue) * between(0.75, 1.25) * (0.3 + amount * 0.7) * lift, v.z * keep + right.z * across * 1.1,
-        between(1.7, 3.0), between(0.55, 0.95), between(1.9, 3.4), (0.38 + 0.42 * body) * amount * surge);
+        v.x * keep + right.x * across * 2.6, (0.6 + 5.6 * tongue) * between(0.75, 1.25) * (0.3 + amount * 0.7) * lift, v.z * keep + right.z * across * 2.6,
+        between(1.9, 3.3), between(0.55, 0.95), between(2.1, 3.8), (0.38 + 0.42 * body) * amount * surge);
     }
   }
 
