@@ -880,6 +880,7 @@ function disposeGhost(ctx) {
 
 const fixedDt = 1 / 120;
 let acc = 0;
+const between = new THREE.Vector3();
 
 function tick(ctx, dt, now) {
   acc += dt;
@@ -1021,7 +1022,11 @@ function tick(ctx, dt, now) {
   }
 
   const watched = ctx.cars[ctx.primaryPlayerIdx], deep = ctx.mode !== 'two-player' && ctx.graphics.preset !== 'performance';
-  ctx.weather.update(dt, allCars, (car) => sprayScale(ctx, car), { deep, followed: deep && watched?.chase?.getMode() !== TV ? watched.car : null });
+  ctx.weather.update(dt, allCars, (car) => sprayScale(ctx, car), {
+    deep, followed: deep && watched?.chase?.getMode() !== TV ? watched.car : null,
+    // The road that fills the picture lies between the camera and its car.
+    place: watched ? placeOnLap(ctx.track, between.lerpVectors(ctx.camera.position, watched.car.pose.position, 0.5)) : 0,
+  });
 
   // Keep the tight shadow frustum on the primary car, led up the road the
   // camera is looking along; television looks at the car itself. Split screen

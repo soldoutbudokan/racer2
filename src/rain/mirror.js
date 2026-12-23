@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { measurePixel } from '../scenery/thin.js';
+import { around } from '../carModels/lacquer.js';
+import { skyline, STEEPEST } from '../skyline.js';
 import { storm, wet, STORM_SKY_GLSL } from './shared.js';
 
 /**
@@ -10,7 +12,8 @@ import { storm, wet, STORM_SKY_GLSL } from './shared.js';
  * screen, higher up. So scenery is not drawn twice: once the frame holds it
  * (see `barrier` in index.js), a half-size pass follows the reflected ray of
  * each road pixel up the screen through the depth buffer until it meets
- * something, and falls back on the rain cloud where it meets nothing.
+ * something. Where it leaves the picture first, what stands round that part of
+ * the lap is looked up (skyline.js), and over it is the rain cloud.
  *
  * The cars are what one looks at, and the road sees parts of them that the
  * screen does not: their floors, the far side of a wheel. They are drawn once
@@ -43,7 +46,10 @@ uniform highp sampler2D tCarsDepth;
 uniform mat4 uViewProjection;
 uniform vec2 uNearFar;
 uniform float uSprayOn;
-uniform float uWetHigh;
+uniform sampler2D tSkyline;
+uniform vec2 uStandLight;
+uniform float uWetPlace;
+uniform float uFocus;
 varying vec3 vWorld;
 ${STORM_SKY_GLSL}
 
@@ -111,12 +117,14 @@ void main() {
 		was = behind;
 		last = along;
 	}
-	// Where the frame has nothing to say: the cloud, and near the ground the
-	// dark band of what stands round any circuit.
-	vec3 sky = stormSky( ray, 0.6 );
-	vec3 round_ = sky * mix( 0.42, 1.0, smoothstep( 0.15 * uWetHigh, uWetHigh, ray.y ) );
-	vec3 seen = round_;
-	float reach = 1.0;
+	// Where the frame has nothing to say: what stands on this side of this part
+	// of the lap, and the cloud over it.
+	float level = max( length( ray.xz ), 1e-3 ), climb = ray.y / level;
+	vec4 stands = textureLod( tSkyline, vec2( atan( ray.z, ray.x ) * 0.15915494, uWetPlace ), 1.0 );
+	vec3 stand = stands.rgb * stands.rgb * ( uStandLight.x + uStandLight.y );
+	float top = stands.a * ${STEEPEST.toFixed(1)}, open = smoothstep( top - 0.04, top + 0.03, climb );
+	vec3 sky = stormSky( ray, 0.6 ), round_ = mix( stand, sky, open ), seen = round_;
+	float reach = 1.0, sprayed = 1.0;
 	vec2 uvEnd = ( from + path * limit ) * 0.5 + 0.5;
 	if ( hit >= 0.0 ) {
 		uvEnd = ( from + path * hit ) * 0.5 + 0.5;
@@ -127,12 +135,11 @@ void main() {
 		// The further past the edge, the less that is worth.
 		seen = mix( seen, round_, 0.75 * smoothstep( 0.04, 0.30, max( - uvEnd.x, uvEnd.x - 1.0 ) ) );
 	} else {
-		// Lost sight of, or gone off the picture, before it met anything. What
-		// hid it or stands at the edge there is likely to go on: a wood, a street
-		// of houses, a stand with its roof cut off. The further on it would have
-		// had to go to meet that, the likelier the sky; and behind a mere beam
-		// or a post there is nothing but sky. Asked of a stretch of the edge, so
-		// that a flag or a post that touches it does not fill the road.
+		// Lost sight of, or gone off the picture, before it met anything. If the
+		// ray stays under the skyline, what hid it or stands at the edge there is
+		// likely to go on: a wood, a street of houses, a stand with its roof cut
+		// off. Asked of a stretch of the edge, so that a flag or a post that
+		// touches it does not fill the road.
 		vec4 found = vec4( 0.0 );
 		vec2 edge = uvEnd.y > 0.99 ? vec2( 0.022, 0.0 ) : vec2( 0.0, 0.03 );
 		for ( int k = - 2; k <= 2; k ++ ) {
@@ -148,7 +155,10 @@ void main() {
 			guess *= smoothstep( 0.4, 1.6, high );
 			found += vec4( min( texture2D( tScene, uv ).rgb, vec3( 1.6 ) ), 1.0 ) * guess;
 		}
-		seen = found.rgb * 0.2 + round_ * ( 1.0 - 0.2 * found.a );
+		seen = mix( mix( stand, found.rgb / max( found.a, 1e-3 ), min( 0.35 * found.a, 1.0 ) ), sky, open );
+		// Spray at the edge of the picture goes on past it, but not for ever.
+		float here = max( 1.0 / mix( near, far, limit ), uFocus );
+		sprayed = 1.0 - smoothstep( 1.5, 5.5, climb * ( here - a.w ) );
 	}
 	// The cars' own picture is this one upside down.
 	vec2 low = gl_FragCoord.xy * uTexel; low.y = 1.0 - low.y;
@@ -167,7 +177,7 @@ void main() {
 	}
 	if ( uSprayOn > 0.5 ) {
 		// Last frame's spray stands between the road and whatever was hit.
-		vec4 mist = texture2D( tSpray, clamp( uvEnd, 0.0, 0.995 ) );
+		vec4 mist = texture2D( tSpray, clamp( uvEnd, 0.0, 0.995 ) ) * sprayed;
 		seen = seen * exp( - mist.a ) + mist.rgb * ( mist.a > 1e-3 ? ( 1.0 - exp( - mist.a ) ) / mist.a : 0.0 );
 	}
 	gl_FragColor = vec4( seen, max( reach, 0.004 ) );
@@ -225,7 +235,7 @@ export function createMirror() {
       tCars: { value: below.texture }, tCarsDepth: { value: below.depthTexture },
       uSprayOn: { value: 0 }, uTexel: { value: new THREE.Vector2() },
       uViewProjection: { value: new THREE.Matrix4() },
-      uNearFar: { value: new THREE.Vector2() }, uWetHigh: wet.uWetHigh,
+      uNearFar: { value: new THREE.Vector2() }, uFocus: { value: 0 }, uWetPlace: wet.uWetPlace, tSkyline: skyline, uStandLight: around.uStandLight,
       ...storm,
     },
   });
@@ -276,7 +286,7 @@ export function createMirror() {
       u.tDepth.value = from.depthTexture;
       u.tSpray.value = spray ?? null;
       u.uSprayOn.value = spray ? 1 : 0;
-      u.uNearFar.value.set(camera.near, camera.far);
+      u.uNearFar.value.set(camera.near, camera.far); u.uFocus.value = camera.userData.focus ?? 0;
       u.uViewProjection.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       const P = camera.projectionMatrix.elements;
       wet.uWetFocal.value.set(P[0] / 2, P[5] / 2);

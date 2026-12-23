@@ -108,7 +108,7 @@ if ( uWet > 0.0 ) {
 	lean *= mix( 0.36, 0.17, film ) * ( 1.0 - pool );
 	// Where the tyres have swept it thin the stones stand clear of the water
 	// and scatter what a whole film would mirror.
-	wetFilm = mix( mix( mix( 0.72, 1.06, film ), 1.0, pool ), 0.86 + 0.16 * film, 0.78 * low );
+	wetFilm = mix( mix( mix( 0.72, 1.06, film ), 1.0, pool ), 0.46 + 0.56 * film, 0.8 * low );
 	// No road is quite flat: every couple of metres it leans a little more or less.
 	lean += toward * ( wetGrain * mix( 0.105, 0.055, film ) * ( 1.0 - 0.6 * low ) + ( texture2D( tStormNoise, wetAt.xz * 0.11 ).g - 0.5 ) * 0.045 );
 	` : kind === 'paving' ? /* glsl */`
@@ -158,7 +158,11 @@ if ( uWet > 0.0 ) {
 	vec2 fwd = normalize( toEye.xz + 1e-5 );
 	float along = dot( wetTilt, fwd ), across = dot( wetTilt, vec2( fwd.y, - fwd.x ) );
 	float graze = clamp( toEye.y, 0.012, 1.0 );
-	float facing = clamp( ( graze + along * sqrt( 1.0 - graze * graze ) ) / sqrt( 1.0 + dot( wetTilt, wetTilt ) ), 0.0, 1.0 );
+	// The lower it is seen, the more of what shows are the sides of stones and
+	// ripples that lean toward the eye: not even a flooded road is a whole
+	// mirror at two degrees.
+	float leaning = 0.075 * ( 1.0 - 0.6 * wetGloss ) * exp( - 9.0 * graze );
+	float facing = clamp( ( graze + leaning + along * sqrt( 1.0 - graze * graze ) ) / sqrt( 1.0 + dot( wetTilt, wetTilt ) ), 0.0, 1.0 );
 	// A little more than clear still water gives back: the film is full of
 	// bubbles, oil and small waves that turn it toward the bright horizon.
 	float fresnel = 0.034 + 0.966 * pow( 1.0 - facing, 4.2 );
@@ -183,7 +187,7 @@ if ( uWet > 0.0 ) {
 	} else {
 		// No mirror: the sky, over a dark band where trees and stands would be.
 		vec3 up = reflect( - toEye, normalize( vec3( wetTilt.x, 1.0, wetTilt.y ) ) );
-		seen = stormLight( up ) * mix( 0.38, 1.0, smoothstep( 0.19 * uWetHigh, uWetHigh, up.y ) );
+		seen = stormLight( up ) * mix( 0.12, 1.0, smoothstep( 0.19 * uWetHigh, uWetHigh, up.y ) );
 	}
 	// Lamps: the highlight of a small light on rippled water. The ripples lean
 	// every way alike, but at a low angle a small lean toward or away from the
@@ -208,7 +212,7 @@ if ( uWet > 0.0 ) {
 		float spread = mix( 0.0026, 0.0004, wetGloss );
 		seen += uLampGlow[ i ].rgb * carry * exp( - 0.5 * ( lean * lean / ( spread + 0.16 * wide * wide ) + off * off / ( 0.18 * spread + 0.11 * wide * wide ) ) + 2.0 * wetGrain - 0.25 ) / ( 1.0 + 0.045 * d * d );
 	}
-	reflectedLight.indirectSpecular = seen * fresnel * wetFilm + uStormLow * 0.9 * wetCrown;
+	reflectedLight.indirectSpecular = seen * fresnel * wetFilm + uStormLow * 0.55 * wetCrown;
 	// What stands clear of the film shows as it is, however low it is seen: the
 	// beads in white paint, the tops of the stones.
 	float under = 1.0 - fresnel * min( wetFilm, 1.0 );
