@@ -104,18 +104,20 @@ function railMaterial() {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { tNoise: { value: rainNoise() }, uWet: wet.uWet });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 rail, paint;\nvarying vec4 vRail, vPaint;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRail = rail; vPaint = paint;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 rail, paint;\nvarying vec2 vRail;\nflat varying vec2 vSheet; flat varying vec4 vPaint;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRail = rail.xy; vSheet = rail.zw; vPaint = paint;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', /* glsl */`#include <common>
-varying vec4 vRail, vPaint;
+varying vec2 vRail;
+flat varying vec2 vSheet;       // its number and its length: drawn from by chance, so they must not be interpolated
+flat varying vec4 vPaint;
 uniform sampler2D tNoise;
 uniform float uWet;
 float railRise = 0.0, railRough = 0.0;      // how the pressing leans here, and how dull the sheet is
 float railHash( const in float n ) { return fract( sin( n * 91.345 ) * 47453.55 ); }`)
       .replace('#include <map_fragment>', /* glsl */`{
 	float kind = floor( vPaint.a * 4.0 ), worn = ( vPaint.a * 4.0 - kind - 0.05 ) / 0.9;
-	vec2 at = vRail.xy, px = vec2( length( vec2( dFdx( at.x ), dFdy( at.x ) ) ), length( vec2( dFdx( at.y ), dFdy( at.y ) ) ) );
+	vec2 at = vRail, px = vec2( length( vec2( dFdx( at.x ), dFdy( at.x ) ) ), length( vec2( dFdx( at.y ), dFdy( at.y ) ) ) );
 	float size = max( px.x, px.y );
 	if ( kind < 1.5 ) {
 		// ---- the sheet ----
@@ -124,8 +126,8 @@ float railHash( const in float n ) { return fract( sin( n * 91.345 ) * 47453.55 
 		// Under cloud light comes from every side, and off the wet ground too.
 		railRise = sin( turn ) * ${(DEEP * Math.PI / WAVE).toFixed(4)} * sharp * ( 1.0 - 0.42 * uWet );
 		// The sheet before this one laps over it, as far as the edge.
-		float lap = 0.13, from = at.x < 0.5 * vRail.w ? at.x : at.x - vRail.w;
-		float own = at.x < lap ? vRail.z - 1.0 : vRail.z, a = railHash( own ), b = railHash( own + 0.37 );
+		float lap = 0.13, from = at.x < 0.5 * vSheet.y ? at.x : at.x - vSheet.y;
+		float own = at.x < lap ? vSheet.x - 1.0 : vSheet.x, a = railHash( own ), b = railHash( own + 0.37 );
 		vec2 spot = vec2( at.x * 0.23 + own * 0.618, at.y * 0.31 + own * 0.271 );
 		vec4 broad = texture2D( tNoise, spot ), close = texture2D( tNoise, spot * 5.3 );
 		// Rain has washed it in runs, straight down.
@@ -166,12 +168,12 @@ float railHash( const in float n ) { return fract( sin( n * 91.345 ) * 47453.55 
 		colour = mix( colour, vec3( 0.20, 0.095, 0.042 ), 0.42 * weeps * sharp );
 		diffuseColor.rgb = colour;
 	} else if ( kind < 2.5 ) {
-		float runs = texture2D( tNoise, vec2( at.x * 1.7 + vRail.z * 0.37, at.y * 0.21 + vRail.z * 0.11 ) ).g;
-		diffuseColor.rgb = vec3( 0.20, 0.205, 0.21 ) * ( 0.62 + 0.75 * runs ) * ( 0.85 + 0.3 * railHash( vRail.z + 0.71 ) );
+		float runs = texture2D( tNoise, vec2( at.x * 1.7 + vSheet.x * 0.37, at.y * 0.21 + vSheet.x * 0.11 ) ).g;
+		diffuseColor.rgb = vec3( 0.20, 0.205, 0.21 ) * ( 0.62 + 0.75 * runs ) * ( 0.85 + 0.3 * railHash( vSheet.x + 0.71 ) );
 		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.17, 0.145, 0.115 ), 0.7 * exp( - max( at.y, 0.0 ) * 6.0 ) );
 	} else {
 		// Larch, gone grey where the weather gets at it.
-		float grain = texture2D( tNoise, vec2( at.x * 3.1 + vRail.z * 0.37, at.y * 0.17 + vRail.z * 0.13 ) ).r, old = railHash( vRail.z + 0.17 );
+		float grain = texture2D( tNoise, vec2( at.x * 3.1 + vSheet.x * 0.37, at.y * 0.17 + vSheet.x * 0.13 ) ).r, old = railHash( vSheet.x + 0.17 );
 		diffuseColor.rgb = mix( vec3( 0.205, 0.140, 0.088 ), vec3( 0.235, 0.215, 0.190 ), 0.35 + 0.5 * old ) * ( 0.48 + 1.05 * grain );
 		diffuseColor.rgb *= mix( 1.0, 0.55, exp( - max( at.y, 0.0 ) * 7.0 ) );
 		railRough = 0.32;
