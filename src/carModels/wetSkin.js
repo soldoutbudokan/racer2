@@ -4,9 +4,10 @@ import * as THREE from 'three';
  * Rain on a car. Water stands in beads on what faces up, runs back in threads
  * down the sides, and makes the glass pale, except where a wiper has been.
  *
- * Close to, each bead tilts what the skin mirrors. Farther off a bead is less
- * than a pixel, and what is left of a thousand of them is a grain and a paler
- * colour, for each shows the sky somewhere.
+ * Close to, each bead tilts what the skin mirrors. From a few metres off a bead
+ * is less than a pixel, and what is left is what a photograph of a wet car
+ * shows: a smooth clear coat, a little paler, with the water drawn out along it
+ * in soft sheets. No grain: that reads as orange peel.
  */
 
 /** Wiper strokes: radians a second, and how far the blades are lifted off the glass, m. */
@@ -65,13 +66,13 @@ vec4 dice( const in vec2 p ) { vec4 q = fract( p.xyxy * vec4( 0.1031, 0.1030, 0.
 // another, or from farther off they would show. xy: which way it tilts the
 // skin; z: whether one is there.
 vec3 bead( const in vec2 q, const in float cell, const in float wide, const in float much ) {
-	float near = 1.0 - smoothstep( 0.16, 0.40, wide / cell );
+	float near = 1.0 - smoothstep( 0.10, 0.24, wide / cell );
 	if ( near <= 0.0 ) return vec3( 0.0 );
 	vec2 g = mat2( 0.829, 0.559, - 0.559, 0.829 ) * q / cell; g.x += 7.31 * fract( floor( g.y ) * 0.61803 );
 	vec2 id = floor( g ); vec4 h = dice( id + 11.0 );
 	float life = uStormTime * ( 0.16 + 0.22 * h.x ) + h.y, age = fract( life ); h = dice( id + 7.0 * mod( floor( life ), 61.0 ) );
 	if ( h.w > much ) return vec3( 0.0 );
-	float r = mix( 0.13, 0.42, h.z * h.z ) * min( 1.0, age * 5.0 ), soft = wide / ( cell * r );
+	float r = mix( 0.11, 0.36, h.z * h.z * h.z ) * min( 1.0, age * 5.0 ), soft = wide / ( cell * r );
 	if ( r < 0.01 ) return vec3( 0.0 );       // it has only just landed
 	vec2 d = ( g - id - 0.5 - ( h.xy - 0.5 ) * ( 1.0 - 2.0 * r ) ) / r;
 	// One smaller than the pixel tilts only its share of it.
@@ -85,12 +86,15 @@ vec4 rainedOn( const in vec3 n, const in float much, const in float gone ) {
 	vec3 a = abs( n ); float wide = uPixel * gone / max( 0.3, max( a.x, max( a.y, a.z ) ) ), up = smoothstep( 0.10, 0.80, n.y );
 	bool above = a.y >= max( a.x, a.z ), side = ! above && a.x > a.z;
 	vec2 q = above ? vCarAt.xz : side ? vCarAt.zy : vCarAt.xy;
-	vec3 lie = bead( q, 0.027, wide, 0.85 * much ); if ( lie.z < 0.5 ) lie += bead( q + 3.3, 0.013, wide, 0.9 * much );
+	vec3 lie = bead( q, 0.029, wide, 0.70 * much ); if ( lie.z < 0.5 ) lie += bead( q + 3.3, 0.013, wide, 0.75 * much );
 	// Threads of it run back along the sides, and down.
 	vec2 run = vec2( ( side ? vCarAt.z : vCarAt.y ) * 0.55 + uStormTime * 0.45, ( side ? vCarAt.y : vCarAt.x ) * 5.5 - ( side ? vCarAt.z * 1.1 : 0.0 ) );
 	float thread = ( 1.0 - up ) * smoothstep( 0.52, 0.86, texture2D( tStormNoise, run ).b ) * ( 1.0 - 0.75 * smoothstep( 0.0025, 0.007, wide ) );
-	lie.y += thread * 0.30 * sin( run.y * 90.0 );
-	float grit = texture2D( tStormNoise, q * 3.1 ).a, pale = much * ( 0.30 + 0.70 * up ) * mix( 0.80, 0.58 + 0.80 * grit * grit, 1.0 - smoothstep( 0.006, 0.020, wide ) ) + 0.30 * thread * much;
+	lie.y += thread * 0.18 * sin( run.y * 90.0 );
+	// The rest of it slides back, or down, in sheets.
+	vec2 flow = above ? vCarAt.xz : side ? vCarAt.yz : vCarAt.xy;
+	float sheet = texture2D( tStormNoise, vec2( flow.x * 2.3 + 0.13 * flow.y, flow.y * 0.27 + uStormTime * 0.16 ) ).r;
+	float pale = much * ( 0.30 + 0.70 * up ) * ( 0.35 + 0.90 * sheet ) + 0.30 * thread * much;
 	vec3 tilt = above ? vec3( lie.x, 0.0, lie.y ) : side ? vec3( 0.0, lie.y, lie.x ) : vec3( lie.xy, 0.0 );
 	return vec4( tilt, pale );
 }

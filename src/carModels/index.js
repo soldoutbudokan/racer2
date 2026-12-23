@@ -75,6 +75,7 @@ function sheetOf(key, color, size) {
  *   shadow       the dark under the car, to be laid on the road
  *   brakeLights  a mesh with a material of its own; _brakeLevel drives it
  *   lamps        { head, tail }, lists of { at, radius } in root's frame
+ *   closed       whether it has a cabin
  *   place(t)     where on the lap it is, 0 to 1, for what its paint mirrors
  * `sheet` is the size of the livery in pixels.
  */
@@ -108,7 +109,7 @@ export function buildVisualCar(archetypeKey = 'gt', bodyColor = 0xc8161d, { hubL
   const lamps = Object.fromEntries(Object.entries(made.lamps).map(([kind, list]) => [kind, list.map(({ at, radius }) => ({ at: new THREE.Vector3(at[0], at[1] + body.position.y, at[2]), radius }))]));
   const wheels = [1, -1, 1, -1].map((side) => buildWheel(LOOK.wheel, side));
   return {
-    root, shadow, lamps, wheels,
+    root, shadow, lamps, wheels, closed: !!made.wiper,
     brakeLights: meshes.tail,
     _brakeLevel: 0,
     place(t) { place.uPlace.value = t; },

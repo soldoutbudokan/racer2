@@ -218,7 +218,7 @@ if ( uWet > 0.0 ) {
 		float spread = mix( 0.0026, 0.0004, wetGloss );
 		seen += uLampGlow[ i ].rgb * carry * exp( - 0.5 * ( lean * lean / ( spread + 0.16 * wide * wide ) + off * off / ( 0.18 * spread + 0.11 * wide * wide ) ) + 2.0 * wetGrain - 0.25 ) / ( 1.0 + 0.045 * d * d );
 	}
-	reflectedLight.indirectSpecular = seen * fresnel * wetFilm + uStormLow * 0.55 * wetCrown;
+	reflectedLight.indirectSpecular = seen * fresnel * wetFilm + uStormLow * 0.42 * wetCrown;
 	// What stands clear of the film shows as it is, however low it is seen: the
 	// beads in white paint, the tops of the stones.
 	float under = 1.0 - fresnel * min( wetFilm, 1.0 );

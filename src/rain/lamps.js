@@ -14,13 +14,15 @@ attribute vec4 aLamp;       // world position, size
 attribute vec4 aTint;       // colour on the screen, strength
 varying vec2 vAt;
 varying vec3 vTint;
-varying float vRange;
+varying float vRange, vCore;
 void main() {
 	vec4 mv = viewMatrix * vec4( aLamp.xyz, 1.0 );
 	float away = - mv.z;
 	// Never smaller than a couple of pixels, or it would twinkle far away.
 	float size = max( aLamp.w, away * 0.0032 / projectionMatrix[ 1 ][ 1 ] * 1.6 );
 	vAt = position.xy;
+	// Near enough, the lamp shows its own lens; a ball of light there looks stuck on.
+	vCore = mix( 1.5, 0.22, smoothstep( 0.0018, 0.0065, aLamp.w * 0.1 * projectionMatrix[ 1 ][ 1 ] / away ) );
 	vTint = aTint.rgb * aTint.a * min( 1.0, aLamp.w / size );
 	// Drawn a little in front of the lamp, clear of the bodywork round it.
 	mv.xyz *= ( away - 0.35 ) / away;
@@ -37,12 +39,12 @@ uniform vec2 uNearFar;
 #endif
 varying vec2 vAt;
 varying vec3 vTint;
-varying float vRange;
+varying float vRange, vCore;
 void main() {
 	float r = length( vAt );
 	if ( r > 1.0 ) discard;
 	// A hot core no bigger than the lamp and a thin skirt, for the air is wet.
-	float glow = 1.5 * exp( - r * r * 90.0 ) + 0.018 / ( r * r + 0.05 ) - 0.0171;
+	float glow = vCore * exp( - r * r * 90.0 ) + 0.018 / ( r * r + 0.05 ) - 0.0171;
 	#ifdef SOFT
 		float z = texture2D( tDepth, gl_FragCoord.xy * uTexel ).x;
 		float behind = uNearFar.x * uNearFar.y / ( uNearFar.y - z * ( uNearFar.y - uNearFar.x ) );
@@ -77,21 +79,25 @@ export function createLamps(soft) {
 
   const at = new THREE.Vector3(), aim = new THREE.Vector3(), eye = new THREE.Vector3(), found = [];
 
-  // Is a car's body between the lamp and the camera? Its box is slid along the
-  // line of sight in the car's own frame. (A lamp's own car needs no test: a
-  // lamp that faces the camera is on the near side of it.)
+  // Is a car's body or its cabin between the lamp and the camera? Each is a box
+  // that the line of sight runs through or misses, in the car's own frame. (A
+  // lamp's own car needs no test: a lamp that faces the camera is on the near
+  // side of it.)
   const inverse = new THREE.Quaternion(), a = new THREE.Vector3(), b = new THREE.Vector3();
-  const HALF = new THREE.Vector3(0.86, 0.52, 2.0);
+  const BODY = { x: [-0.86, 0.86], y: [-0.40, 0.64], z: [-2.0, 2.0] }, CABIN = { x: [-0.58, 0.58], y: [0.5, 0.84], z: [-1.25, 0.65] };
   function hidden(car, from, to) {
     const { position, quaternion } = car.pose;
     inverse.copy(quaternion).invert();
     a.copy(from).sub(position).applyQuaternion(inverse);
     b.copy(to).sub(position).applyQuaternion(inverse);
+    return through(BODY) || (car.visual.closed && through(CABIN));
+  }
+  function through(box) {
     let enter = 0, leave = 1;
-    for (const k of ['x', 'y', 'z']) {
-      const d = b[k] - a[k], centre = k === 'y' ? 0.12 : 0;
-      if (Math.abs(d) < 1e-6) { if (Math.abs(a[k] - centre) > HALF[k]) return false; continue; }
-      const p = (centre - HALF[k] - a[k]) / d, q = (centre + HALF[k] - a[k]) / d;
+    for (const k in box) {
+      const d = b[k] - a[k], [low, high] = box[k];
+      if (Math.abs(d) < 1e-6) { if (a[k] < low || a[k] > high) return false; continue; }
+      const p = (low - a[k]) / d, q = (high - a[k]) / d;
       enter = Math.max(enter, Math.min(p, q)); leave = Math.min(leave, Math.max(p, q));
     }
     return enter < leave;

@@ -119,11 +119,11 @@ export function paintMaterial(map, place, flake = 0) {
 	vec4 rained = vec4( 0.0 );
 	if ( uWet > 0.0 && ! within ) { rained = rainedOn( normalize( vCarN ), 1.0, length( vViewPosition ) );
 		// A bead is a lens: the side toward you gathers the light, the far side has none.
-		vec3 lean = tilted( rained.xyz ); clearcoatNormal = normalize( clearcoatNormal + lean * 0.30 ); diffuseColor.rgb *= 1.0 + 0.42 * dot( lean, normalize( vViewPosition ) ); }`)
+		vec3 lean = tilted( rained.xyz ); clearcoatNormal = normalize( clearcoatNormal + lean * 0.42 ); diffuseColor.rgb *= 1.0 + 0.45 * dot( lean, normalize( vViewPosition ) ); }`)
       .replace('#include <opaque_fragment>', /* glsl */`
 	if ( uWet > 0.0 ) {
 		float edge = 1.0 - saturate( dot( nonPerturbedNormal, normalize( vViewPosition ) ) );
-		outgoingLight += mix( uStormHigh, uStormLow, 0.7 ) * rained.w * ( 0.07 + 0.16 * edge * edge * edge );
+		outgoingLight += mix( uStormHigh, uStormLow, 0.7 ) * rained.w * ( 0.05 + 0.13 * edge * edge * edge );
 	}
 	#include <opaque_fragment>`)
       .replace('#include <lights_physical_fragment>', /* glsl */`#include <lights_physical_fragment>

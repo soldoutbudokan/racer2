@@ -81,13 +81,14 @@ void main() {
 	float gap = max( ${STEP.toFixed(2)}, ( t1 - t0 ) / ${STEPS.toFixed(1)} ), t = t0 + gap * fract( 0.5 * float( cell.x ) + 0.75 * float( cell.y ) + 0.618034 * uGrow.y );
 	// A car in the picture throws its spray like any other, except over the one
 	// the camera is trained on: that is a gap in it, two metres to either side.
-	float aside = uFocus < 1.0 ? 0.0 : 0.8 * uSubject.w * smoothstep( 1.8, 5.0, length( cross( way, uSubject.xyz - cameraPosition ) ) );
+	// What has only just left the tyres is low and stays in the gap too.
+	float shown = uFocus < 1.0 ? 0.0 : 0.8 * uSubject.w, aside = shown * smoothstep( 1.8, 5.0, length( cross( way, uSubject.xyz - cameraPosition ) ) );
 	vec3 light = vec3( 0.0 ); float thick = 0.0;
 	for ( int i = 0; i < ${STEPS}; i ++, t += gap ) {
 		if ( t > t1 ) break;
 		vec3 p = from + dir * t; float high, much = water( p, high );
 		if ( much <= 0.0 ) continue;
-		much *= gap * smoothstep( 0.8, 5.0, t ) * max( aside, before( t ) );
+		much *= gap * smoothstep( 0.8, 5.0, t ) * max( max( aside, shown * smoothstep( 3.6, 1.0, p.z ) ), before( t ) );
 		// Lit by the cloud, from above: less further down in it, and close behind the car.
 		vec3 lit = uSky * mix( 0.50, 1.0, smoothstep( 0.0, 1.1, high ) ) * mix( 0.70, 1.0, smoothstep( 0.2, 2.4, p.z ) );
 		for ( int k = 0; k < ${GLOWS}; k ++ ) { vec3 off = p - uGlowAt[ k ].xyz; float d2 = dot( off, off ); lit += vec3( 1.0, 0.045, 0.03 ) * uGlowAt[ k ].w * ( exp( - 4.0 * d2 ) / ( d2 + 0.05 ) + uWarm * exp( - 0.9 * d2 ) / ( d2 + 0.30 ) ); }
