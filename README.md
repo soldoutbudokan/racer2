@@ -24,40 +24,49 @@ Then open the URL Vite prints (defaults to <http://localhost:5173>).
 
 ## Graphics
 
-**Auto** is the default. It starts with Balanced detail, then lowers rendering
-quality after sustained slow frames. Performance, Balanced and High can also
-be selected in the menu; the choice is remembered. All modes retain the same
-cars, track layouts, collision surfaces and driving physics.
+Nothing is downloaded: every car, tree, cloud, shop sign and texture is worked
+out in code when the page loads.
 
-Performance skips post-processing and caps the scene at 0.92 million pixels;
-it and split-screen rely on the canvas's hardware MSAA for edges.
-Balanced adds FXAA and caps at 1.44 million; High adds half-resolution ambient
-occlusion and subtle bloom, with a 2.07 million pixel budget. Shadow maps are
-1024 pixels (Performance/Balanced) or 2048 (High). These are physical-pixel
-budgets, including on Retina and 4K displays.
+**Weather**, dry or rain, is a choice under the circuit maps in the menu and is
+remembered. Rain changes what you see, not how the cars grip.
 
-The lighting detail is shader work, so every preset gets it without an extra
-pass, draw call or mesh. Distant scenery sinks into a haze that thins with
-height and warms toward the sun. Leaves let light through and wrap it round
-their edges, so a canopy's shaded side is green rather than black. The shadow
-box is centred 40 m ahead of the car in the direction the camera looks (on
-the car in split-screen), so shadows reach further up the road, and is
-snapped to whole texels along the light's own axes, so their edges hold
-still as the car moves. Ground within 40 m of the camera picks up a fine
-grain tile (one 256² texture), so the grass beside the road reads as turf.
+**Graphics** starts on Auto: Balanced detail, lowered after sustained slow
+frames. Performance, Balanced and High can also be picked, and the choice is
+remembered. Every setting keeps the same cars, layouts, collision surfaces and
+driving physics.
 
-Forests are split into spatial batches with distance-based detail, reflective
-car glass avoids the extra full-scene refraction render, and static menu
-previews render only when needed. Race restarts release their geometry and
-keyboard listeners. Hidden tabs stop advancing the simulation.
+|                                 | Performance   | Balanced       | High           |
+| ------------------------------- | ------------- | -------------- | -------------- |
+| Pixels, at most                 | 0.92 million  | 1.44 million   | 2.07 million   |
+| Edges                           | hardware MSAA | smoothing pass | smoothing pass |
+| Shadow map that follows the car | 1024          | 1024           | 2048           |
+| Trees are models within         | 38 m          | 56 m           | 72 m           |
+| Blades of grass within          | 26 m          | 42 m           | 58 m           |
+| Turf has depth                  | no            | when slow      | when slow      |
+| Motion streaks, television lens | no            | yes            | yes            |
+| A wet road mirrors              | the sky       | the scene      | the scene      |
+| Ambient occlusion, bloom        | no            | no             | yes            |
 
-The menu keeps switching cheap. Ground, kerb and barrier tiles depend on
-nothing about a circuit, so they are painted once per page and reused (the
-grass alone was 2.5 s of every circuit switch); the ground tiles of circuits
-not yet visited are painted ahead in idle slices. The car previews are built
-once and kept with their compiled shaders, and the cars not yet shown are
-prepared in idle time. Every car's ideal line is solved in a worker instead
-of on the page.
+The pixel budgets are physical pixels, on Retina and 4K displays too. Split
+screen draws the way Performance does.
+
+What keeps this cheap is that most of the work is done once, when a circuit is
+first shown, and kept as pictures: the clouds, the mountains, every tree and
+spectator from several sides, the shade under everything that stands still, and
+the skyline a car's paint mirrors at each point of the lap. A frame then looks
+them up. Only what is close to the camera is geometry: trees change from
+picture to model as you near them, and grass has blades only around the car.
+Painting those pictures is most of a circuit's loading time, and it falls to
+the graphics card.
+
+Static menu previews render only when needed. Race restarts release their
+geometry and keyboard listeners. Hidden tabs stop advancing the simulation.
+
+The menu keeps switching cheap. What does not depend on the circuit (the
+ground's texture tiles, the noise, the rain cloud) is painted once per page.
+The car previews are built once and kept with their compiled shaders, and the
+cars not yet shown are prepared in idle time. Every car's ideal line is solved
+in a worker instead of on the page.
 
 ## Controls
 
@@ -250,17 +259,72 @@ pass. `M` mutes; the choice is remembered.
 
 ## What's under the hood
 
-- **Renderer**: adaptive resolution, ACES tone mapping with a light colour
-  grade folded into it (so every quality preset gets it for free), sRGB
-  output and 1024/2048 shadow maps that follow the player, led 40 m along
-  the view and snapped to whole texels in the light's axes.
-- **Lighting**: a clear afternoon sky dome whose horizon is each circuit's
-  haze colour, PMREM environment reflections with a ground horizon for the
-  car paint to pick up, cool fill light, per-circuit fog with aerial
-  perspective that thins with height and warms toward the sun, and foliage
-  shading with wrapped light and light through the leaves.
-- **Post-processing**: none in Performance; FXAA and output conversion in
-  Balanced; optional half-resolution GTAO and restrained bloom in High.
+- **Renderer**: Three.js with adaptive resolution, ACES tone mapping with a
+  light colour grade folded into it (so every quality preset gets it for free)
+  and sRGB output. The shadow map that moves with the car leads it along the
+  view and is snapped to whole texels in the light's axes, so shadow edges
+  hold still.
+- **Shade that stands still** (`standingShade.js`): each circuit is drawn once
+  from the sun's side and the picture kept. It shades the whole circuit to the
+  horizon, without crawling, and says how much sky the ground loses under a
+  bush or along the foot of a wall.
+- **Sky and distance**: clouds are marched through on the GPU once, into a
+  picture of the whole sky, and every circuit has its own. The country beyond
+  a kilometre is one ring of land with spurs, cliffs, woods and snow on its
+  ledges, also painted once. Haze thins with height and warms toward the sun.
+- **Rain** (`src/rain/`): a rain cloud painted from below, falling drops, and
+  ground that gets wet: tarmac with a film of water and puddles in its dips,
+  paint, paving and soil, each in its own way. The road mirrors the scene: a
+  half-size pass follows each road pixel's reflection up the finished picture,
+  the cars are drawn once more from under the road, and the result is smeared
+  along the line of sight as rippled water does. Tyres tear up sheets of water
+  and throw spray: puffs far off, a marched volume near the camera, lit by the
+  sky and by the red lamps inside it. Water beads and runs on paint and glass,
+  and wipers work.
+- **Post-processing**: none in Performance. Balanced draws motion streaks (a
+  shutter open for a hundredth of a second, with the cars kept sharp) and
+  smooths edges. High adds half-resolution ambient occlusion and restrained
+  bloom. Edges follow Timothy Lottes' FXAA 3.11 in full (`smoothEdges.js`);
+  the version that comes with three leaves out one of its tests, which shows
+  as combs along slanted edges.
+- **Cameras**: behind the car, on board, wide, and television. The television
+  posts stand just inside the barrier, zoom to keep the car's size and pan
+  with it. Their long lens blurs what is well before and behind the car and
+  streaks what stands still, and the focus is pulled to a car that comes
+  between, a fifth of a second ahead of it.
+- **Tracks**: Catmull-Rom circuits, with every road, kerb and line laid on the
+  curve. The asphalt is crushed stone in bitumen, with a groove along the
+  GT3's solved line, tyre marks where cars brake, slide and spin their
+  wheels, paving seams and repairs. Kerbs, painted run-off, gravel traps wired
+  into the physics, barriers of pressed steel beams, tyre walls and debris
+  fencing.
+- **Ground**: a map of each circuit at about a metre to a texel says how far
+  it is to the tarmac, where wheels and feet have worn the turf and where
+  gravel lies; the ground, the grass blades and the rain all read it. Turf and
+  stones have height, traced in the shader near the camera.
+- **Trees** (`scenery/forest/`): grown, not drawn. An outline is filled with
+  masses of leaves and limbs that carry them, and the light in a crown is
+  worked out from its own leaves. A tree near the camera is that model;
+  farther off it is a picture of the same model from the nearest of several
+  sides, lit by the same code, so one becomes the other unseen. Edges are
+  drawn again after the sky and blended, so a crown ends in leaves and not in
+  a cut line.
+- **At the trackside** (`scenery/trackside/`): a pit building, stands of three
+  kinds with a crowd photographed from modelled people, marshals' posts, TV
+  towers, a footbridge, tents, camps and parked vehicles. Each circuit has its
+  own landmark: an inn on the pass, a desert station, a villa in the park, a
+  clubhouse, the tower that keeps the score.
+- **Downtown** (`scenery/city/`): the streets the race runs through are laid
+  out building by building, with shops, awnings, terraces, painted gable
+  walls, lamps, planters, poster columns and parked cars, and a bay with a
+  quay, boats and an observation wheel. Walls carry only metres, and one
+  shader works out each window, its frame and the room behind it.
+- **Cars** (`src/carModels/`): six bodies cut the way a studio cuts clay:
+  side view, plan and section, edges rounded, then wings, arches and vents
+  taken out. Each wears a painted livery with invented sponsors, and its paint
+  mirrors the clouds, the skyline at that point of the lap, and the road.
+  Wheels turn, spokes smear with speed and brake discs show behind them. A car
+  is a handful of draws.
 - **Menu**: set like a printed race programme: newsprint, black ink and one
   red for whatever you have picked, with Anton headings, IBM Plex Mono figures
   and Newsreader copy (bundled through `@fontsource`, not fetched from a font
@@ -281,43 +345,14 @@ pass. `M` mutes; the choice is remembered.
   every car and your heading. The start gantry's five columns of lights,
   headline tags and a red wrong-way tag complete it. Pause is a paper card
   that matches the results sheet.
-- **Tracks**: Catmull-Rom circuits with a vertex-coloured racing groove that
-  follows the GT3's solved ideal line, 3D profiled rumble kerbs, dirt verges, skid
-  marks, gravel traps wired into the physics, armco with posts, debris
-  fencing, a 12-bay pit complex, tiered grandstands with an instanced crowd,
-  a lattice start gantry with light rig, brake markers, sponsor boards, tyre
-  stacks, instanced forests (thousands of trees in stands, three LOD tiers),
-  rolling terrain, mountains and clouds — plus per-theme scenery: a city of
-  street-grid blocks, lit towers and concrete walls, alpine pine forests under
-  near peaks, farmland patchwork, and desert sand with stratified mesas, buttes
-  and hoodoos. Each circuit is a data
-  definition; everything is parented to a disposable group so switching
-  circuits tears down and rebuilds cleanly.
-- **Cars**: six procedural bodies with distinct silhouettes: a wide-body GT3
-  coupe with a swan-neck wing and door roundels, a rally hatch with box arches,
-  a four-lamp pod, mud flaps and a tailgate wing on a raised stance, a formula
-  single-seater, a long-bonnet V8 fastback with quad lamps, side pipes and
-  stripes, a roofless speedster with deck humps and a wraparound screen, and a
-  mid-engine hypercar. The road cars are lofted on `carModels/loftBuilder.js`,
-  which gives them a real shoulder ledge under the glass, convex side glass,
-  leaning A- and C-pillars (raked pane edges), bonnets and decks that curl down
-  into their fascias (asymmetric bumper rolls) and lamps cut into the fenders.
-  Each has clear-coated paint, cut-out wheel arches on its own wheelbase and
-  track, and its own wheels: centre-lock slicks, six-spoke gravel wheels, deep
-  five-spokes, a fine mesh. Detailed tyres and alloy wheels are shared
-  efficiently, with body details merged into material batches per car.
 - **Frame pacing**: the simulation steps at a fixed 120 Hz; every car is drawn
   interpolated between its last two steps, and the chase camera and shadow
   frustum follow that drawn pose, so a 60, 120 or 144 Hz display all see
   continuous motion instead of a car that lurches against the camera.
-- **City**: chamfered office towers, terraced apartments and masonry blocks,
-  recessed shops and arcades, planted squares and sidewalks, plus a harbour
-  of moored yachts, finger docks and a palm promenade.
-- **Circuit identity**: race-control buildings, a speedway timing tower,
-  a historic park pavilion, timber alpine lodges and desert shade structures.
-  Forest coverage follows the entire circuit, including the ends of the
-  Alpine and Parco layouts. Brake boards face approaching drivers; grid,
-  finish-line and crossing paint follow the road crown.
+
+Each circuit is a data definition with a fixed random seed, so its trees and
+hills are the same on every visit. Everything is parented to a disposable
+group, so switching circuits tears down and rebuilds cleanly.
 
 ## Project layout
 
@@ -325,21 +360,42 @@ pass. `M` mutes; the choice is remembered.
 src/
   main.js       game loop, lap timing, race state
   surfaces.js   per-wheel road / kerb / grass / gravel detection
-  scene.js      renderer, colour grade, IBL, shadow-follow, post-processing
-  sky.js        sky dome: gradient, sun glow, per-circuit horizon
+  scene.js      renderer, colour grade, haze, moving shadow map, order of passes
+  graphics.js   the quality presets, and Auto's stepping down
+  sun.js        where the sun stands
+  sky.js        sky dome: gradient, sun glow, per-circuit horizon, rain cloud
+  standingShade.js  shade of everything that stands still, drawn once
+  skyline.js    what stands round the lap, as a car's paint mirrors it
+  postfx.js     ambient occlusion, bloom and the final colour pass
+  shutter.js    motion streaks for the cameras that travel with a car
+  longLens.js   depth of field and shutter of the television camera
+  smoothEdges.js  edge smoothing in the finished picture
+  camera.js     chase, on-board and wide cameras, and the switch to television
+  tvCamera.js   the cameras beside the track: posts, pan, zoom, focus
+  rain/         the weather switch, rain cloud, drops, wet ground, mirror,
+                torn water, spray, plumes and lamps
   garage.js     menu showroom render
   car.js        visual + physics car: engine, gearbox, aero, tyres, render interpolation
+  carModels/    the six bodies and what they share: clay, parts, livery, paint,
+                wheels, shadow caster, contact shadow, rain on a car
+  ghost.js      time-trial ghost
   ai.js         drives the car's ideal line: speed plan, feed-forward steering, traffic, recovery
   idealLine.js  lap-time-optimal line per car and circuit (the aid, the AI and the groove share it)
   tracks.js     circuit catalogue: centrelines + per-circuit themes
-  track.js      circuit geometry, groove, kerbs, gravel, themed scenery
+  track.js      puts a circuit together from src/scenery
+  scenery/      roadwork, terrain, clouds, mountains, mesas, rock, armco, fence,
+                signs, groundcover, trees (where they stand), desert
+    ground/       land, asphalt, lines, rubber, repairs, painted strips, grass, circuit map
+    forest/       how trees grow, their light, and their pictures from afar
+    stands/       grandstands
+    crowd/        spectators
+    trackside/    pits, posts, bridges, landmarks, tents, vehicles, tyre walls, flags
+    city/         Downtown: plan, buildings, facades, streets, bay, boats, wheel
   racingLine.js perfect-line aid: the car's line as chevrons, speed profile, live colours
   physics.js    Cannon world & contact materials
   controls.js   keyboard input with smoothing
-  camera.js     chase / hood / cinematic cameras
   hud.js        tachometer, timing, race order, start lights, pace, minimap
   audio.js      procedural engine / tyre / surface / wind / impact sound
-  carModels/    procedural car bodies (loft, bumper rolls, lamp apertures), wheels, materials
 scripts/
   physics-test.mjs  deterministic driving-model assertions (55 checks)
   ai-test.mjs       AI laps on every circuit plus traffic scenarios, in Node

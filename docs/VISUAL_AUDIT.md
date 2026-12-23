@@ -2,6 +2,11 @@
 
 > Written when the roster had four cars. The six-car redesign of 2026-10-18 is
 > recorded in `ROUTINE.md`; `scripts/car-shapes.mjs` renders all six bodies.
+>
+> The rebuild of 2026-12-23 (rain, television cameras, cars, trees, ground, sky,
+> stands and Downtown) replaced most of the modelling described below; see
+> `ROUTINE.md`. The findings on winding, clearance and overlap still hold, and
+> `scripts/world-audit.mjs` checks them on every circuit.
 
 This pass covers all four car bodies and all six circuits. It combines a source/geometry audit, deterministic full-world construction tests, and a CI capture workflow. The driving model and the authored circuit centrelines remain unchanged.
 

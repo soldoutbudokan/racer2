@@ -2161,8 +2161,11 @@ New findings from the 2026-08-05 run (not acted on — one change per run):
   PRNG threaded through `src/scenery/*`, and it would make every future run's
   verification mean something. This is the highest-leverage open item in the
   file.
-- **A car's shadow on the asphalt measures 21 % and is still invisible**
-  (env/car, medium — new 2026-08-05). Chased because the `high` and `front34`
+- ~~**A car's shadow on the asphalt measures 21 % and is still invisible**~~
+  (env/car, medium) — DONE 2026-12-23: the sun stands at 23° and is three
+  times as strong as the sky's fill, the road is a mid grey, and one simple
+  caster per car covers the whole outline. The shadow reads in every dry view.
+  Original note (new 2026-08-05): Chased because the `high` and `front34`
   viewshots look like the cars are not casting at all while every armco post
   and tree beside them throws a 6 m golden-hour shadow across the grass. They
   *are* casting: an isolation run with the fake contact blob hidden and the
@@ -2180,8 +2183,11 @@ New findings from the 2026-08-05 run (not acted on — one change per run):
   knowing before touching it: `road.receiveShadow` is set and works, the sun's
   90 m shadow box follows the player, and all five car meshes that should cast,
   do. Nothing is broken — the question is only whether the balance is right.
-- **`castShadow` is off on most of the car** (car, low — new 2026-08-05):
-  of a GT's 20 meshes only 5 cast (11810 of 15072 triangles). The hull and one
+- ~~**`castShadow` is off on most of the car**~~ (car, low) — DONE
+  2026-12-23: `carModels/shadowCaster.js` closes the finished bodywork and
+  glass into one shape of two or three thousand triangles and adds four solid
+  wheels; nothing else on the car casts. Original note (new 2026-08-05): of a
+  GT's 20 meshes only 5 cast (11810 of 15072 triangles). The hull and one
   merged decoration batch cast; glass, lights, trim, the wing and the wheels do
   not. That is a defensible budget choice, but it means the shadow silhouette
   is missing the rear wing entirely — the most distinctive part of the
@@ -2240,8 +2246,11 @@ New findings from the 2026-08-12 run (not acted on — one change per run):
   kerbs) collision geometry would be the smallest version of this: ~11 cm of
   ribbed lip is enough to unsettle a car that runs wide, and it would make
   riding the kerb a decision instead of a free line.
-- **The contact blob is still a noon shadow under an 11° golden-hour sun**
-  (env/car, medium — new 2026-08-12): it now leaves the ground correctly, but
+- ~~**The contact blob is still a noon shadow under an 11° golden-hour sun**~~
+  (env/car, medium) — DONE 2026-12-23: `contactShadow.js` is only what the
+  sky cannot reach, deepest under the floor and at each tyre and gone half a
+  metre beyond the sills; the sun's shadow is the real one. Original note
+  (new 2026-08-12): it now leaves the ground correctly, but
   while the car is *on* the ground the blob is centred directly beneath it,
   where the real sun would throw the shadow several metres to the side. This is
   the same balance question as the 2026-08-05 finding above (a car's real
@@ -2554,8 +2563,11 @@ New findings from the 2026-08-29 sound run (not acted on — one change per run)
   the lap timing already counts it; nothing clears a stored ghost but the
   browser's own site-data reset. The ghost adds one depth and one colour
   draw per car mesh (60-92 draws) while it is on screen.
-- **Mid-tier card trees fray at the edges** (env, medium — new 2026-12-21):
-  from low side cameras (`viewshot` side, 0.9 m up) the card canopies show
+- ~~**Mid-tier card trees fray at the edges**~~ (env, medium) — DONE
+  2026-12-23: the middle tier is gone. A tree is a model near the camera and
+  a picture of that model beyond, and both blend their edges into what is
+  behind them (`scenery/forest/crownLight.js`). Original note (new
+  2026-12-21): from low side cameras (`viewshot` side, 0.9 m up) the card canopies show
   ragged alpha outlines and the odd leaf clump floating clear of its crown.
   Alpha-to-coverage would need MSAA in the composer's target, which Balanced
   does not have; a softer alpha ramp in the card texture, or cards that
