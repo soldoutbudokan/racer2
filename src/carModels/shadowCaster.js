@@ -7,7 +7,9 @@ import * as THREE from 'three';
 // shadow and every wheel has a hole of sunlight through it. So this is the
 // finished bodywork and glass with every corner moved to the outermost one near
 // it, which closes the gaps and leaves two or three thousand triangles, and
-// four solid wheels.
+// four solid wheels. Only the sides that face away from the sun are drawn, or
+// the car would shade itself; and as a body has no floor, light that came in
+// through the roof would leave under the bumper. A block inside stops it.
 //
 // It lives at the end of the paint's own buffers and is picked by draw range,
 // so there is no extra mesh for the main pass to draw.
@@ -44,9 +46,16 @@ function thin(moulds) {
  * Append the caster to the paint's geometry and leave the draw range on the paint.
  *   moulds  whatever makes up the outline; `until` stops at an index
  *   hubs    the four wheel centres, in the body's frame
+ *   core    the block inside: its two far corners, or null
  */
-export function appendShadowCaster(geometry, moulds, hubs) {
+export function appendShadowCaster(geometry, moulds, hubs, core = null) {
   const { kept, index } = thin(moulds);
+  if (core) {
+    const [a, b] = core, box = new THREE.BoxGeometry(b[0] - a[0], b[1] - a[1], b[2] - a[2]), at = box.getAttribute('position'), base = kept.length;
+    for (let i = 0; i < at.count; i++) kept.push([0, 1, 2].map((k) => at.getComponent(i, k) + (a[k] + b[k]) / 2));
+    for (const i of box.index.array) index.push(base + i);
+    box.dispose();
+  }
   const tyre = new THREE.CylinderGeometry(TYRE.radius, TYRE.radius, TYRE.width, TYRE.sides).rotateZ(Math.PI / 2), tread = tyre.getAttribute('position');
   for (const [x, y, z] of hubs) {
     const base = kept.length;

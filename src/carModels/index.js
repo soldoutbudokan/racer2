@@ -39,8 +39,13 @@ function bodyOf(key) {
   const shell = ARCHETYPES[key].build(), spec = getCarSpec(key), { paint, kit, glass, head, tail, lamps } = shell;
   const parts = Object.fromEntries(Object.entries({ paint, kit, glass, head, tail }).filter(([, m]) => m.count).map(([name, m]) => [name, m.geometry()]));
   const x = (spec.trackWidth ?? 1.72) / 2, z = spec.wheelbase / 2, lift = ARCHETYPES[key].LOOK.lift ?? 0;
-  appendShadowCaster(parts.paint, [paint, { position: glass.position, index: glass.index, until: shell.glazedTo }, { position: kit.position, index: kit.index, until: shell.outside }], [[x, -lift, z], [-x, -lift, z], [x, -lift, -z], [-x, -lift, -z]]);
-  const box = parts.paint.boundingBox, half = [Math.max(box.max.x, -box.min.x), (box.max.z - box.min.z) / 2], middle = (box.max.z + box.min.z) / 2;
+  parts.paint.computeBoundingBox();
+  // From the floor to the tops of the tyres and from bumper to bumper. A
+  // single-seater is all gaps, and shows them.
+  const box = parts.paint.boundingBox.clone(), wide = Math.min(box.max.x, -box.min.x, x + 0.10) - 0.06;
+  const core = key === 'open-wheel' ? null : [[-wide, -0.25 - lift, box.min.z + 0.07], [wide, 0.10, box.max.z - 0.12]];
+  appendShadowCaster(parts.paint, [paint, { position: glass.position, index: glass.index, until: shell.glazedTo }, { position: kit.position, index: kit.index, until: shell.outside }], [[x, -lift, z], [-x, -lift, z], [x, -lift, -z], [-x, -lift, -z]], core);
+  const half = [Math.max(box.max.x, -box.min.x), (box.max.z - box.min.z) / 2], middle = (box.max.z + box.min.z) / 2;
   const body = { parts, lamps, wiper: shell.wiper, outside: shell.glass.count ? shell.outside : Infinity, half, middle, axles: [z - middle, z + middle], track: x };
   bodies.set(key, body);
   return body;
