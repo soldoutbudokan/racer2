@@ -121,7 +121,7 @@ export function planPosts(track, wet = false) {
  * the blacks may follow this picture, 0 to 1. `wet()` says whether it rains.
  */
 export function createTvCamera(camera, cars = null, wet = () => false) {
-  let plan = null, planned = null, plannedWet = false, post = null, clock = 0, front = null;
+  let plan = null, planned = null, plannedWet = false, post = null, clock = 0, front = null, pull = 1;
   const look = new THREE.Vector3(), aim = new THREE.Vector3(), before = new THREE.Vector3(), moved = new THREE.Vector3();
   const pan = new THREE.Vector3(), turned = new THREE.Quaternion(), lens = new THREE.Vector2();
   /** Start again: the next frame picks a post and points straight at the car. */
@@ -170,9 +170,11 @@ export function createTvCamera(camera, cars = null, wet = () => false) {
       const share = hidden(car, own.body.velocity, half, SOON);
       if (car === front ? share > HIDES[1] : share > HIDES[0] && hidden(car, own.body.velocity, half, SOON + STAYS) > HIDES[0]) { sharp = off; by = car; }
     }
-    front = by; camera.userData.subject = by ? by.pose.position : look;
+    // Whichever has it is followed to the metre, however fast it comes; only the
+    // change from one to the other takes its time.
     const { focus } = camera.userData; camera.userData.settle = fresh ? 1 : 1 - Math.exp(-dt / SETTLES);
-    camera.userData.focus = fresh || !(focus > 0) ? sharp : focus * (sharp / focus) ** (1 - Math.exp(-dt / RACK));       // metres (longLens.js)
+    pull = fresh || !(focus > 0) ? 1 : (by === front ? pull : focus / sharp) ** Math.exp(-dt / RACK);
+    front = by; camera.userData.subject = by ? by.pose.position : look; camera.userData.focus = sharp * pull;            // metres (longLens.js)
     camera.lookAt(look);
     camera.rotateX(LOW * THREE.MathUtils.degToRad(camera.fov));
     // A hand on the pan bar: always a little on the move, less with a long lens.
