@@ -463,6 +463,108 @@ typeface on."
 
 ## Changelog (accepted to `main`)
 
+- **2026-12-23** (accepted → `main` 2026-12-23, owner: "Finish the checks and
+  then push"; was branch `claude/funny-clarke-8ji4yy`, cb93a67..f77d4f7;
+  owner-directed, not a routine run: "the level of quality where someone who
+  does this for a living would be impressed") — **Rain, television cameras,
+  and a rebuild of what you see.** Torque, grip, mass, brakes, the AI and the
+  collision surfaces are as they were; `carSpecs.js` only gained an onboard
+  camera position (`onboard`) and a spray size.
+  - **How it was judged.** 1920×1080 frames of every circuit in both weathers
+    against photographs of the real thing (Open Images; for study only, none
+    ship), eight frames in a row for flicker, and two rounds of critique by
+    reviewers who had not seen the work before.
+  - **Rain** (`src/rain/`; Dry / Rain under the circuit maps, remembered as
+    `racer2.weather`; it does not change grip). A rain cloud painted from
+    below; drops with depth; `wetSurface(material, kind)` for tarmac, paint,
+    paving and soil; puddles in the road's own dips. In Balanced and High the
+    road mirrors the scene: a half-size pass follows each road pixel's
+    reflection up the finished picture, the cars are drawn once more from
+    under the road, and both are smeared along the line of sight; what the
+    picture does not hold comes from the skyline round the lap. Spray is torn
+    sheets of water at the tyres (`torn.js`), soft puffs far off and a volume
+    of 40 steps, at a third of the size, near the camera, lit by the sky and
+    by the red lamps in it. Sheets, beads and runs on paint and glass, wipers,
+    umbrellas, wet desert and town.
+  - **Cameras.** The chase camera stands closer and lower and keeps the car
+    the same size at speed; the wide view (C twice) is close to the old one.
+    A fourth view, television (`tvCamera.js`), stands beside the track, zooms
+    down to 3.2° and pans. Its lens (`longLens.js`) blurs what is behind the
+    car and what is before it as two layers, streaks what stands still, and
+    pulls focus a fifth of a second ahead to a car that comes between. The
+    moving views have a shutter open for 1/100 s (`shutter.js`, after McGuire
+    2012), a second pass that fills the steps in the longest streaks, and the
+    cars kept sharp.
+  - **Edges.** `smoothEdges.js` is Timothy Lottes' FXAA 3.11 in full. The
+    version that comes with three leaves out the test for whether an end of
+    the edge is a good one, which draws combs along slanted lines.
+  - **Light that stands still** (`standingShade.js`): each circuit drawn once
+    from the sun's side, for shade to the horizon and sky loss at the foot of
+    things. `skyline.js`: what stands round the lap at each point of it, for
+    the cars' paint to mirror. Reflections are filtered by the cone a pixel
+    takes in.
+  - **Sky and distance.** Clouds are marched on the GPU once per circuit, with
+    soft undersides and a glare round the sun; everything beyond a kilometre
+    is one painted ring of land. Snow lies on ledges. GP keeps its modest
+    hills.
+  - **Trees** (`scenery/forest/`): one crown of leaves on grown limbs, a model
+    near the camera and a picture of the same model beyond, from 16 sides, lit
+    by the same code. They are drawn twice: what fills most of a pixel, and
+    after the sky the rest, blended (`SOLID` in `crownLight.js`).
+  - **Ground and road.** A map of each circuit (`ground/map.js`): metres from
+    the tarmac, wear, gravel. Turf with height, traced near the camera until
+    streaks hide it, blades round the car, weeds at the foot of walls. Asphalt
+    of crushed stone, the groove from the GT3's line, tyre marks, repairs,
+    chips on the kerbs. The road lies on its curve instead of on chords.
+  - **Trackside.** Pressed-steel barriers with real laps and posts
+    (`armco.js`), debris fencing, tyre walls, marshals, tents, camps, parked
+    cars, three kinds of stand, a crowd photographed from modelled people, and
+    a landmark per circuit.
+  - **Downtown** (`scenery/city/`) laid out building by building round a bay,
+    with one shader for every window and the room behind it.
+  - **Desert.** Buttes of uneven beds, talus, boulders that split like rock,
+    saguaros after real ones, brush.
+  - **Cars.** All six bodies rebuilt (`carModels/`): cut wheel arches, lapped
+    panels, liveries with invented sponsors, cabins, helmets, lamps with
+    lenses, diffusers, real exhausts, wheels whose spokes smear, one simple
+    shadow caster each.
+  - **Thin things** (`scenery/thin.js`): rails, posts, masts and wing edges
+    are never drawn thinner than a pixel, so they hold still far away.
+  - **Worth knowing next time.**
+    - The composer's targets have no MSAA; only Performance and split screen
+      draw straight to the canvas, which has.
+    - A number that seeds chance in a fragment shader must come in a
+      `flat varying` or be rounded, and a cell size of zero must not be used
+      to split a surface: both read as sparkle that grows with distance.
+    - Depth is 24 bits with near 0.6: two surfaces need about 1.5 cm between
+      them to stay apart at 170 m and 3 cm at 300 m. Moving the camera a
+      millimetre a frame and looking for pixels that flip finds every pair
+      that fights.
+    - A build does not compile GLSL. Load the circuit and read the console.
+    - Ground is seen edge on, where an anisotropic read costs up to sixteen
+      ordinary ones. `probes` in `graphics.js` caps it per preset; the ground
+      alone had been half the frame.
+  - **Cost** (against the base revision, in the software renderer; no GPU to
+    hand):
+    - GP start line, 1280×720, Balanced: 172 calls and 0.66 M triangles,
+      against 346 and 1.13 M.
+    - JavaScript per drawn frame: 2.5 to 3.1 ms, against 2.5 to 3.4.
+    - Pixels cost more. At speed, a whole frame in the software renderer takes
+      1.8 to 2.2 times as long on Balanced (GP 1286 ms against 709) and 1.4 to
+      1.8 times on Performance (970 against 679). Rain adds two fifths on
+      Balanced, a third on Performance. The TV view costs about twice the
+      chase view. These are ratios of CPU work, not GPU timings.
+    - Loading takes about twice as long there: 17 s against 9 to the menu, 13
+      against 6 into a race. Most of it is painting clouds.
+  - **Checks** (local): build; graphics, smoke-car, grid, race-roster, track-geometry,
+    line, AI, car-balance and car-selection tests; world-audit on all six (201
+    to 505 meshes, 15 to 49 MiB, nothing left behind); car-shapes and
+    facing-check; browser-check against the base revision; uishots; weather,
+    circuit, view and resize switching in every preset with no GL error, and
+    ten circuit changes with steady memory. physics-test: 53 of 55. The two
+    "recovered car" checks pass or fail by which rival is drawn, and do the
+    same, to the centimetre, on the base revision (see the backlog).
+
 - **2026-12-21** (accepted → `main` 2026-12-21, owner: "push to main"; was
   branch `claude/funny-clarke-8ji4yy`, bd56896..5fe48af; owner-directed:
   "improve graphics while maintaining the efficiency of the game", not a
@@ -2578,3 +2680,23 @@ New findings from the 2026-08-29 sound run (not acted on — one change per run)
   so forest clumps lose some contrast from above. Physically right and never
   seen in play; fade `airHaze` out above about 150 m of camera height if the
   owner wants crisper aerial shots.
+
+New findings from the 2026-12-23 rebuild (owner-directed; not acted on):
+- **Two cars need two tries to get off a barrier** (game, medium): the
+  recovery scenario in `physics-test.mjs` drives whichever rival is drawn
+  first. The hatch, roadster and hypercar rejoin at the first try; the classic
+  V8 and the single-seater drive back into the armco once, so the two
+  "recovered car" checks fail for them. Same on aaabe8f. Fix the driver in
+  `ai.js`, then run the scenario for every car instead of a random one.
+- **A rival can stall at GP's first corner** (game, medium): from about 16 s
+  the speedster sticks near (−89, 215) at 2 to 4 km/h. Same on aaabe8f.
+- **No numbers from a real GPU** (env, high): everything above was measured in
+  a software renderer. What to watch on a weak one: the rain volume and the
+  road mirror, tree edges, the TV lens, and the clouds painted at load.
+- **Small things still off** (env, low): kerb stripes turn pink far away
+  through the TV lens; rail posts on the far GP stand twinkle; ledge lines on
+  the Dunes buttes shimmer a little; Parco's far hills are plain; GP's far
+  meadows smear through the TV lens; the green racing-line aid lies opaque on
+  a wet road; people look padded at the shoulders within three metres.
+- **Rain has no sound of its own** (audio, medium), and the TV view still
+  hears the car from the driver's seat.
