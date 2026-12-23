@@ -35,7 +35,7 @@ export function addTown(group, frames, D, lap, theme) {
   }
   addStreetWall(group, 0, plan);
   const STEP = 2.5, count = Math.round(plan.lap / STEP);
-  addFence(group, [1, -1].map((side) => ({ points: Array.from({ length: count + 1 }, (_, i) => { const p = plan.beside(i * plan.lap / count, side, THICK + 0.06); return { x: p.x, z: p.z, nx: -p.ox, nz: -p.oz }; }) })), { high: 3.5 });
+  addFence(group, [1, -1].map((side) => ({ points: Array.from({ length: count + 1 }, (_, i) => { const p = plan.beside(i * plan.lap / count, side, THICK + 0.06); return { x: p.x, z: p.z, nx: -p.ox, nz: -p.oz }; }), closed: true })), { high: 3.5 });
   const { footprints, busy, park } = addTrackside(group, lap, theme, D.id, { fabric, signs, crowd }, D), { keepOff, flowers, parkStreets, posts, hang } = furnish(group, plan, lap, { f: fabric, signs, shops, crowd }, busy);
   const built = makeTaken(footprints), bay = addBay(group, plan);
   const forest = plantTown(group, plan, D.armco, { farBank: across.trees, flowers, posts, keepOff: [(x, z) => Math.hypot(x - WHEEL_AT[0], z - WHEEL_AT[1]) < 32, (x, z) => built(x, z, 7), (x, z) => keepOff.some(([a, b, room]) => (x - a) ** 2 + (z - b) ** 2 < room * room)],

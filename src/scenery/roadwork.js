@@ -670,7 +670,7 @@ export function makeKerbMaterial(width = 2, earth = 0x5d4b34) {
     normalMap: normalTex,
     normalScale: new THREE.Vector2(0.9, 0.9),
     vertexColors: true,
-    roughness: 0.55,          // painted concrete, polished on the ribs
+    roughness: 0.80,          // painted concrete, with grit in the paint for grip
     metalness: 0.0,
     envMapIntensity: 0.4,
     polygonOffset: true,

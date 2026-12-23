@@ -121,12 +121,15 @@ export function addFence(group, runs, { base = 0, high = 3.4, every = 4, lean = 
   const steel = keepVisible(new THREE.MeshStandardMaterial({ color: 0x8f9596, roughness: 0.62, metalness: 0.35, envMapIntensity: 0.6 }), 0.05), shape = postGeometry(high, lean);
   // Mesh from a little above the foot to the bend, and on up the arm.
   const rows = [[0, 0.05, 0.05], [0, high - 0.62, high - 0.62], [Math.sin(lean) * 0.72, high - 0.62 + Math.cos(lean) * 0.72, high + 0.1]], m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
-  for (const { points } of runs) {
+  for (const { points, closed } of runs) {
     const STEP = 60;                        // points in a piece, so what is behind the camera is culled
     const s = lengths(points);
     for (let from = 0; from < points.length - 1; from += STEP) {
       const to = Math.min(points.length - 1, from + STEP), spots = [], g = ribbon(points.slice(from, to + 1), s.slice(from, to + 1), rows, base);
       for (let i = from; i < (to === points.length - 1 ? to + 1 : to); i++) if (i === 0 || Math.floor(s[i] / every) !== Math.floor(s[i - 1] / every)) spots.push(points[i]);
+      // The last panel ends at a post too, not in the air.
+      const end = points[points.length - 1], near = spots[spots.length - 1];
+      if (!closed && to === points.length - 1 && !(near && Math.hypot(near.x - end.x, near.z - end.z) < 0.5)) spots.push(end);
       const mesh = new THREE.Mesh(g, material); mesh.name = 'debris-fence'; mesh.renderOrder = -1; group.add(mesh);      // behind spray and smoke
       if (!spots.length) continue;
       const posts = new THREE.InstancedMesh(shape, steel, spots.length); posts.name = 'fence-posts'; posts.castShadow = posts.receiveShadow = true;
