@@ -37,7 +37,10 @@ float grain( vec2 p ) {
 }
 void main() {
 	float u = abs( vRub.x ), wide = fwidth( vRub.x ), far = smoothstep( 0.25, 0.9, wide );
-	float a = vRub.w * smoothstep( 1.0 + wide * 0.5, 0.78 - wide * 0.5, u ) * mix( mix( 0.55, 1.0, smoothstep( 0.1, 0.62, u ) ), 0.82, far );
+	// In a straight line both shoulders mark. In a bend the car leans on the outer
+	// one: dark to a clean edge there, and thinning away toward the inside.
+	float lean = floor( vRub.z * 0.5 + 0.25 ) - 1.0, both = mix( 0.55, 1.0, smoothstep( 0.1, 0.62, u ) ), one = 1.5 * smoothstep( - 1.0, 0.7, vRub.x * lean );
+	float a = vRub.w * smoothstep( 1.0 + wide * 0.5, 0.78 - wide * 0.5, u ) * mix( lean == 0.0 ? both : one, 0.82, far );
 	float streaks = grain( vec2( vRub.x * 6.5 + vRub.z * 37.0, vRub.y * 0.32 ) ) * 0.65 + grain( vec2( vRub.x * 17.0 - vRub.z * 11.0, vRub.y * 0.9 ) ) * 0.35;
 	float patches = grain( vec2( vRub.z * 71.0, vRub.y * 0.55 ) ) * 0.6 + grain( vec2( vRub.z * 13.0 + vRub.x * 1.5, vRub.y * 2.1 ) ) * 0.4;
 	a *= mix( smoothstep( 0.12, 0.72, streaks ) * 1.35, 0.72, far ) * ( 0.5 + 0.9 * patches );
@@ -75,12 +78,12 @@ export function alongLap(frames, arcLens, line) {
  */
 export function addRubber(group, frames, curvature, line, arcLens, { half, grid = true }) {
   const n = frames.length, r = makeRandom('rubber'), at = [], rub = [], index = [], { road, steps } = alongLap(frames, arcLens, line);
-  /** One tyre's mark from s0 to s1. `lat(k, line)` with k from 0 to 1 is where it runs. */
-  function mark(s0, s1, lat, { width = 0.14, dark = 0.3, rise = 3, fall = 0.4 } = {}) {
+  /** One tyre's mark from s0 to s1. `lat(k, line)` with k from 0 to 1 is where it runs, `lean` the side its weight is on: 1 left, -1 right. */
+  function mark(s0, s1, lat, { width = 0.14, dark = 0.3, rise = 3, fall = 0.4, lean = 0 } = {}) {
     dark *= 1.4; const stops = steps(s0, s1, STEP), seed = r(), first = at.length / 3;
     for (let k = 0; k < stops.length; k++) {
       const s = stops[k], t = (s - s0) / (s1 - s0), p = road(s), l = lat(t, p.line), along = s - s0, a = dark * Math.min(1, along / rise) * Math.min(1, (1 - t) / fall);
-      for (const e of [1, -1]) { const w = Math.max(-half + 0.25, Math.min(half - 0.25, l + e * width)); at.push(p.x + p.lx * w, ROAD_LIFT + roadCrownY(w, half) + 0.006, p.z + p.lz * w); rub.push(e, along, seed, a); }
+      for (const e of [1, -1]) { const w = Math.max(-half + 0.25, Math.min(half - 0.25, l + e * width)); at.push(p.x + p.lx * w, ROAD_LIFT + roadCrownY(w, half) + 0.006, p.z + p.lz * w); rub.push(e, along, seed + 2 * (lean + 1), a); }
       if (k) { const v = first + k * 2; index.push(v - 2, v, v - 1, v - 1, v, v + 1); }
     }
   }
@@ -93,11 +96,12 @@ export function addRubber(group, frames, curvature, line, arcLens, { half, grid 
     const s0 = arcLens[i], s1 = arcLens[Math.min(n - 1, j)], apex = arcLens[top], tight = Math.min(1, curvature[top] / 0.03); i = j + 12;
     // Braking for it, in a straight line, on the way across to where it turns in.
     for (let k = 0, m = 2 + Math.round(5 * tight * (0.6 + r() * 0.5)); k < m; k++) { const from = s0 - 8 - 46 * tight * r(), off = spread(1.3); pair(from, s0 + 4 + r() * 10, (t, l) => l + off * (1 - t * 0.6), { dark: 0.1 + 0.26 * r() * r() + 0.08 * tight, rise: 2 + r() * 7, fall: 0.3 + r() * 0.3 }); }
+    const { tan } = frames[(top + 2) % n], { left } = frames[top], lean = tan.x * left.x + tan.z * left.z > 0 ? -1 : 1;
     // Through it, faint, with the tail a little out.
-    for (let k = 0, m = 2 + Math.round(2 * r()); k < m; k++) { const off = spread(1.2); pair(s0 - 6 + r() * 14, Math.min(s1 + 8, s0 + 30 + r() * 90), (t, l) => l + off, { dark: 0.07 + 0.1 * r(), rise: 9, fall: 0.5, width: 0.15 }); }
+    for (let k = 0, m = 2 + Math.round(2 * r()); k < m; k++) { const off = spread(1.2); pair(s0 - 6 + r() * 14, Math.min(s1 + 8, s0 + 30 + r() * 90), (t, l) => l + off, { lean, dark: 0.07 + 0.1 * r(), rise: 9, fall: 0.5, width: 0.15 }); }
     // On the power out of it, running wide.
     const outside = Math.sign(line[Math.min(n - 1, top + 14)] - line[top]) || 1;
-    for (let k = 0, m = 1 + Math.round(3 * tight * r()); k < m; k++) { const off = spread(0.9), slide = outside * (0.2 + r() * 0.7), from = apex + r() * 10; pair(from, from + 16 + 34 * r(), (t, l) => l + off + slide * t * t, { dark: 0.12 + 0.26 * r() * tight, rise: 1.5 + r() * 4, fall: 0.55, width: 0.155 }); }
+    for (let k = 0, m = 1 + Math.round(3 * tight * r()); k < m; k++) { const off = spread(0.9), slide = outside * (0.2 + r() * 0.7), from = apex + r() * 10; pair(from, from + 16 + 34 * r(), (t, l) => l + off + slide * t * t, { lean, dark: 0.12 + 0.26 * r() * tight, rise: 1.5 + r() * 4, fall: 0.55, width: 0.155 }); }
     // A front wheel locked: straight on while the road turns.
     if (r() < 0.25 + 0.5 * tight) {
       const from = s0 - 14 * r(), p = road(from), q = road(from + 1), dx = q.x - p.x, dz = q.z - p.z, l = Math.hypot(dx, dz), l0 = p.line + (r() < 0.5 ? -0.84 : 0.84) + spread(0.8), long = 12 + 14 * r();
