@@ -227,7 +227,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
     },
     overlay(r, into) {
       if (!fx) return;
-      fx.rainfall.aim(camera, now, into.width, into.height);
+      fx.rainfall.aim(camera, now, into.width, into.height, true);
       const auto = r.autoClear;
       r.autoClear = false;            // the picture is already in there
       r.setRenderTarget(into);
@@ -243,7 +243,7 @@ export function createWeather({ renderer, scene, camera, sky, sun, hemi, fill, a
       fx.spray.uniforms.uFocus.value = view.userData.focus ?? 0;
       fx.spray.upload();
       renderer.render(fx.spray.scene, view);
-      fx.rainfall.aim(view, now, width, height);
+      fx.rainfall.aim(view, now, width, height, false);
       renderer.render(fx.drops, view);
       renderer.autoClear = auto;
     },

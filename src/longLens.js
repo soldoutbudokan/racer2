@@ -35,6 +35,8 @@ import { VEIL_GLSL } from './rain/spray.js';
 // Width of the opening for a picture as wide as a frame of film, in metres.
 const APERTURE = 0.0165;
 const WIDEST = 0.0050;       // the most a point spreads, as a share of the picture's width
+/** How far a point at the horizon spreads when the lens is focused `focus` metres off, as a share of the picture's width. */
+export const spreadOf = (camera, focus) => Math.min(WIDEST, 0.5 * APERTURE * (camera.projectionMatrix.elements[0] / 2) ** 2 / focus);
 const FURTHEST = 0.045;      // the most a point is swept, likewise
 const MOST_CARS = 4, SWEPT = 8;
 
@@ -327,7 +329,7 @@ export class LongLens {
     uLens.value.w = 0;
     if (!(focus > 0) || !from.depthTexture) return;
     // Focal length in widths of the picture, and from it the spread of a far point.
-    const P = camera.projectionMatrix.elements, long = P[0] / 2, wide = Math.min(WIDEST, 0.5 * APERTURE * long * long / focus) * this.width;
+    const P = camera.projectionMatrix.elements, wide = spreadOf(camera, focus) * this.width;
     let swept = 0;
     if (pan && cars?.length) {
       const far = Math.hypot(pan.x, pan.y), k = far > FURTHEST ? FURTHEST / far : 1;

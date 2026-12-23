@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeRandom } from '../scenery/rng.js';
+import { spreadOf } from '../longLens.js';
 import { COLUMNS, paintTorn, ROWS } from './torn.js';
 
 /**
@@ -12,8 +13,12 @@ import { COLUMNS, paintTorn, ROWS } from './torn.js';
  * open: its two ends are the drop now, through this frame's camera, and the
  * drop a moment ago, through the camera as it was then. At speed the rain
  * therefore comes at the lens, and a panning camera slants it.
+ *
+ * Drops are clear water. They only show by the sky they gather, over whatever
+ * is darker than that; before the sky itself there is nothing to see. A long
+ * lens shows the ones around what it is focused on and spreads the rest.
  */
-const COUNT = 1500, BOX = new THREE.Vector3(26, 15, 26);
+const COUNT = 2200, BOX = new THREE.Vector3(22, 12, 22), LONG_BOX = new THREE.Vector3(12, 6, 13);
 const WHEELS = 16, PER_WHEEL = 300, SHEETS = 20;
 
 const STREAK = /* glsl */`
@@ -25,6 +30,7 @@ uniform float uMoment;        // how long ago that was
 uniform vec2 uPixel;          // size of a pixel, in clip units
 varying float vAlpha;
 varying float vAlong;
+varying float vAside;
 varying float vRange;
 `;
 
@@ -32,27 +38,30 @@ const VERTEX = /* glsl */`${STREAK}
 uniform vec3 uWind;
 uniform vec3 uCentre;
 uniform vec3 uBox;
+uniform vec2 uLens;           // how many pixels a far point spreads, and the distance in focus, or 0
 void main() {
-	float speed = 8.4 + 1.6 * aDrop.w;
+	// Most drops are a millimetre across, a few four; those fall faster.
+	float big = aDrop.w * aDrop.w * aDrop.w, speed = 5.2 + 4.2 * big;
 	vec3 fall = vec3( uWind.x, - speed, uWind.z );
 	vec3 p = aDrop.xyz * uBox + fall * uNow;
 	p = mod( p - uCentre + 0.5 * uBox, uBox ) - 0.5 * uBox + uCentre;
 	vec4 head = uAfter * vec4( p, 1.0 );
 	vec4 tail = uBefore * vec4( p - fall * uMoment, 1.0 );
-	vAlong = position.y;
+	vAlong = position.y; vAside = position.x * 2.0;
 	vRange = head.w;
 	if ( head.w < 0.7 || tail.w < 0.7 || p.y < 0.0 ) { gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 ); vAlpha = 0.0; return; }
 	vec2 a = head.xy / head.w, b = tail.xy / tail.w;
 	vec2 run = ( a - b ) / uPixel;            // in pixels
 	float len = length( run );
 	vec2 dir = len > 0.01 ? run / len : vec2( 0.0, 1.0 );
-	float wide = max( 0.0022 / head.w / uPixel.y * 1.9, 1.0 );
-	vec2 mid = mix( b, a, position.y );
+	float own = mix( 0.0011, 0.0042, big ) * projectionMatrix[ 1 ][ 1 ] / ( head.w * uPixel.y );
+	float loose = uLens.y > 0.0 ? 2.0 * uLens.x * abs( 1.0 - uLens.y / head.w ) : 0.0, wide = max( 1.5 * ( own + loose ), 1.7 );
+	vec2 mid = mix( b, a, position.y ) + dir * ( position.y - 0.5 ) * loose * uPixel;
 	mid += vec2( - dir.y, dir.x ) * position.x * wide * uPixel;
 	gl_Position = vec4( mid * head.w, head.z, head.w );
 	// The same water spread over a longer streak is fainter.
 	float edge = 1.0 - smoothstep( 0.36, 0.5, max( abs( ( p.x - uCentre.x ) / uBox.x ), abs( ( p.z - uCentre.z ) / uBox.z ) ) );
-	vAlpha = edge * smoothstep( 0.7, 2.0, head.w ) * clamp( 20.0 / ( len + 14.0 ), 0.10, 1.0 ) * ( 0.5 + 0.5 * aDrop.w );
+	vAlpha = edge * smoothstep( 0.7, 2.0, head.w ) * clamp( 20.0 / ( len + 14.0 ), 0.10, 1.0 ) * min( ( uLens.y > 0.0 ? 2.4 : 6.5 ) * own / wide, 1.0 );
 }
 `;
 
@@ -81,7 +90,7 @@ void main() {
 	float turn = uNow / life + aDrop.y * 7.0, age = fract( turn ) * life;
 	// Thrown afresh every time round.
 	vec4 r = fract( aDrop.yzwx + floor( turn ) * vec4( 0.6180, 0.3820, 0.7549, 0.5698 ) );
-	vAlong = position.y; vAlpha = 0.0; vRange = 1.0;
+	vAlong = position.y; vAside = position.x * 2.0; vAlpha = 0.0; vRange = 1.0;
 	gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
 	if ( r.w > wheel.w || speed < 4.0 ) return;
 	vec3 fwd = run.xyz / speed, out3 = vec3( - fwd.z, 0.0, fwd.x ) * run.w;
@@ -99,14 +108,14 @@ void main() {
 	// and show as faint scratches, few are large enough to glint.
 	float big = r.y * r.y; big *= big * big;
 	vec2 at = head.xy / head.w, back = mix( at, tail.xy / tail.w, 0.10 + 0.30 * aDrop.z ), way = ( at - back ) / uPixel;
-	float len = length( way ), real = ( 0.0009 + 0.0042 * big ) / head.w * 1.7 / uPixel.y, wide = max( real, 1.0 );
+	float len = length( way ), real = ( 0.0009 + 0.0042 * big ) * projectionMatrix[ 1 ][ 1 ] / ( head.w * uPixel.y ), wide = max( 1.5 * real, 1.7 );
 	vec2 dir = len > 0.01 ? way / len : vec2( 0.0, 1.0 );
 	float reach = 0.5 * max( len, wide );
 	vec2 mid = 0.5 * ( at + back ) + dir * ( position.y * 2.0 - 1.0 ) * reach * uPixel + vec2( - dir.y, dir.x ) * position.x * wide * uPixel;
 	gl_Position = vec4( mid * head.w, head.z, head.w );
 	vRange = head.w;
 	float t = age / life;
-	vAlpha = min( real / wide * 1.9, 1.0 ) * clamp( 9.0 / ( len + 7.0 ), 0.15, 1.0 ) * smoothstep( 0.0, 0.06, t ) * ( 1.0 - t ) * ( 1.0 - t ) * near * mix( 0.75, 1.7, big );
+	vAlpha = min( real / wide * 2.6, 1.0 ) * clamp( 9.0 / ( len + 7.0 ), 0.15, 1.0 ) * smoothstep( 0.0, 0.06, t ) * ( 1.0 - t ) * ( 1.0 - t ) * near * mix( 0.75, 1.7, big );
 }
 `;
 
@@ -198,9 +207,10 @@ uniform vec2 uNearFar;
 #endif
 varying float vAlpha;
 varying float vAlong;
+varying float vAside;
 varying float vRange;
 void main() {
-	float a = vAlpha * uStrength * smoothstep( 0.0, 0.25, vAlong ) * smoothstep( 1.0, 0.75, vAlong );
+	float across = 1.0 - vAside * vAside, a = vAlpha * uStrength * across * across * smoothstep( 0.0, 0.25, vAlong ) * smoothstep( 1.0, 0.75, vAlong );
 	#ifdef SOFT
 		float z = texture2D( tDepth, gl_FragCoord.xy * uTexel ).x;
 		if ( uNearFar.x * uNearFar.y / ( uNearFar.y - z * ( uNearFar.y - uNearFar.x ) ) < vRange ) discard;
@@ -219,13 +229,15 @@ export function createRainfall(renderer, soft) {
   const uniforms = {
     uNow: { value: 0 }, uWind: { value: new THREE.Vector3(1.6, 0, 0.9) }, uCentre: { value: new THREE.Vector3() },
     uBox: { value: BOX }, uBefore: { value: new THREE.Matrix4() }, uAfter: { value: new THREE.Matrix4() }, uMoment: { value: 1 / 60 },
-    uPixel: { value: new THREE.Vector2() }, uTint: { value: new THREE.Color(0.80, 0.84, 0.88) }, uStrength: { value: 0.34 },
+    uPixel: { value: new THREE.Vector2() }, uLens: { value: new THREE.Vector2() }, uTint: { value: new THREE.Color(0.80, 0.83, 0.85) }, uStrength: { value: 0.66 },
     ...soft,
   };
   const common = { uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor };
-  const overFrame = new THREE.ShaderMaterial({ ...common, name: 'rainfall', defines: { SOFT: '' }, depthTest: false });
-  const direct = new THREE.ShaderMaterial({ ...common, name: 'rainfall-direct' });
+  // Light is added, and the less the lighter it is there already.
+  const clear = { ...common, blendDst: THREE.OneMinusSrcColorFactor };
+  const overFrame = new THREE.ShaderMaterial({ ...clear, name: 'rainfall', defines: { SOFT: '' }, depthTest: false });
+  const direct = new THREE.ShaderMaterial({ ...clear, name: 'rainfall-direct' });
   const streaks = new THREE.Mesh(geometry, overFrame);
   streaks.frustumCulled = false;
 
@@ -237,9 +249,9 @@ export function createRainfall(renderer, soft) {
   thrownDrops.setAttribute('aWheel', new THREE.InstancedBufferAttribute(Float32Array.from({ length: thrownCount }, (_, i) => i % WHEELS), 1));
   thrownDrops.instanceCount = 0;
   const list = () => ({ value: Array.from({ length: WHEELS }, () => new THREE.Vector4()) });
-  const thrownUniforms = { ...uniforms, uWheelAt: list(), uWheelRun: list(), uStrength: { value: 0.62 }, uFocus: { value: 0 } };
-  const thrownOver = new THREE.ShaderMaterial({ ...common, uniforms: thrownUniforms, vertexShader: THROWN, name: 'thrown-drops', defines: { SOFT: '' }, depthTest: false });
-  const thrownDirect = new THREE.ShaderMaterial({ ...common, uniforms: thrownUniforms, vertexShader: THROWN, name: 'thrown-drops-direct' });
+  const thrownUniforms = { ...uniforms, uWheelAt: list(), uWheelRun: list(), uStrength: { value: 0.70 }, uFocus: { value: 0 } };
+  const thrownOver = new THREE.ShaderMaterial({ ...clear, uniforms: thrownUniforms, vertexShader: THROWN, name: 'thrown-drops', defines: { SOFT: '' }, depthTest: false });
+  const thrownDirect = new THREE.ShaderMaterial({ ...clear, uniforms: thrownUniforms, vertexShader: THROWN, name: 'thrown-drops-direct' });
   const thrown = new THREE.Mesh(thrownDrops, thrownOver);
   thrown.frustumCulled = false;
 
@@ -278,13 +290,19 @@ export function createRainfall(renderer, soft) {
       }
       thrownDrops.instanceCount = any ? thrownCount : 0; sheets.instanceCount = any * SHEETS;
     },
-    /** Aim the box at a camera, and work out where that camera was a shutter ago. */
-    aim(camera, now, width, height) {
+    /**
+     * Aim the box at a camera, and work out where that camera was a shutter ago.
+     * `lens` says whether the picture has been through the long lens.
+     */
+    aim(camera, now, width, height, lens) {
+      const focus = camera.userData.focus ?? 0, long = lens && focus > 0;
       camera.getWorldDirection(ahead);
-      uniforms.uNow.value = now; thrownUniforms.uFocus.value = camera.userData.focus ?? 0;
+      uniforms.uNow.value = now; thrownUniforms.uFocus.value = focus;
       uniforms.uPixel.value.set(2 / width, 2 / height);
-      uniforms.uCentre.value.copy(camera.position).addScaledVector(ahead, BOX.x * 0.42);
-      uniforms.uCentre.value.y = camera.position.y + 1.5;
+      uniforms.uLens.value.set(long ? spreadOf(camera, focus) * width : 0, long ? focus : 0);
+      const box = uniforms.uBox.value = focus > 0 ? LONG_BOX : BOX;
+      uniforms.uCentre.value.copy(camera.position).addScaledVector(ahead, focus > 0 ? focus : box.x * 0.42);
+      if (focus > 0) uniforms.uCentre.value.y = Math.max(box.y / 2, uniforms.uCentre.value.y); else uniforms.uCentre.value.y = camera.position.y + 1.5;
       uniforms.uAfter.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       const old = before.get(camera), dt = old ? now - old.now : 0;
       if (old && dt > 1e-4 && dt < 0.25 && old.position.distanceTo(camera.position) < 140 * dt) {
