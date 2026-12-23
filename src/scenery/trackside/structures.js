@@ -54,7 +54,8 @@ export function bridge(f, here, r, over, row) {
     for (let i = 0; i <= n; i++) { const z = z0 + i * bay; bar([x, deck, z], [x, top, z], 0.05); if (i < n) { const up = i & 1; bar([x, up ? top : deck, z], [x, up ? deck : top, z + bay]); } }
     // Its cloth: whole names, in the middle of the span.
     const high = 1.26, name = 4 * high / 0.8, count = Math.floor((z1 - z0 - 2) / name), long = name * count, mid = over / 2, px = x + e * 0.1, y0 = deck - 0.2, [p, q] = e > 0 ? [mid + long / 2, mid - long / 2] : [mid - long / 2, mid + long / 2];
-    f.sheet([px - e * 0.012, y0, p], [px - e * 0.012, y0, q], [px - e * 0.012, y0 + high, q], [px - e * 0.012, y0 + high, p], 'plaster', { colour: 0xb9b6ac, both: true }); here.sign([px, y0, p], [px, y0, q], [px, y0 + high, q], [px, y0 + high, p], bannerSign(row, 0, long, high));
+    // Its back ends at the deck: any lower, and the far one's is a pale thread under it.
+    f.sheet([px - e * 0.012, deck - 0.1, p], [px - e * 0.012, deck - 0.1, q], [px - e * 0.012, y0 + high, q], [px - e * 0.012, y0 + high, p], 'plaster', { colour: 0xb9b6ac, both: true }); here.sign([px, y0, p], [px, y0, q], [px, y0 + high, q], [px, y0 + high, p], bannerSign(row, 0, long, high));
   }
   f.box(-half, deck - 0.1, z0, half, deck, z1, 'planks', { colour: 0xa39c8d, top: 'planks' }); f.dim = 0.5; f.lid(rect(-half, z0, half, z1), deck - 0.101, 'planks', { colour: 0x857c6c, up: false }); f.dim = 0;
   for (let i = 0; i <= n; i += 2) { const z = z0 + i * bay; f.beam([-half, deck - 0.1, z], [half, deck - 0.1, z], 0.12, 0.16, 0.16, 'metal', { colour: STEEL }); bar([-half, top, z], [half, top, z]); if (i + 2 <= n) bar([-half, top, z], [half, top, z + 2 * bay], 0.03); }
