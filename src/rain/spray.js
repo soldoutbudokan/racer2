@@ -191,19 +191,14 @@ void main() {
  * holds anything that fine, so each pixel of the frame looks a little to one
  * side of where it should: that gives the plume a grain. It is another by the
  * next frame, as it would be.
- *
- * Where a long lens leaves the picture soft, or a pan sweeps it along, the mist
- * goes with it (longLens.js, whose GLSL has to stand before this). Laid on
- * sharp, it would show the outline of everyone who stands in front of it.
  */
-export const MIST_GLSL = /* glsl */`
+/** What the mist does to one spot. A long lens needs it by itself (longLens.js). */
+export const VEIL_GLSL = /* glsl */`
 uniform float uMist;
 uniform sampler2D tThick;
 uniform highp sampler2D tDepth;
 uniform vec2 uThickSize;
 uniform vec2 uNearFar;
-uniform sampler2D tStormNoise;
-uniform vec2 uSpeck;
 float mistRange( const in vec2 uv ) {
 	float z = texture2D( tDepth, uv ).x;
 	return uNearFar.x * uNearFar.y / ( uNearFar.y - z * ( uNearFar.y - uNearFar.x ) );
@@ -216,32 +211,15 @@ float watery( const in vec4 mist ) { return 1.0 - smoothstep( 1.1, 2.6, max( mis
 vec4 veil( const in vec4 mist ) {
 	return vec4( mist.rgb * ( mist.a > 1e-3 ? ( 1.0 - exp( - mist.a ) ) / mist.a : 1.0 ), exp( - mist.a ) );
 }
-// The same, spread and swept like the picture. What is on a car and what is not
-// are kept apart; where something close by is spread over the pixel there are
-// two veils, one before it and one before what it half hides. all: the mist.
-vec4 looseVeil( const in vec2 uv, out vec4 all ) {
-	float first = fract( dot( floor( gl_FragCoord.xy ), vec2( 0.5, 0.25 ) ) ), n = 0.0, f = 0.0, wide = looseNear > 0.004 ? max( looseSpread, uLens.w ) : looseSpread;
-	vec4 near = vec4( 0.0 ), far = vec4( 0.0 );
-	for ( int i = 0; i < 8; i ++ ) {
-		float k = float( i ), turn = 2.39996 * k;
-		vec2 p = uv + looseWay * ( ( mod( 3.0 * k, 8.0 ) + first + 0.125 ) / 8.0 - 0.5 )
-			+ ( vec2( cos( turn ), sin( turn ) ) * sqrt( ( k + 0.5 ) / 8.0 ) * wide / 3.0 + 0.5 - vec2( mod( k, 2.0 ), step( 1.5, mod( k, 4.0 ) ) ) ) / uThickSize;
-		vec4 mist = texture2D( tThick, p ); float w = 1.002 - looseEdge * abs( texture2D( tMarks, p ).r - looseCar );
-		if ( looseNear > 0.004 && softness( metresOff( texture2D( tFocusDepth, p ).x ) ) < - 0.6 ) {
-			// Along its edge the coarse picture has some of what is behind it.
-			w /= 0.01 + mist.a * mist.a; near += mist * w; n += w;
-		} else { far += mist * w; f += w; }
-	}
-	near /= max( n, 1e-6 ); far /= max( f, 1e-6 ); all = f > 0.0 ? far : near;
-	return f <= 0.0 ? veil( near ) : looseNear > 0.004 ? mix( veil( far ), veil( near ), looseNear ) : veil( far );
-}
+`;
+export const MIST_GLSL = /* glsl */`${VEIL_GLSL}
+uniform sampler2D tStormNoise;
+uniform vec2 uSpeck;
+// A lamp's own glow.
+vec3 glowOf( const in vec2 uv ) { vec4 mist = texture2D( tThick, uv ); return veil( mist ).rgb * ( 1.0 - watery( mist ) ); }
 vec3 throughMist( const in vec3 color, const in vec2 uv ) {
-	vec4 plain = texture2D( tThick, uv ), loose = vec4( 0.0 ), all; float share = 0.0;
-	if ( looseness > 0.0 ) {
-		loose = looseVeil( uv, all ); share = looseness * watery( all );
-		if ( share > 0.99 ) return color * loose.a + loose.rgb;
-	}
-	if ( share <= 0.0 && plain.r + plain.g + plain.a < 1e-4 ) return color;
+	vec4 plain = texture2D( tThick, uv );
+	if ( plain.r + plain.g + plain.a < 1e-4 ) return color;
 	float here = mistRange( uv ), much = smoothstep( 0.02, 0.30, plain.a ) * watery( plain );
 	vec2 own = gl_FragCoord.xy / 256.0 + uSpeck, one = vec2( 0.0 );
 	if ( much > 0.0 ) {
@@ -265,8 +243,7 @@ vec3 throughMist( const in vec3 color, const in vec2 uv ) {
 		sum += texture2D( tThick, p ) * weight;
 		total += weight;
 	}
-	sum *= ( 1.0 + 0.24 * one.x ) / total;
-	sum = mix( veil( sum ), loose, share );
+	sum = veil( sum * ( 1.0 + 0.24 * one.x ) / total );
 	return color * sum.a + sum.rgb;
 }
 `;

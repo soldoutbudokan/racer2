@@ -13,10 +13,12 @@
  * however far off a thing is, and one direction does for the whole picture.
  *
  * Worked out at half size from the finished frame and its depth: first what is
- * out of focus is taken by itself, so that nothing sharp bleeds into it, then
- * each spot is spread over a disc, then all but the cars is swept along. The
- * final colour pass (postfx.js) puts that back wherever the full-size depth
- * says the picture is soft, or not on a car.
+ * out of focus is taken by itself, so that nothing sharp bleeds into it, and
+ * with it the spray that hangs in front of it. Then each spot is spread over a
+ * disc, in two layers, for what stands in front of the focus lies over the rest
+ * and what it hides has to be made up from round about. Then all but the cars is
+ * swept along. The final colour pass (postfx.js) puts that back wherever the
+ * full-size depth says the picture is soft, or not on a car.
  *
  * A few samples would leave ghosts of anything bright: lettering twice over, a
  * white line in dashes. So the disc is turned and shrunk from pixel to pixel in
@@ -25,6 +27,7 @@
  */
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { VEIL_GLSL } from './rain/spray.js';
 
 // Width of the opening for a picture as wide as a frame of film, in metres.
 const APERTURE = 0.0165;
@@ -47,6 +50,8 @@ const LENS_GLSL = /* glsl */`${DISTANCE_GLSL}
 // How far a point spreads, in pixels each way: behind what is in focus above
 // zero, in front of it below.
 float softness( const in float z ) { return clamp( uLens.w * ( 1.0 - uLens.z / z ), - 1.4 * uLens.w, uLens.w ); }
+// How far that takes the place of the sharp picture, 0 to 1.
+float blurred( const in float pixels ) { return smoothstep( 0.3, 3.2, pixels ); }
 `;
 const HELD_GLSL = /* glsl */`
 uniform mat4 uCars[ ${MOST_CARS} ];
@@ -72,13 +77,29 @@ const TAKE = /* glsl */`
 uniform sampler2D tScene;
 uniform highp sampler2D tFocusDepth;
 varying vec2 vUv;
-${LENS_GLSL}
+${LENS_GLSL}${VEIL_GLSL}
 void main() {
 	ivec2 at = ivec2( gl_FragCoord.xy ) * 2, last = textureSize( tScene, 0 ) - 1;
+	// The spray near here, from the small picture it is gathered in, how far off
+	// each piece of it looked, and what it weighs.
+	vec4 mist[ 9 ]; vec2 of[ 9 ];
+	if ( uMist > 0.5 ) {
+		vec2 p = vec2( at + 1 ) / vec2( last + 1 ) * uThickSize, base = floor( p ) + 0.5;
+		for ( int i = 0; i < 9; i ++ ) {
+			vec2 o = vec2( float( i % 3 - 1 ), float( i / 3 - 1 ) ), q = ( base + o ) / uThickSize, w = clamp( 1.5 - abs( o + base - p ), 0.0, 1.0 );
+			mist[ i ] = texture2D( tThick, q ); of[ i ] = vec2( mistRange( q ), w.x * w.y + 0.002 );
+		}
+	}
 	vec3 sum = vec3( 0.0 ); float total = 0.0, most = 0.0, least = 0.0;
 	for ( int j = 0; j < 2; j ++ ) for ( int i = 0; i < 2; i ++ ) {
 		ivec2 p = min( at + ivec2( i, j ), last );
-		vec3 c = max( vec3( 0.0 ), min( texelFetch( tScene, p, 0 ).rgb, vec3( 40.0 ) ) ); float s = softness( metresOff( texelFetch( tFocusDepth, p, 0 ).x ) );
+		vec3 c = max( vec3( 0.0 ), min( texelFetch( tScene, p, 0 ).rgb, vec3( 40.0 ) ) ); float z = metresOff( texelFetch( tFocusDepth, p, 0 ).x ), s = softness( z );
+		if ( uMist > 0.5 ) {
+			vec4 here = vec4( 0.0 ); float all = 0.0;
+			for ( int k = 0; k < 9; k ++ ) { float apart = of[ k ].x / z - 1.0, w = of[ k ].y / ( 0.002 + apart * apart ); here += mist[ k ] * w; all += w; }
+			// All but the glow of a lamp, which stays where it is.
+			here /= all; vec4 v = veil( here ); float water = watery( here ); c = c * mix( 1.0, v.a, water ) + v.rgb * water;
+		}
 		// A single glint must not flash as it moves from one block to the next. But
 		// white paint in the sun is worth all it is, or a thin line goes in dashes.
 		float w = ( abs( s ) + 0.02 ) / ( 1.0 + max( 0.0, max( c.r, max( c.g, c.b ) ) - 2.5 ) );
@@ -87,32 +108,73 @@ void main() {
 	gl_FragColor = vec4( sum / total, most >= - least ? most : least );
 }`;
 
+// How far whatever stands in front of the focus spreads near here, in pixels of
+// the half-size picture, one number for every eight of them. A disc no larger
+// than that finds all of it: on a larger one the few samples lie so far apart
+// that the soft edge of a car just out of focus comes out as a flat band.
+const TILE = 8;
+const NEARBY = /* glsl */`
+uniform sampler2D tTaken;
+void main() {
+	ivec2 at = ivec2( gl_FragCoord.xy ) * ${TILE}, last = textureSize( tTaken, 0 ) - 1; float most = 0.0;
+	for ( int j = - ${TILE}; j < ${2 * TILE}; j += 2 ) for ( int i = - ${TILE}; i < ${2 * TILE}; i += 2 ) most = max( most, - texelFetch( tTaken, clamp( at + ivec2( i, j ), ivec2( 0 ), last ), 0 ).a );
+	gl_FragColor = vec4( 0.5 * most, 0.0, 0.0, 1.0 );
+}`;
+const NEARBY_GLSL = /* glsl */`
+uniform sampler2D tNearby;
+float nearby() { return textureLod( tNearby, gl_FragCoord.xy / ( ${TILE.toFixed(1)} * vec2( textureSize( tNearby, 0 ) ) ), 0.0 ).x; }
+`;
+
 // One in the middle, seven round it, fourteen round those.
 const DISC = [[0, 0]];
 for (const [n, r] of [[7, 0.5333], [14, 1]]) for (let i = 0; i < n; i++) DISC.push([Math.cos(i / n * 2 * Math.PI) * r, Math.sin(i / n * 2 * Math.PI) * r]);
 const DISC_GLSL = `const vec2 DISC[ ${DISC.length} ] = vec2[ ${DISC.length} ]( ${DISC.map(([x, y]) => `vec2( ${x.toFixed(5)}, ${y.toFixed(5)} )`).join(', ')} );\n`;
 
-const SPREAD = /* glsl */`
+// Turned and shrunk by a little from pixel to pixel, in squares of four.
+const TURN_GLSL = /* glsl */`
+mat2 turned() {
+	ivec2 of = ivec2( gl_FragCoord.xy ) & 1; float turn = 0.224399 * float( of.x + 2 * of.y );
+	return ( 1.0 - 0.09 * float( ( of.x ^ of.y ) + 2 * of.y ) ) * mat2( cos( turn ), sin( turn ), - sin( turn ), cos( turn ) );
+}
+`;
+
+// What stands in front of the focus, spread over whatever is behind it: its
+// light, and how much of each spot it covers.
+const FRONT = /* glsl */`
 uniform sampler2D tTaken;
 varying vec2 vUv;
-uniform float uReach;       // pixels of this half-size picture
-${DISC_GLSL}void main() {
-	vec2 texel = 1.0 / vec2( textureSize( tTaken, 0 ) );
-	ivec2 of = ivec2( gl_FragCoord.xy ) & 1; float turn = 0.224399 * float( of.x + 2 * of.y ), size = uReach * ( 1.0 - 0.09 * float( ( of.x ^ of.y ) + 2 * of.y ) );
-	mat2 turned = size * mat2( cos( turn ), sin( turn ), - sin( turn ), cos( turn ) );
-	float here = texture2D( tTaken, vUv ).a * 0.5;
-	vec4 behind = vec4( 0.0 ), before = vec4( 0.0 );
-	for ( int i = 0; i < ${DISC.length}; i ++ ) {
-		vec2 to = turned * DISC[ i ]; float away = length( to );
-		vec4 s = textureLod( tTaken, vUv + to * texel, 0.0 ); s.a *= 0.5;
-		// What lies behind spreads only over what is as far off. What is in front
-		// spreads over everything.
-		behind += vec4( s.rgb, 1.0 ) * clamp( max( 0.0, min( here, s.a ) ) - away + 1.0, 0.0, 1.0 );
-		before += vec4( s.rgb, 1.0 ) * clamp( - s.a - away + 1.0, 0.0, 1.0 ) * step( 0.3, - s.a );
+${LENS_GLSL}${DISC_GLSL}${NEARBY_GLSL}${TURN_GLSL}
+void main() {
+	float close = nearby(), all = 0.0; vec4 sum = vec4( 0.0 );
+	if ( close > 0.15 ) {
+		close = max( close, 1.0 ); mat2 disc = close * turned(); vec2 texel = 1.0 / vec2( textureSize( tTaken, 0 ) );
+		for ( int i = 0; i < ${DISC.length}; i ++ ) {
+			vec2 to = disc * DISC[ i ]; vec4 s = textureLod( tTaken, vUv + to * texel, 0.0 );
+			// The less a thing spreads, the more of it there is in one place.
+			float wide = - 0.5 * s.a, much = close / max( wide, 0.5 ), w = clamp( wide - length( to ) + 1.0, 0.0, 1.0 ) * step( 0.15, wide ) * much * much;
+			all += w; sum += vec4( s.rgb, 1.0 ) * w * blurred( - s.a );
+		}
 	}
-	float cover = min( 1.0, before.a * ${(Math.PI / DISC.length).toFixed(5)} );
-	behind.rgb /= max( behind.a, 1e-4 ); before.rgb /= max( before.a, 1e-4 );
-	gl_FragColor = vec4( mix( behind.a > 0.0 ? behind.rgb : before.rgb, before.rgb, cover ), cover );
+	gl_FragColor = sum * min( 1.0 / max( all, 1e-4 ), ${(1 / DISC.length).toFixed(6)} );
+}`;
+
+// What lies behind, which spreads only over what is as far off. Where something
+// in front hides it, it is made up from what can be seen of it round about.
+const SPREAD = /* glsl */`
+uniform sampler2D tTaken, tFront;
+uniform float uReach;       // pixels of this half-size picture
+varying vec2 vUv;
+${LENS_GLSL}${DISC_GLSL}${NEARBY_GLSL}${TURN_GLSL}
+void main() {
+	vec2 texel = 1.0 / vec2( textureSize( tTaken, 0 ) );
+	vec4 own = texture2D( tTaken, vUv ), sum = vec4( 0.0 ), front = texture2D( tFront, vUv );
+	float here = 0.5 * own.a, hidden = blurred( - own.a );
+	mat2 disc = mix( clamp( here, 1.0, uReach ), max( nearby(), 1.0 ), hidden ) * turned();
+	for ( int i = 0; i < ${DISC.length}; i ++ ) {
+		vec2 to = disc * DISC[ i ]; vec4 s = textureLod( tTaken, vUv + to * texel, 0.0 );
+		sum += vec4( s.rgb, 1.0 ) * mix( clamp( max( 0.0, min( here, 0.5 * s.a ) ) - length( to ) + 1.0, 0.0, 1.0 ), 1.0, hidden ) * ( 1.0 - blurred( - s.a ) );
+	}
+	gl_FragColor = vec4( ( sum.a > 0.01 ? sum.rgb / sum.a : own.rgb ) * ( 1.0 - front.a ) + front.rgb, 1.0 );
 }`;
 
 // Where the cars are. A pixel of this picture that is part car, or right next
@@ -120,21 +182,20 @@ ${DISC_GLSL}void main() {
 // green, how much of what spreads over this spot comes off a car: one nearer
 // than the focus has a soft edge, and that is not swept either.
 const MARK = /* glsl */`
-uniform sampler2D tSoft;
+uniform sampler2D tFront;
 uniform highp sampler2D tFocusDepth;
-uniform float uReach;
 varying vec2 vUv;
-${LENS_GLSL}${HELD_GLSL}${DISC_GLSL}
+${LENS_GLSL}${HELD_GLSL}${DISC_GLSL}${NEARBY_GLSL}
 void main() {
 	ivec2 at = ivec2( gl_FragCoord.xy ) * 2, last = textureSize( tFocusDepth, 0 ) - 1; float nearest = 1.0;
 	for ( int j = - 1; j < 3; j ++ ) for ( int i = - 1; i < 3; i ++ ) nearest = min( nearest, texelFetch( tFocusDepth, clamp( at + ivec2( i, j ), ivec2( 0 ), last ), 0 ).x );
-	vec2 h = 0.5 / vec2( textureSize( tSoft, 0 ) ); float all = 0.0, cars = 0.0,
-		over = 0.25 * ( texture2D( tSoft, vUv + h ).a + texture2D( tSoft, vUv - h ).a + texture2D( tSoft, vUv + vec2( h.x, - h.y ) ).a + texture2D( tSoft, vUv + vec2( - h.x, h.y ) ).a );
-	if ( over > 0.004 ) for ( int i = 0; i < ${DISC.length}; i ++ ) {
-		vec2 to = uReach * DISC[ i ], by = vUv + to * 2.0 / vec2( last + 1 ); float z = metresOff( textureLod( tFocusDepth, by, 0.0 ).x ), s = - 0.5 * softness( z );
-		float w = clamp( s - length( to ) + 1.0, 0.0, 1.0 ) * step( 0.3, s );
+	vec2 h = 0.5 / vec2( textureSize( tFront, 0 ) ); float all = 0.0, cars = 0.0,
+		over = 0.25 * ( texture2D( tFront, vUv + h ).a + texture2D( tFront, vUv - h ).a + texture2D( tFront, vUv + vec2( h.x, - h.y ) ).a + texture2D( tFront, vUv + vec2( - h.x, h.y ) ).a );
+	if ( over > 0.004 ) { float close = max( nearby(), 1.0 ); for ( int i = 0; i < ${DISC.length}; i ++ ) {
+		vec2 to = close * DISC[ i ], by = vUv + to * 2.0 / vec2( last + 1 ); float z = metresOff( textureLod( tFocusDepth, by, 0.0 ).x ), s = - 0.5 * softness( z );
+		float w = clamp( s - length( to ) + 1.0, 0.0, 1.0 ) * step( 0.15, s );
 		if ( w > 0.0 ) { all += w; cars += w * held( by, z ); }
-	}
+	} }
 	gl_FragColor = vec4( held( vUv, metresOff( nearest ) ), min( 1.0, 3.0 * over * cars / max( all, 0.01 ) ), 0.0, 1.0 );
 }`;
 
@@ -162,27 +223,27 @@ void main() {
 	gl_FragColor = vec4( sum.a > 0.02 ? sum.rgb / sum.a : texture2D( tSoft, vUv ).rgb, 1.0 );
 }`;
 
-/** Lays the soft picture, and the swept one, over the sharp one. For the final pass, which is GLSL ES 1.0. */
+/**
+ * Lays the soft picture, and the swept one, over the sharp one: for the final
+ * pass, which is GLSL ES 1.0. leftSharp() says how much of the sharp picture is
+ * left at a spot, and puts what the rest of it is made of in lensRest.
+ */
 export const FOCUS_GLSL = /* glsl */`
 ${LENS_GLSL}${HELD_GLSL}
-uniform sampler2D tSoft, tSwept, tMarks;
+uniform sampler2D tSoft, tFront, tSwept, tMarks;
 uniform highp sampler2D tFocusDepth;
 uniform vec4 uPan;
 uniform vec2 uSquare;       // half a pixel of the soft picture
-// For what hangs in the air before all this (rain/spray.js): how little is left
-// here of the sharp picture, along what it is swept, how many pixels it spreads,
-// whether this is a car, whether that has an edge to keep, and how much of the
-// pixel is something nearer that spreads over it.
-float looseness = 0.0, looseSpread = 0.0, looseCar = 0.0, looseEdge = 1.0, looseNear = 0.0;
-vec2 looseWay = vec2( 0.0 );
-vec3 inFocus( const in vec3 sharp, const in vec2 uv ) {
-	vec4 soft = 0.25 * ( texture2D( tSoft, uv + uSquare ) + texture2D( tSoft, uv - uSquare ) + texture2D( tSoft, uv + vec2( uSquare.x, - uSquare.y ) ) + texture2D( tSoft, uv + vec2( - uSquare.x, uSquare.y ) ) );
-	float z = metresOff( texture2D( tFocusDepth, uv ).x );
-	looseSpread = abs( softness( z ) ); looseCar = held( uv, z ); looseNear = soft.a; looseEdge = 1.0 - smoothstep( 0.0, 0.3, soft.a );
-	float unsharp = max( smoothstep( 0.3, 3.2, looseSpread ), soft.a ), swept = uPan.w * ( 1.0 - max( looseCar, texture2D( tMarks, uv ).g ) );
-	looseness = 1.0 - ( 1.0 - unsharp ) * ( 1.0 - swept ); looseWay = swept * ( uPan.xy + ( uv - 0.5 ) * uPan.z );
-	vec3 c = mix( sharp, soft.rgb, unsharp );
-	return swept > 0.0 ? mix( c, texture2D( tSwept, uv ).rgb, swept ) : c;
+vec3 lensRest = vec3( 0.0 );
+vec4 inSquare( const in sampler2D picture, const in vec2 uv ) { return 0.25 * ( texture2D( picture, uv + uSquare ) + texture2D( picture, uv - uSquare ) + texture2D( picture, uv + vec2( uSquare.x, - uSquare.y ) ) + texture2D( picture, uv + vec2( - uSquare.x, uSquare.y ) ) ); }
+float leftSharp( const in vec2 uv ) {
+	vec4 front = inSquare( tFront, uv ); float z = metresOff( texture2D( tFocusDepth, uv ).x ), s = softness( z ), open = max( 1.0 - front.a, 1e-3 );
+	float swept = uPan.w * ( 1.0 - max( held( uv, z ), texture2D( tMarks, uv ).g ) );
+	// Of what the front leaves open. Where this is itself in front, that is counted already.
+	float left = 1.0 - blurred( abs( s ) ); if ( s < 0.0 ) left = min( 1.0, left / open );
+	lensRest = front.rgb + ( inSquare( tSoft, uv ).rgb - front.rgb ) * ( 1.0 - left );
+	if ( swept > 0.0 ) lensRest = mix( lensRest, texture2D( tSwept, uv ).rgb, swept );
+	return left * open * ( 1.0 - swept );
 }
 `;
 /** How much of a car is held sharp, whose own streak would be `own` where that of the scenery is `whole`. */
@@ -200,20 +261,26 @@ export function placeCars(uCars, held, camera) {
 export const focusUniforms = () => ({
   uLens: { value: new THREE.Vector4(1, 2, 1, 0) }, uPan: { value: new THREE.Vector4() }, uSquare: { value: new THREE.Vector2() }, uView: { value: new THREE.Vector2(1, 1) }, uUp: { value: new THREE.Vector4() },
   uCars: { value: Array.from({ length: MOST_CARS }, () => new THREE.Matrix4()) },
-  tSoft: { value: null }, tSwept: { value: null }, tMarks: { value: null }, tFocusDepth: { value: null },
+  tSoft: { value: null }, tFront: { value: null }, tSwept: { value: null }, tMarks: { value: null }, tFocusDepth: { value: null },
 });
 
 export class LongLens {
-  /** @param uniforms  the final pass's own (focusUniforms), which this keeps up to date */
-  constructor(uniforms) {
+  /**
+   * @param uniforms  the final pass's own (focusUniforms), which this keeps up to date
+   * @param mist      and what it knows of the spray
+   */
+  constructor(uniforms, mist) {
     const target = (options) => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, ...options });
     const make = (fragmentShader, own = {}) => new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader, uniforms: { ...uniforms, ...own }, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
     this.uniforms = uniforms;
-    this.taken = target(); this.soft = target(); this.swept = target(); this.marks = target({ type: THREE.UnsignedByteType, format: THREE.RGFormat });
-    this.take = make(TAKE, { tScene: { value: null } });
-    this.spread = make(SPREAD, { tTaken: { value: this.taken.texture }, uReach: { value: 1 } });
-    this.mark = make(MARK, { uReach: this.spread.uniforms.uReach });
-    uniforms.tMarks.value = this.marks.texture;
+    this.taken = target(); this.front = target(); this.soft = target(); this.swept = target(); this.nearby = target(); this.marks = target({ type: THREE.UnsignedByteType, format: THREE.RGFormat });
+    this.take = make(TAKE, { ...mist, tScene: { value: null } });
+    const tNearby = { value: this.nearby.texture };
+    this.near = make(NEARBY, { tTaken: { value: this.taken.texture } });
+    this.before = make(FRONT, { tTaken: { value: this.taken.texture }, tNearby });
+    this.spread = make(SPREAD, { tTaken: { value: this.taken.texture }, tNearby, uReach: { value: 1 } });
+    this.mark = make(MARK, { tNearby });
+    uniforms.tMarks.value = this.marks.texture; uniforms.tFront.value = this.front.texture;
     this.sweep = make(SWEEP, { tSoft: { value: this.soft.texture }, tMarks: { value: this.marks.texture } });
     this.sweepOn = make(SWEEP_ON, { tSoft: { value: this.soft.texture }, tTaken: { value: this.taken.texture } });
     this.quad = new FullScreenQuad();
@@ -223,7 +290,8 @@ export class LongLens {
   setSize(width, height) {
     this.width = width; this.height = height;
     const w = Math.max(1, Math.ceil(width / 2)), h = Math.max(1, Math.ceil(height / 2));
-    for (const t of [this.taken, this.soft, this.swept, this.marks]) t.setSize(w, h);
+    for (const t of [this.taken, this.front, this.soft, this.swept, this.marks]) t.setSize(w, h);
+    this.nearby.setSize(Math.ceil(w / TILE), Math.ceil(h / TILE));
     this.uniforms.uSquare.value.set(0.5 / w, 0.5 / h);
   }
 
@@ -250,7 +318,7 @@ export class LongLens {
     this.take.uniforms.tScene.value = from.texture; tFocusDepth.value = from.depthTexture;
     this.spread.uniforms.uReach.value = Math.max(1, 0.7 * wide);
     const draw = (material, into) => { renderer.setRenderTarget(into); this.quad.material = material; this.quad.render(renderer); };
-    draw(this.take, this.taken); draw(this.spread, this.soft);
+    draw(this.take, this.taken); draw(this.near, this.nearby); draw(this.before, this.front); draw(this.spread, this.soft);
     tSoft.value = tSwept.value = this.soft.texture;
     uView.value.set(1 / P[0], 1 / P[5]); uUp.value.set(W[1], W[5], W[9], W[13]);
     placeCars(uCars, cars, camera);
@@ -260,5 +328,5 @@ export class LongLens {
     tSwept.value = this.swept.texture;
   }
 
-  dispose() { for (const t of [this.taken, this.soft, this.swept, this.marks, this.take, this.spread, this.mark, this.sweep, this.sweepOn, this.quad]) t.dispose(); }
+  dispose() { for (const t of [this.taken, this.front, this.before, this.soft, this.swept, this.nearby, this.marks, this.take, this.near, this.spread, this.mark, this.sweep, this.sweepOn, this.quad]) t.dispose(); }
 }

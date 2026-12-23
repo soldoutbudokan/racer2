@@ -82,9 +82,11 @@ export class FinishPass extends Pass {
     material.fragmentShader = patch(patch(material.fragmentShader,
       'void main() {', `${FOCUS_GLSL}\n${MIST_GLSL}\n${SHUTTER_GLSL}\nuniform vec4 uAir;\nvoid main() {`),
       'gl_FragColor = texture2D( tDiffuse, vUv );', `gl_FragColor = texture2D( tDiffuse, vUv );
-      if ( uLens.w > 0.0 ) gl_FragColor.rgb = inFocus( gl_FragColor.rgb, vUv );
+      float left = 1.0;
+      if ( uLens.w > 0.0 ) left = leftSharp( vUv );
       if ( uStreaks > 0.5 ) gl_FragColor.rgb = throughShutter( gl_FragColor.rgb, vUv );
-      if ( uMist > 0.5 ) gl_FragColor.rgb = throughMist( gl_FragColor.rgb, vUv );
+      if ( uMist > 0.5 && left > 0.004 ) gl_FragColor.rgb = throughMist( gl_FragColor.rgb, vUv );
+      if ( uLens.w > 0.0 ) gl_FragColor.rgb = lensRest + left * gl_FragColor.rgb + ( uMist > 0.5 ? ( 1.0 - left ) * glowOf( vUv ) : vec3( 0.0 ) );
       gl_FragColor.rgb = max( gl_FragColor.rgb - uAir.rgb, 0.0 ) * uAir.a;`);
     this.weather = null;
     this.fxaa = new ShaderPass({
@@ -105,7 +107,7 @@ export class FinishPass extends Pass {
   render(renderer, writeBuffer, readBuffer) {
     this.weather?.gather(renderer, readBuffer);
     const { focus = 0, pan, held, then } = this.camera?.userData ?? {};
-    if (focus > 0 && !this.lens) { this.lens = new LongLens(this.focus); this.lens.setSize(this.size.x, this.size.y); }
+    if (focus > 0 && !this.lens) { this.lens = new LongLens(this.focus, this.mist); this.lens.setSize(this.size.x, this.size.y); }
     if (then && !this.shutter) { this.shutter = new Shutter(this.focus); this.shutter.setSize(this.size.x, this.size.y); }
     this.lens?.render(renderer, this.camera, focus, readBuffer, pan, held);
     this.shutter?.render(renderer, this.camera, readBuffer);
