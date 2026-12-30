@@ -21,6 +21,7 @@ export const PITS = {
   gp: { side: 1, middle: 27, long: 146, over: 'terrace', high: 12.4, trim: 0x22384f, units: 2 },
   sprint: { side: 1, middle: 27, long: 146, over: 'deck', high: 6.05, trim: 0x7c1d1a, units: 3 },
   parco: { side: 1, middle: 27, long: 134, over: 'galleries', high: 11.2, trim: 0x1f4a38, wall: 0xe8d9b4, units: 3 },
+  brands: { side: 1, middle: 18, long: 122, over: 'deck', high: 6.05, trim: 0x23402f, units: 2 },
   downtown: { side: -1, middle: -54, long: 146, over: 'terrace', high: 12.4, trim: 0x2b3338, units: 5 },
 };
 

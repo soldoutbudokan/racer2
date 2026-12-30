@@ -36,6 +36,7 @@ export const CLOUDS = {
   gp: { seed: 8, base: 1150, tall: 850, cover: 0.28, size: 0.72, cirrus: 0.45, wind: 0.6, haze: 14000 },
   sprint: { seed: 11, base: 1400, tall: 600, cover: 0.14, size: 0.9, cirrus: 0.9, wind: 1.9, haze: 13000 },
   toronto: { seed: 41, base: 1500, tall: 420, cover: 0.16, size: 0.6, cirrus: 0.75, wind: 3.4, haze: 14000 },
+  brands: { seed: 23, base: 1050, tall: 500, cover: 0.2, size: 0.8, cirrus: 0.9, wind: 0.9, haze: 9500 },
   downtown: { seed: 17, base: 1300, tall: 600, cover: 0.2, size: 0.65, cirrus: 0.7, wind: 2.6, haze: 11000 },
   alpine: { seed: 29, base: 1700, tall: 1200, cover: 0.34, size: 0.95, cirrus: 0.3, wind: 0.2, haze: 19000 },
   dunes: { seed: 41, base: 2600, tall: 450, cover: 0.1, size: 0.7, cirrus: 1.1, wind: 1.2, haze: 15000 },

@@ -21,6 +21,7 @@ import { storm, wet } from '../../rain/shared.js';
 import { rainNoise, GRAIN_GLSL } from '../../rain/noise.js';
 import { thin } from '../thin.js';
 import { makeCover, makeDriftTexture, makeGritTexture } from './textures.js';
+import { LITTER_GLSL } from '../autumn.js';
 import { MAP_GLSL } from './map.js';
 
 // Linear colours. Two tints for the cover, moist and dry, that fields drift
@@ -60,7 +61,7 @@ const vec = (v) => new THREE.Vector3(...v);
  * @returns {{ material, uniforms, lay(map) }}  `lay` gives it the circuit map,
  *   which can only be drawn once the kerbs and the racing line are known.
  */
-export function makeLand(kind) {
+export function makeLand(kind, { litter = false } = {}) {
   const look = KINDS[kind] ?? KINDS.grass, cover = makeCover(kind), grit = makeGritTexture(), drift = makeDriftTexture();
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: 0.96, metalness: 0, envMapIntensity: 0.3,
@@ -88,6 +89,7 @@ uniform vec3 uDeep;
 ${MAP_GLSL}
 ${TINT_GLSL}
 ${kind === 'sand' ? 'uniform vec3 uStormLow;' : `uniform sampler2D tipMap;\n${GRAIN_GLSL}`}
+${litter ? LITTER_GLSL : ''}
 float landGrown = 1.0, landLit = 1.0, sidelong = 0.0, landPool = 0.0;
 `)
       .replace('#include <map_fragment>', /* glsl */`{
@@ -185,6 +187,11 @@ float landGrown = 1.0, landLit = 1.0, sidelong = 0.0, landPool = 0.0;
 		colour = mix( colour, gravel, stones );
 	}
 
+	${litter ? /* glsl */`
+	// Under the trees they lie deep, on the grass here and there, and the wind sweeps them up against the barrier.
+	float lie = clamp( 0.05 + 0.30 * smoothstep( 0.40, 0.72, field.b * 0.6 + drift.b * 0.4 ) + 1.1 * smoothstep( 0.25, 0.85, at.b ) * step( 1.0, at.r ) + 0.75 * exp( - abs( at.a + 0.25 ) * 1.6 ) * ( 0.4 + field.a ) + 0.30 * smoothstep( 0.0, 5.0, at.a ), 0.0, 0.94 ) * ( 1.0 - stones * 0.75 );
+	vec4 leaves = fallen( p, lie, max( length( dFdx( p ) ), length( dFdy( p ) ) ) );
+	colour = mix( colour, leaves.rgb, leaves.a ); earth = max( earth, leaves.a * 0.8 );` : ''}
 	// Close in under the barrier it is dark, and nothing keeps it clear.
 	diffuseColor.rgb *= colour * ( 1.0 - 0.42 * exp( - abs( at.a + 0.06 ) * 7.0 ) );
 	landGrown = ( 1.0 - earth ) * ( 1.0 - stones );
@@ -207,7 +214,7 @@ float landGrown = 1.0, landLit = 1.0, sidelong = 0.0, landPool = 0.0;
 		reflectedLight.directSpecular *= mix( 1.0, 0.30, landGrown );
 	}`}`);
   };
-  material.customProgramCacheKey = () => `land:${kind}`;
+  material.customProgramCacheKey = () => `land:${kind}:${litter}`;
   return {
     material, uniforms, mean: cover.mean,
     lay(map) { material.groundMap = map.texture; uniforms.tGround.value = map.texture; uniforms.uGround.value.copy(map.uniforms.uGround.value); },

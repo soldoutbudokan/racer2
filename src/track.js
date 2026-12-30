@@ -16,6 +16,7 @@ import { scatterTrees } from './scenery/trees.js';
 import { addDesert } from './scenery/desert.js';
 import { addArmco } from './scenery/armco.js';
 import { dressCircuit } from './scenery/trackside/index.js';
+import { addFallenLeaves } from './scenery/autumn.js';
 import { BOOM } from './scenery/trackside/structures.js';
 import { clearVegetation } from './scenery/clearing.js';
 import { laneSites, resample } from './scenery/lanes.js';
@@ -101,7 +102,7 @@ export function createTrack(scene, world, materials, def) {
   // builder must use so nothing floats over a hollow or sinks into a rise.
   // A town lays its own ground (scenery/city/ground.js); the others stand on land.
   const street = theme.town || theme.exhibition;
-  const land = street ? null : makeLand(theme.ground || 'grass');
+  const land = street ? null : makeLand(theme.ground || 'grass', { litter: theme.autumn });
   const terrain = makeTerrain(frames, {
     ground: theme.ground || 'grass',
     armco: ARMCO_OFFSET,
@@ -243,6 +244,7 @@ export function createTrack(scene, world, materials, def) {
   scene.onBeforeRender = (renderer, _scene, camera) => { country?.show(renderer); forest?.show(renderer, camera); meadow?.show(camera); standing?.show(renderer); mirrored?.show(renderer); trackside?.show(renderer, camera); town?.show(renderer, camera); measurePixel(renderer, camera); };
   const town = street ? (theme.exhibition ? addExhibition : addTown)(group, frames, D, lap, theme) : null;
   if (town) forest = town.forest;
+  if (theme.autumn) addFallenLeaves(group, { frames, half: ROAD_WIDTH / 2, armco: ARMCO_OFFSET });
   if (theme.crosswalks) addCrosswalks(mark, frames, curvature, lineOffset, ROAD_WIDTH);
   if (theme.mountains) { beginStream('mountains'); country = addDistantMountains(group, theme.mountains, terrain); }
   if (theme.desert) forest = addDesert(group, frames, D);

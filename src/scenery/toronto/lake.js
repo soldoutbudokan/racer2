@@ -19,12 +19,11 @@ const ROOM = [-1500, -1250, -196, 60], ISLAND = [[-2900, 260], [-1100, 300], [-8
 
 /** Boulders along a line, sizes and turns by chance, one draw for all of them. */
 function boulders(group, places, material) {
-  const g = new THREE.IcosahedronGeometry(1, 3), p = g.attributes.position, r = makeRandom('armour stone'), seen = new Map();
-  for (let i = 0; i < p.count; i++) { const key = [p.getX(i), p.getY(i), p.getZ(i)].map((v) => v.toFixed(3)).join(); if (!seen.has(key)) seen.set(key, 0.72 + r() * 0.42); const k = seen.get(key); void k; } 
+  const g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position, r = makeRandom('armour stone'), seen = new Map();
+  for (let i = 0; i < p.count; i++) { const key = [p.getX(i), p.getY(i), p.getZ(i)].map((v) => v.toFixed(3)).join(); if (!seen.has(key)) seen.set(key, 0.72 + r() * 0.42); }
   // Quarried: a round cut by a dozen flat faces, then worn a little.
   const cuts = Array.from({ length: 13 }, () => [new THREE.Vector3(r() - 0.5, (r() - 0.5) * 1.2, r() - 0.5).normalize(), 0.6 + r() * 0.24]), v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const key = [v.x, v.y, v.z].map((q) => q.toFixed(3)).join(); let far = 1; for (const [n, d] of cuts) { const t = v.dot(n); if (t > 0) far = Math.min(far, d / t); } v.multiplyScalar(far * (0.97 + 0.045 * seen.get(key))); p.setXYZ(i, v.x * 1.25, v.y * 0.86, v.z); }
-  for (let i = 0; i < 0; i++) { const k = 1; p.setXYZ(i, Math.max(-0.74, Math.min(0.74, p.getX(i) * k)) * 1.25, Math.max(-0.6, Math.min(0.6, p.getY(i) * k)), Math.max(-0.7, Math.min(0.7, p.getZ(i) * k))); }
   g.computeVertexNormals();
   // In stretches, so that what is out of sight is not drawn.
   const squares = new Map(); for (const q of places) { const key = `${Math.floor(q[0] / 260)},${Math.floor(q[2] / 260)}`; if (!squares.has(key)) squares.set(key, []); squares.get(key).push(q); }

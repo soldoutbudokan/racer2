@@ -12,6 +12,7 @@
  * What the trees look like, near and far, is forest/index.js.
  */
 import * as THREE from 'three';
+import { turnedTint } from './autumn.js';
 import { makeTaken } from './clearing.js';
 import { fractalNoise } from './noise.js';
 import { rand, beginStream } from './rng.js';
@@ -24,6 +25,7 @@ const pick = (list) => list[Math.floor(rand() * list.length)];
 // What each kind of wood needs: metres between trunks, the steepest ground it
 // grows on, and tints (linear, around 1) that a stand draws one of.
 const WOODS = {
+  autumn: { spacing: 7.4, steepest: 0.5, hedges: 1, turns: true, tints: [[1, 1, 1], [1.06, 1, 0.9], [0.92, 0.96, 1]] },
   broadleaf: { spacing: 7.4, steepest: 0.5, hedges: 1, tints: [[1, 1, 1], [1.12, 1.03, 0.8], [0.95, 1.02, 0.84], [0.84, 0.97, 1], [0.86, 0.9, 0.86]] },
   pine: { spacing: 5.4, steepest: 0.95, hedges: 0, tints: [[1, 1, 1], [1.08, 1.03, 0.86], [0.9, 1.0, 0.98], [0.86, 0.9, 0.9]] },
 };
@@ -85,6 +87,8 @@ export function scatterTrees(group, frames, { type = 'broadleaf', count = 600, b
   const choose = (list, by = (s) => s.share) => { let r = rand() * list.reduce((sum, s) => sum + by(s), 0); return (list.find((s) => (r -= by(s)) <= 0) ?? list[0]).i; }, alone = (s) => s.alone ?? s.share;
   const named = (name) => species.findIndex((s) => s.name === name);
 
+  // A wood turns unevenly: whole stands ahead of others, and no two trees alike.
+  const turned = (kind, x, z, b) => turnedTint(species[kind].name, Math.min(0.999, Math.max(0, fractalNoise(x / 60, z / 60, 2) * 0.55 + rand() * 0.45)), Math.min(1, 0.52 + 0.7 * fractalNoise(x / 95 + 40, z / 95, 2) * (0.6 + 0.8 * rand())), b);
   const sites = [], normal = new THREE.Vector3();
   function stand(x, z, kind, { size, tint, crowd = 0 }) {
     const under = species[kind].under, d = fromTrack(x, z), y = terrain ? terrain.height(x, z) : 0;
@@ -94,7 +98,7 @@ export function scatterTrees(group, frames, { type = 'broadleaf', count = 600, b
     // their own; both sink in far enough that no root hangs over the edge.
     const up = under ? normal.set(-dx, 1.4, -dz).normalize().clone() : new THREE.Vector3(rnd(-0.025, 0.025), 1, rnd(-0.025, 0.025)).normalize();
     const sink = under ? 0.12 : d < 300 ? 0.1 + Math.hypot(dx, dz) * 0.7 : 0.4, b = rnd(0.9, 1.1);
-    sites.push({ x, y: y - sink, z, d, kind, size, slim: rnd(0.88, 1.12), yaw: rand() * TAU, up, crowd, tint: tint.map((c) => c * b) });
+    sites.push({ x, y: y - sink, z, d, kind, size, slim: rnd(0.88, 1.12), yaw: rand() * TAU, up, crowd, tint: wood.turns ? turned(kind, x, z, b * tint[1]) : tint.map((c) => c * b) });
     if (crowd < 0.2 && d < 110) terrain?.leave?.(x, z, under ? 0.7 : 1.0);
   }
 

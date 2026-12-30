@@ -27,6 +27,12 @@ export const PLACES = {
     { what: 'parking', s: 2300, side: 1, gap: 14, cols: 22, rows: 2, fill: 0.8 },
     { what: 'farm', s: 860, side: 1, gap: 80, turn: 18, far: true, house: true },
   ],
+  brands: [
+    { what: 'clubhouse', s: 300, side: -1, gap: 17, yard: [17.5, -15, 41, 1, TAR], cars: 12, lane: [[41, -9], [58, -14], [66, -34], [60, -70], [74, -120]] },
+    { what: 'parking', s: 2440, side: -1, gap: 15, cols: 20, rows: 3, fill: 0.84 },
+    { what: 'camp', s: 1240, side: -1, gap: 17, long: 90 },
+    { what: 'farm', s: 1760, side: -1, gap: 76, turn: 20, far: true, house: true },
+  ],
   sprint: [
     { what: 'pylon', s: 128, side: 1, gap: 9 },
     { what: 'lookout', s: 124, side: -1, gap: 27 },

@@ -33,6 +33,13 @@ export const STANDS = {
     { kind: 'scaffold', s: 1990, side: -1, gap: 9, long: 38, rows: 8, scheme: 'green', fill: 0.6 },
     { kind: 'terrace', s: 2676, side: 1, gap: 8, long: 60, rows: 14, scheme: 'white', fill: 0.74 },
   ],
+  brands: [
+    { kind: 'tribune', s: 22, side: -1, gap: 9.4, long: 128, rows: 13, base: 1.4, scheme: 'red', name: 3, fill: 0.86, roof: { edge: -3.4 } },
+    { kind: 'terrace', s: 208, side: -1, gap: 9, long: 56, rows: 13, scheme: 'white', fill: 0.78 },
+    { kind: 'scaffold', s: 372, side: -1, gap: 7, long: 34, rows: 9, scheme: 'blue', fill: 0.7 },
+    { kind: 'scaffold', s: 1338, side: -1, gap: 7, long: 42, rows: 9, scheme: 'green', fill: 0.6 },
+    { kind: 'terrace', s: 2330, side: -1, gap: 8, long: 54, rows: 12, scheme: 'grey', fill: 0.66 },
+  ],
   // Scaffold, as every stand at a street race is.
   toronto: [
     { kind: 'scaffold', s: -168, side: -1, gap: 2.6, long: 104, rows: 17, scheme: 'white', name: 0, fill: 0.86 },
