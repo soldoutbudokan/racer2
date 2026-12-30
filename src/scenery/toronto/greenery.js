@@ -16,7 +16,7 @@ export function plantGrounds(group, plan, armco, { keepOff, taken }) {
   const crowded = (x, z, r) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const t of grid.get(cell(x + i * 10, z + j * 10)) ?? []) if ((t.x - x) ** 2 + (t.z - z) ** 2 < (r + t.r) ** 2) return true; return false; };
   const wet = (x, z) => x < -190 && !within(plan.land, x, z);
   function plant(kind, x, z, { size = 1, r = 2, tint = null, room = 2.2, y = -0.05, yaw = rand() * TAU, slim = rnd(0.9, 1.1), up = null, crowd = 0 } = {}) {
-    if (plan.near(x, z) < armco + room || plan.built(x, z, Math.min(r, 3)) || taken(x, z, Math.max(r * 0.8, 10 * size)) || crowded(x, z, r) || wet(x, z) || keepOff.some(([a, b, q]) => (x - a) ** 2 + (z - b) ** 2 < (q + 0.4) ** 2)) return false;
+    if (plan.near(x, z) < armco + room || plan.built(x, z, Math.min(r, 3)) || taken(x, z, Math.max(r * 0.8, 11.4 * size)) || crowded(x, z, r) || wet(x, z) || keepOff.some(([a, b, q]) => (x - a) ** 2 + (z - b) ** 2 < (q + 0.4) ** 2)) return false;
     const b = rnd(0.86, 1.12), warm = rnd(-0.06, 0.09), key = cell(x, z); if (!grid.has(key)) grid.set(key, []); grid.get(key).push({ x, z, r });
     sites.push({ x, y, z, kind: kinds.indexOf(kind), size, slim, yaw, up: up ?? new THREE.Vector3(rnd(-0.03, 0.03), 1, rnd(-0.03, 0.03)).normalize(), tint: tint ?? [b * (1 + warm), b, b * (1 - warm)], crowd }); return true;
   }
