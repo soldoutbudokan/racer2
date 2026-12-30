@@ -27,6 +27,8 @@ const pick = (list) => list[Math.floor(rand() * list.length)];
 const WOODS = {
   autumn: { spacing: 7.4, steepest: 0.5, hedges: 1, turns: true, tints: [[1, 1, 1], [1.06, 1, 0.9], [0.92, 0.96, 1]] },
   broadleaf: { spacing: 7.4, steepest: 0.5, hedges: 1, tints: [[1, 1, 1], [1.12, 1.03, 0.8], [0.95, 1.02, 0.84], [0.84, 0.97, 1], [0.86, 0.9, 0.86]] },
+  // Low, grey green and bent: buckthorn and hawthorn, with birch and oak where it is sheltered.
+  dune: { spacing: 6.6, steepest: 0.6, hedges: 0, tints: [[1.0, 1.02, 1.12], [0.92, 0.98, 1.0], [1.12, 1.1, 1.0]] },
   pine: { spacing: 5.4, steepest: 0.95, hedges: 0, tints: [[1, 1, 1], [1.08, 1.03, 0.86], [0.9, 1.0, 0.98], [0.86, 0.9, 0.9]] },
 };
 
@@ -67,7 +69,7 @@ export function distanceField(frames, bounds) {
  *   built   - ground that is taken (clearing.js)
  * @returns the forest (forest/index.js); its `show` runs before every view
  */
-export function scatterTrees(group, frames, { type = 'broadleaf', count = 600, band = [35, 800], nearMin = band[0], hedges = [], terrain = null, built = [] }) {
+export function scatterTrees(group, frames, { type = 'broadleaf', count = 600, band = [35, 800], nearMin = band[0], hedges = [], terrain = null, built = [], grows = null, scrub = null }) {
   const wood = WOODS[type], extent = band[1], S = wood.spacing;
   beginStream('tree shapes');
   const forest = makeForest(group, type), { species } = forest;
@@ -81,7 +83,7 @@ export function scatterTrees(group, frames, { type = 'broadleaf', count = 600, b
   const bounds = { minX: (minX + maxX) / 2 - halfX, maxX: (minX + maxX) / 2 + halfX, minZ: (minZ + maxZ) / 2 - halfZ, maxZ: (minZ + maxZ) / 2 + halfZ };
   const fromTrack = distanceField(frames, bounds), onBuilt = makeTaken(built);
   const allowed = (x, z, margin = 0) => x > bounds.minX && x < bounds.maxX && z > bounds.minZ && z < bounds.maxZ
-    && fromTrack(x, z) >= nearMin + margin && !onBuilt(x, z, 7) && (!terrain || terrain.slope(x, z) <= wood.steepest);
+    && fromTrack(x, z) >= nearMin + margin && !onBuilt(x, z, 7) && (!grows || grows(x, z)) && (!terrain || terrain.slope(x, z) <= wood.steepest);
 
   const trees = species.map((s, i) => ({ ...s, i })).filter((s) => !s.under), bushes = species.map((s, i) => ({ ...s, i })).filter((s) => s.under);
   const choose = (list, by = (s) => s.share) => { let r = rand() * list.reduce((sum, s) => sum + by(s), 0); return (list.find((s) => (r -= by(s)) <= 0) ?? list[0]).i; }, alone = (s) => s.alone ?? s.share;
@@ -153,6 +155,12 @@ export function scatterTrees(group, frames, { type = 'broadleaf', count = 600, b
   for (let k = 0; k < count * 0.022; k++) {
     const x = rnd(bounds.minX, bounds.maxX), z = rnd(bounds.minZ, bounds.maxZ);
     if (allowed(x, z, 4)) stand(x, z, choose(trees, alone), { size: rnd(0.8, 1.2), tint: standTint(wood.tints) });
+  }
+
+  // Thickets out on the dunes, where nothing taller grows.
+  if (scrub) for (let k = 0; k < scrub.count; k++) {
+    const cx = rnd(minX - 150, maxX + 150), cz = rnd(minZ - 150, maxZ + 150), tint = standTint(wood.tints), n = 3 + Math.floor(rand() * rand() * 22), kind = choose(bushes);
+    for (let i = 0; i < n; i++) { const a = rand() * TAU, d = Math.sqrt(rand()) * (1.5 + n * 0.42), x = cx + Math.cos(a) * d * 1.5, z = cz + Math.sin(a) * d; if (scrub.where(x, z) && fromTrack(x, z) > nearMin && !onBuilt(x, z, 5)) stand(x, z, rand() < 0.75 ? kind : choose(bushes), { size: rnd(0.32, 0.78), tint, crowd: 0.25 }); }
   }
 
   // Nearest the track first: that is front to back from where the cameras are,

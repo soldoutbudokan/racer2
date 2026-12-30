@@ -577,7 +577,7 @@ function addFarmTracks(scene, frames, D, ground, cfg) {
  * @returns {{ hedges: number[][] }}  plus what addGroundCover needs
  */
 export function planFields(frames, D, ground) {
-  if (ground === 'sand' || ground === 'city') return { ground, hedges: [] };
+  if (ground === 'sand' || ground === 'city' || ground === 'dune') return { ground, hedges: [] };
   const src = D.terrain;
   // Everything downstream seats on this, never on the raw field (see makeSeat).
   const terrain = { height: makeSeat(src), slope: (x, z) => src.slope(x, z) };

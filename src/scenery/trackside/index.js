@@ -29,7 +29,7 @@ import { STANDS } from '../stands/plan.js';
 
 const { rect } = outline;
 /** Footbridges: metres round the lap, and whose name hangs on them. */
-const BRIDGES = { brands: [{ s: 1120, row: 2 }], gp: [{ s: 806, row: 1 }], parco: [{ s: 1806, row: 3 }] };
+const BRIDGES = { zee: [{ s: 1180, row: 4 }], brands: [{ s: 1120, row: 2 }], gp: [{ s: 806, row: 1 }], parco: [{ s: 1806, row: 3 }] };
 const CLOTH = [[0xb3201f, 0xf1efe8], [0x18335a, 0xe2a72c], [0x0d5f52, 0xf1efe8], [0xe0a51d, 0x1c1d20], [0xf1efe8, 0x3f8fc4], [0x1c1d20, 0xf1efe8]];
 
 /** Stretches of the lap [from, to] in metres, joined where they overlap or nearly meet. */

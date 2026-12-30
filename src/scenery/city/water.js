@@ -108,18 +108,22 @@ void main() {
 	#include <fog_fragment>
 }`;
 
+/** The same water for another sea: what it gives back from below (linear), and how high it runs. */
+const look = (deep, swell) => (deep ? FRAGMENT.replace('vec3( 0.0095, 0.031, 0.040 )', `vec3( ${deep.map((v) => v.toFixed(4)).join()} )`) : FRAGMENT)
+	.replace('float rough = sqrt( lost )', swell === 1 ? 'float rough = sqrt( lost )' : `tilt *= ${swell.toFixed(2)}; lost *= ${(swell * swell).toFixed(3)};\n\tfloat rough = sqrt( lost )`);
+
 /**
  * @param {number[]} room  x0, z0, x1, z1 of the stretch the shores stand round
  * @param {THREE.Vector3} middle  where the shores were drawn from
  */
-export function makeWaterMaterial(room, middle) {
+export function makeWaterMaterial(room, middle, { deep = null, swell = 1 } = {}) {
   const ripple = rippleTile();
   const material = new THREE.ShaderMaterial({
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...skyLook, ...storm, uSunWorld: forest.uSunWorld, uForestTime: forest.uForestTime,
       tRipple: { value: ripple.texture }, uSharp: { value: ripple.unit }, tDrift: { value: rainNoise() }, tBay: { value: null }, uBay: { value: 0 }, uRoom: { value: new THREE.Vector4(...room) }, uMiddle: { value: middle },
     },
-    vertexShader: VERTEX, fragmentShader: FRAGMENT, fog: true,
+    vertexShader: VERTEX, fragmentShader: look(deep, swell), fog: true,
   });
   material.rippleMap = ripple.texture;       // an own property, so it is freed with it
   return material;

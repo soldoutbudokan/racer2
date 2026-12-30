@@ -40,6 +40,13 @@ export const STANDS = {
     { kind: 'scaffold', s: 1338, side: -1, gap: 7, long: 42, rows: 9, scheme: 'green', fill: 0.6 },
     { kind: 'terrace', s: 2330, side: -1, gap: 8, long: 54, rows: 12, scheme: 'grey', fill: 0.66 },
   ],
+  zee: [
+    { kind: 'tribune', s: 22, side: -1, gap: 9.4, long: 124, rows: 13, base: 1.4, scheme: 'orange', name: 2, fill: 0.9, roof: { edge: -3.4 }, keen: 0.62 },
+    { kind: 'terrace', s: 352, side: -1, gap: 7, long: 50, rows: 13, scheme: 'orange', fill: 0.86, keen: 0.7 },
+    { kind: 'scaffold', s: 700, side: -1, gap: 7, long: 46, rows: 10, scheme: 'blue', fill: 0.8, keen: 0.6 },
+    { kind: 'scaffold', s: 1560, side: -1, gap: 7, long: 44, rows: 9, scheme: 'orange', fill: 0.74, keen: 0.55 },
+    { kind: 'terrace', s: 2480, side: -1, gap: 7, long: 54, rows: 12, scheme: 'white', fill: 0.8, keen: 0.6 },
+  ],
   // Scaffold, as every stand at a street race is.
   toronto: [
     { kind: 'scaffold', s: -168, side: -1, gap: 2.6, long: 104, rows: 17, scheme: 'white', name: 0, fill: 0.86 },

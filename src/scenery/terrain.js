@@ -49,6 +49,11 @@ const PRESETS = {
     ampFar: 34, ampMid: 9, wl: 380, detailWl: 96, ridged: 0.30,
     crest: 0xd8c193, hollow: 0x8a7047, dry: 0xc7a877,
   },
+  // Dunes by the sea: coast/shore.js has their shape, this only their shades.
+  dune: {
+    ampFar: 12, ampMid: 4, wl: 150, detailWl: 40, ridged: 0.3,
+    crest: 0xf2ead0, hollow: 0xaab088, dry: 0xf0e6cc,
+  },
   // Street circuit: the city is flat. Keep the mesh (for its vertex-colour
   // variation and denser UVs) but with no displacement at all.
   city: {
@@ -138,15 +143,15 @@ function axisCoords(lo, hi, fine, growth, limit) {
 export function makeTerrain(frames, opts = {}) {
   const P = PRESETS[opts.ground] || PRESETS.grass;
   const seed = opts.seed ?? 0;
-  const EXT = opts.extent ?? (opts.under ? opts.under + 500 : 2400);
+  const EXT = opts.extent ?? opts.coast?.extent ?? (opts.under ? opts.under + 500 : 2400);
 
   // Flat contract: everything the circuit builds — barrier, run-off, gravel,
   // grandstands, pit lane, marker boards — lives inside `flatR`. Relief
   // reaches full strength at `rampR`.
-  const flatR = (opts.armco ?? 12) + 46;
+  const coast = opts.coast ?? null, flatR = coast ? coast.flat : (opts.armco ?? 12) + 46;
   const rampR = flatR + 130;
 
-  const distTo = buildDistField(frames, rampR + 30, 9);
+  const distTo = buildDistField(frames, coast ? 430 : rampR + 30, coast ? 6 : 9);
 
   // Distance from the circuit's centre, used to grow the relief outward so
   // the near field stays gentle and the far field builds into foothills.
@@ -172,6 +177,7 @@ export function makeTerrain(frames, opts = {}) {
 
   function height(x, z) {
     const d = distTo(x, z);
+    if (coast) return coast.height(x, z, d);
     const t = smoothstep(flatR, rampR, d);
     if (t <= 0) return 0;
     return relief(x, z) * t;
@@ -195,7 +201,7 @@ export function makeTerrain(frames, opts = {}) {
     if (f.pos.z < minZ) minZ = f.pos.z;
     if (f.pos.z > maxZ) maxZ = f.pos.z;
   }
-  const FINE = 11;
+  const FINE = coast?.fine ?? 11;
   const xs = axisCoords(minX - 170, maxX + 170, FINE, 1.135, EXT);
   const zs = axisCoords(minZ - 170, maxZ + 170, FINE, 1.135, EXT);
   const NX = xs.length, NZ = zs.length;
@@ -225,6 +231,15 @@ export function makeTerrain(frames, opts = {}) {
       uvs[o * 2 + 1] = z / TERRAIN_UV_METRES;
     }
   }
+
+  // Dunes come to an edge between two vertices, so what stands on them is
+  // seated on the mesh as it is drawn, not on the shape it was cut from.
+  const cellOf = (axis, v) => { let lo = 0, hi = axis.length - 2; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (axis[m] <= v) lo = m; else hi = m - 1; } return lo; };
+  const seat = !coast ? height : (x, z) => {
+    if (x < xs[0] || z < zs[0] || x > xs[NX - 1] || z > zs[NZ - 1]) return 0;
+    const i = cellOf(xs, x), j = cellOf(zs, z), u = (x - xs[i]) / (xs[i + 1] - xs[i]), v = (z - zs[j]) / (zs[j + 1] - zs[j]), o = j * NX + i, a = heights[o], b = heights[o + 1], c = heights[o + NX], d = heights[o + NX + 1];
+    return u + v <= 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
+  };
 
   // Vertex colours: height and slope shading.
   for (let j = 0; j < NZ; j++) {
@@ -289,6 +304,9 @@ export function makeTerrain(frames, opts = {}) {
   const posAttr = new THREE.BufferAttribute(positions, 3);
   const uvAttr = new THREE.BufferAttribute(uvs, 2);
   const colAttr = new THREE.BufferAttribute(colors, 3);
+  // How bare the sand lies between the grass (ground/land.js).
+  const bareAttr = coast ? new THREE.BufferAttribute(new Float32Array(NX * NZ), 1) : null;
+  if (coast) for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) bareAttr.setX(j * NX + i, coast.bare(xs[i], zs[j], distTo(xs[i], zs[j])));
   const full = new THREE.BufferGeometry();
   full.setAttribute('position', posAttr);
   full.setIndex(new THREE.Uint32BufferAttribute(nearIdx.concat(farIdx), 1));
@@ -301,6 +319,7 @@ export function makeTerrain(frames, opts = {}) {
     g.setAttribute('normal', nrmAttr);
     g.setAttribute('uv', uvAttr);
     g.setAttribute('color', colAttr);
+    if (bareAttr) g.setAttribute('bare', bareAttr);
     g.setIndex(new THREE.Uint32BufferAttribute(idx, 1));
     g.computeBoundingSphere();
     return g;
@@ -328,5 +347,6 @@ export function makeTerrain(frames, opts = {}) {
     colAttr.needsUpdate = true;
   }
 
-  return { height, slope, shade, mesh, flatR, rampR, centre: { x: cx, z: cz } };
+  const steep = !coast ? slope : (x, z) => { const e = 2.4; return Math.hypot(seat(x + e, z) - seat(x - e, z), seat(x, z + e) - seat(x, z - e)) / (2 * e); };
+  return { height: seat, slope: steep, shade, mesh, flatR, rampR, centre: { x: cx, z: cz } };
 }

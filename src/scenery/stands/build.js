@@ -21,6 +21,7 @@ export const SCHEMES = {
   green: { wall: 0xe0ddd2, steel: 0xdcdcd6, rail: 0xdcdcd6, panel: [0.03, 0.13, 0.08], fascia: 0x17402f, seats: [0x1f5c3f, 0x1f5c3f, 0xcfcdc2] },
   red: { wall: 0xdedad0, steel: 0x8c2420, rail: 0xdedcd5, panel: [0.3, 0.29, 0.27], fascia: 0x8c1f1c, seats: [0xa52a22, 0x3a3e44, 0xb9bbba] },
   white: { wall: 0xefeee9, steel: 0xe9e9e4, rail: 0xe9e9e4, panel: [0.42, 0.43, 0.42], fascia: 0x1c3450, seats: [0xd9b632, 0x6fa6cf, 0x2c4a74] },
+  orange: { wall: 0xf0eee8, steel: 0xe8e8e3, rail: 0xe8e8e3, panel: [0.55, 0.16, 0.025], fascia: 0xc9500f, seats: [0xd8621c, 0xd8621c, 0xe4e1d8] },
   grey: { wall: 0xd2cfc6, steel: 0xc8cbcb, rail: 0xc8cbcb, panel: [0.2, 0.21, 0.22], fascia: 0x26292c, seats: [0x4b5560, 0x4b5560, 0xb9bbba] },
 };
 
@@ -35,7 +36,7 @@ function seating({ f, out, r, S, x0, x1, rows, base, first, rise, tread = TREAD,
       const a0 = aisles[b] + AISLE / 2 + 0.08, a1 = aisles[b + 1] - AISLE / 2 - 0.08, n = Math.floor((a1 - a0) / PITCH), step = (a1 - a0) / n;
       for (let k = 0; k < n; k++) {
         const x = a0 + step * (k + 0.5); if (gates.some((g) => i >= g.from && i <= g.to && Math.abs(x - g.x) < 1.6) || skip?.(x, i)) continue;
-        if (r() < busy(x, i)) out.person({ x: x + (r() - 0.5) * 0.06, y: y + SEAT, z: z - tread + 0.31, yaw: S.gaze?.(x) ?? 0, shade: 1 - hidden });
+        if (r() < busy(x, i)) out.person({ keen: S.keen, x: x + (r() - 0.5) * 0.06, y: y + SEAT, z: z - tread + 0.31, yaw: S.gaze?.(x) ?? 0, shade: 1 - hidden });
         else out.seat(x, y, z - tread + 0.31, scheme.seats[Math.min(2, Math.floor((i + (b % 2) * 0.8) / rows * 3))], hidden);
       }
     }

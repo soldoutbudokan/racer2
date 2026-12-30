@@ -24,6 +24,8 @@ import { between, makeLap, roundness } from './scenery/lap.js';
 import { measurePixel } from './scenery/thin.js';
 import { planFields, addGroundCover } from './scenery/groundcover.js';
 import { addTown } from './scenery/city/index.js';
+import { addCoast } from './scenery/coast/index.js';
+import { LEVEL as SEA, makeCoast } from './scenery/coast/shore.js';
 import { addExhibition } from './scenery/toronto/index.js';
 import {
   buildRoadGeometry, buildEdgeLineGeometry, buildKerb3DGeometry,
@@ -102,11 +104,13 @@ export function createTrack(scene, world, materials, def) {
   // builder must use so nothing floats over a hollow or sinks into a rise.
   // A town lays its own ground (scenery/city/ground.js); the others stand on land.
   const street = theme.town || theme.exhibition;
-  const land = street ? null : makeLand(theme.ground || 'grass', { litter: theme.autumn });
+  const land = street ? null : makeLand(theme.ground || 'grass', { litter: theme.autumn, sea: theme.coast ? SEA : null });
+  const lap = makeLap(frames, ARMCO_OFFSET), coast = theme.coast ? makeCoast(def.id, lap, ARMCO_OFFSET) : null;
   const terrain = makeTerrain(frames, {
     ground: theme.ground || 'grass',
     armco: ARMCO_OFFSET,
     seed: strSeed(def.id),
+    coast,
     material: land?.material,
     under: theme.mountains ? countryStart(theme.mountains) : null,
   });
@@ -216,7 +220,6 @@ export function createTrack(scene, world, materials, def) {
   // ---- Outer barrier (visual) — style varies by circuit ----
   beginStream('barrier');
   // A town brings walls of its own.
-  const lap = makeLap(frames, ARMCO_OFFSET);
   if (!street) addArmco(group, lap, { style: theme.barrier, height: (x, z) => terrain.height(x, z) });
 
   // ---- What people have put up for the race ----
@@ -232,7 +235,7 @@ export function createTrack(scene, world, materials, def) {
   const fields = planFields(frames, D, theme.ground || 'grass');
   const shade = (cover) => { terrain.shade(cover); map?.wood(cover); }, leave = (x, z, r) => map?.leave(x, z, r);
   for (const [x, z, r] of trackside?.feet ?? []) leave(x, z, r);
-  let forest = theme.trees ? scatterTrees(group, frames, { ...theme.trees, hedges: fields.hedges, terrain: { ...terrain, shade, leave }, built: D.built }) : null;
+  let forest = theme.trees ? scatterTrees(group, frames, { ...theme.trees, hedges: fields.hedges, terrain: { ...terrain, shade, leave }, built: D.built, grows: coast?.grows, scrub: coast && { count: 420, where: (x, z) => coast.sea(x, z) > 66 } }) : null;
   const meadow = land && theme.ground !== 'sand' ? makeMeadow(group, { land, terrain }) : null;
   let country = null;
   const standing = scene.userData.shade;             // standingShade.js
@@ -241,9 +244,11 @@ export function createTrack(scene, world, materials, def) {
   // are put in place before each view. What the GPU draws for itself once, it
   // draws before the first. How wide a pixel is comes last: those pictures have
   // their own.
-  scene.onBeforeRender = (renderer, _scene, camera) => { country?.show(renderer); forest?.show(renderer, camera); meadow?.show(camera); standing?.show(renderer); mirrored?.show(renderer); trackside?.show(renderer, camera); town?.show(renderer, camera); measurePixel(renderer, camera); };
+  scene.onBeforeRender = (renderer, _scene, camera) => { country?.show(renderer); forest?.show(renderer, camera); meadow?.show(camera); standing?.show(renderer); mirrored?.show(renderer); trackside?.show(renderer, camera); shore?.show(renderer, camera); town?.show(renderer, camera); measurePixel(renderer, camera); };
   const town = street ? (theme.exhibition ? addExhibition : addTown)(group, frames, D, lap, theme) : null;
   if (town) forest = town.forest;
+  const shore = coast ? addCoast(group, frames, D, coast) : null;
+  coast?.done();
   if (theme.autumn) addFallenLeaves(group, { frames, half: ROAD_WIDTH / 2, armco: ARMCO_OFFSET });
   if (theme.crosswalks) addCrosswalks(mark, frames, curvature, lineOffset, ROAD_WIDTH);
   if (theme.mountains) { beginStream('mountains'); country = addDistantMountains(group, theme.mountains, terrain); }
