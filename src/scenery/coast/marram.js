@@ -12,7 +12,7 @@ import { fractalNoise, smoothstep } from '../noise.js';
 import { makeRandom } from '../rng.js';
 import { lensOf } from '../thin.js';
 
-const SQUARE = 32, W = 1024, H = 256, KINDS = 4;
+const SQUARE = 48, W = 1024, H = 256, KINDS = 4;
 export const marramReach = { value: 150 };
 
 /** Four clumps side by side: long blades from one foot, arching over to the right. */
@@ -66,7 +66,7 @@ export function addMarram(group, { terrain, coast, roadAt, taken, box }) {
   material.customProgramCacheKey = () => 'marram';
   const [x0, z0, x1, z1] = box, STEP = 1.05;
   for (let j = Math.floor(z0 / SQUARE); j * SQUARE < z1; j++) for (let i = Math.floor(x0 / SQUARE); i * SQUARE < x1; i++) {
-    const list = [], mid = roadAt((i + 0.5) * SQUARE, (j + 0.5) * SQUARE); if (mid > 135 + SQUARE || mid < 4) continue;
+    const list = [], mid = roadAt((i + 0.5) * SQUARE, (j + 0.5) * SQUARE); if (mid > 135 + SQUARE * 0.71 || mid < 4) continue;
     for (let a = 0; a < SQUARE; a += STEP) for (let b = 0; b < SQUARE; b += STEP) {
       const x = i * SQUARE + a + r() * STEP, z = j * SQUARE + b + r() * STEP, road = roadAt(x, z), luck = r(); if (road < coast.flat - 6 || road > 135) continue;
       const sea = coast.sea(x, z); if (sea < 47) continue;

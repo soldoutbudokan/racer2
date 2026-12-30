@@ -8,6 +8,7 @@
  */
 import { fractalNoise, ridgedNoise, smoothstep } from '../noise.js';
 import { depthOf, STANDS } from '../stands/plan.js';
+import { PLACES } from '../trackside/places.js';
 import { LANE, PITS } from '../trackside/pit.js';
 
 export const LEVEL = -3.1;               // m, the sea; the road is at 0
@@ -69,6 +70,7 @@ export function makeCoast(id, lap, armco) {
   const pad = (s, side, long, deep) => { const p = lap.beside(s, side, 0); pads.push({ x: p.x, z: p.z, ox: p.ox, oz: p.oz, tx: p.tx, tz: p.tz, half: long / 2, deep }); };
   for (const S of STANDS[id] ?? []) pad(S.s, S.side, S.long + 44, S.gap + depthOf(S) + 7);
   const P = PITS[id]; if (P) pad(P.middle + 14, P.side, P.long + 170, LANE + 48);
+  for (const L of PLACES[id] ?? []) if (!L.far) pad(L.s, L.side, (L.long ?? 0) + (L.cols ?? 26) * 2.75 + 16, L.gap + (L.yard ? 34 : 22));
   const beyondPads = (x, z) => { let d = 1e3; for (const p of pads) { const dx = x - p.x, dz = z - p.z, a = Math.abs(dx * p.tx + dz * p.tz) - p.half, b = dx * p.ox + dz * p.oz - p.deep; d = Math.min(d, Math.hypot(Math.max(0, a), Math.max(0, b, -b - p.deep - 24))); } return d; };
 
   /** Where the shore dune is low enough to see over: along the straight and past its end. */
