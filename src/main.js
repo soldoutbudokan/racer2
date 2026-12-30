@@ -2,7 +2,8 @@ import * as THREE from 'three';
 
 import { createScene } from './scene.js';
 import { createGarage } from './garage.js';
-import { CAR_CHOICES, initCarSelector } from './carSelection.js';
+import { CAR_CHOICES, initCarSelector, loadCarChoice } from './carSelection.js';
+import { carsLoaded, loadCar, loadCars } from './carModels/index.js';
 import { createStartingGrid } from './grid.js';
 import { createRaceRoster } from './raceRoster.js';
 import { createPhysicsWorld } from './physics.js';
@@ -117,6 +118,11 @@ async function bootstrap() {
   await frame();
   const { world, materials } = createPhysicsWorld();
 
+  // The bodies are files. The chosen car is needed for the menu; the others
+  // come in behind it, and a race waits for them if it must.
+  const chosenCar = loadCar(loadCarChoice().id);
+  chosenCar.then(() => loadCars()).catch(() => {});
+
   setProgress(0.45, 'Laying asphalt');
   await frame();
   const track = createTrack(scene, world, materials, getTrackById(DEFAULT_TRACK_ID));
@@ -134,6 +140,8 @@ async function bootstrap() {
   );
   scene.add(camera2);
 
+  setProgress(0.9, 'Unloading the car');
+  await chosenCar;
   setProgress(1.0, 'Ready');
   await frame();
   document.getElementById('loading').classList.add('fade');
@@ -195,7 +203,12 @@ async function bootstrap() {
   document.querySelectorAll('button.mode[data-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const mode = btn.dataset.mode;
-      startMode(ctx, mode);
+      if (carsLoaded()) { startMode(ctx, mode); return; }
+      const label = document.getElementById('circuit-description'), was = label.textContent, button = document.querySelectorAll('button.mode[data-mode]');
+      label.textContent = 'Fetching the cars…';
+      button.forEach((b) => { b.disabled = true; });
+      loadCars().then(() => { label.textContent = was; if (!ctx.mode) startMode(ctx, mode); }, () => { label.textContent = 'The cars could not be fetched. Try again.'; })
+        .finally(() => button.forEach((b) => { b.disabled = false; }));
     });
   });
 

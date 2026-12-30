@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { buildVisualCar, showroomStance } from './carModels/index.js';
+import { buildVisualCar, carsLoaded, loadCar, showroomStance } from './carModels/index.js';
+import { PACKED } from './carModels/packed.js';
 import { getCarChoice } from './carSelection.js';
 import { measurePixel } from './scenery/thin.js';
 import { WHEEL_RADIUS } from './stance.js';
@@ -153,11 +154,14 @@ export function createGarage(renderer, environment) {
   const oldSize = new THREE.Vector2();
   const oldViewport = new THREE.Vector4();
   const oldScissor = new THREE.Vector4();
+  const isHere = ({ id }) => built.has(id) || carsLoaded([id]) || !PACKED.includes(id);
   function render(choice = currentChoice) {
     const canvas = document.getElementById('garage');
     const { width, height } = canvas.getBoundingClientRect();
     if (!width || !height) return;
-    selectCar(getCarChoice(choice?.id));
+    choice = currentChoice = getCarChoice(choice?.id);
+    if (!isHere(choice)) { loadCar(choice.id).then(() => { if (currentChoice === choice) render(choice); }).catch(() => {}); return; }
+    selectCar(choice);
     const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
     canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio);
     camera.aspect = width / height;
@@ -227,7 +231,8 @@ export function createGarage(renderer, environment) {
   // Builds a car into the showroom ahead of its first pick and compiles its
   // shaders without holding the page (in parallel where the browser has
   // KHR_parallel_shader_compile), so that pick costs one still, not a build.
-  render.prepare = (choice) => {
+  render.prepare = async (choice) => {
+    await loadCar(getCarChoice(choice?.id).id);
     build(getCarChoice(choice?.id));
     // Programs are keyed on the target (tone mapping applies only on the
     // canvas), so compile for the canvas the stills are drawn on.

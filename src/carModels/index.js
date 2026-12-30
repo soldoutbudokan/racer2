@@ -6,7 +6,10 @@ import { buildContactShadow } from './contactShadow.js';
 import { carPlace, glassMaterial, headlampMaterial, kitMaterial, paintMaterial, taillampMaterial } from './lacquer.js';
 import { paintLivery } from './livery.js';
 import { appendShadowCaster, castAsWhole } from './shadowCaster.js';
+import { thin } from '../scenery/thin.js';
 import { buildWheel } from './wheels.js';
+import { packedCar } from './packed.js';
+export { carsLoaded, loadCar, loadCars } from './packed.js';
 
 import * as formula from './formula.js';
 import * as gt from './gt.js';
@@ -36,6 +39,13 @@ const INSIDE_SEEN_M = 40;        // m, through a lens of 60 degrees
 const bodies = new Map();
 function bodyOf(key) {
   if (bodies.has(key)) return bodies.get(key);
+  const packed = packedCar(key);
+  if (packed) {
+    const { groups, block, lamps, wiper, half, middle, axles, track } = packed;
+    const body = { parts: Object.fromEntries(Object.entries(groups).map(([name, g]) => [name, g.geometry])), levels: Object.fromEntries(Object.entries(groups).map(([name, g]) => [name, g.ranges])), lods: packed.lods, shape: shapeOf(packed.shape), block, lamps, wiper, outside: Infinity, half, middle, axles, track };
+    bodies.set(key, body);
+    return body;
+  }
   const shell = ARCHETYPES[key].build(), spec = getCarSpec(key), { paint, kit, glass, head, tail, lamps } = shell;
   const parts = Object.fromEntries(Object.entries({ paint, kit, glass, head, tail }).filter(([, m]) => m.count).map(([name, m]) => [name, m.geometry()]));
   const x = (spec.trackWidth ?? 1.72) / 2, z = spec.wheelbase / 2, lift = ARCHETYPES[key].LOOK.lift ?? 0;
@@ -53,6 +63,31 @@ function bodyOf(key) {
   return body;
 }
 
+/** What a livery needs to know of the body it goes on: the outlines of its openings, and how high it is at (x, z). */
+function shapeOf({ paths, rows, wide, long, heights }) {
+  const height = (x, z) => {
+    const a = Math.min(Math.abs(x) / wide, 1) * (rows[0] - 1), b = Math.max(0, Math.min(1, (z / long + 1) / 2)) * (rows[1] - 1), i = Math.min(a | 0, rows[0] - 2), j = Math.min(b | 0, rows[1] - 2), s = a - i, t = b - j, at = (p, q) => heights[q * rows[0] + p] / 1000;
+    return (at(i, j) * (1 - s) + at(i + 1, j) * s) * (1 - t) + (at(i, j + 1) * (1 - s) + at(i + 1, j + 1) * s) * t;
+  };
+  return { paths, height };
+}
+
+/** Far off a car is drawn with fewer triangles: as few as stray less than two thirds of a pixel. */
+function coarsen(meshes, { levels, lods }) {
+  for (const [name, mesh] of Object.entries(meshes)) {
+    const ranges = levels[name], { geometry } = mesh, caster = name === 'paint' ? ranges.at(-1) : null;
+    mesh.onBeforeRender = (renderer, scene, camera) => {
+      const e = mesh.matrixWorld.elements, c = camera.matrixWorld.elements, pixel = Math.hypot(e[12] - c[12], e[13] - c[13], e[14] - c[14]) * thin.uPixel.value;
+      let i = 0; while (i < lods.length && pixel * 0.67 > lods[i]) i++;
+      geometry.setDrawRange(...ranges[i]);
+    };
+    if (!caster) continue;
+    mesh.castShadow = true;
+    mesh.onBeforeShadow = () => geometry.setDrawRange(...caster);
+    mesh.onAfterShadow = () => geometry.setDrawRange(...ranges[0]);
+  }
+}
+
 // Liveries are kept too, the few used last: a sheet is some 20 MB on the GPU.
 const sheets = new Map(), KEEP = 6;
 function sheetOf(key, color, size) {
@@ -60,7 +95,8 @@ function sheetOf(key, color, size) {
   let sheet = sheets.get(id);
   if (!sheet) {
     const colours = { base: `#${new THREE.Color(color).getHexString()}`, ...LOOK.colours };
-    sheet = { map: paintLivery(colours, (ink) => livery(ink, colours), { size, seed: ARCHETYPE_KEYS.indexOf(key) + 1 }), users: 0 };
+    const shape = bodyOf(key).shape;
+    sheet = { map: paintLivery(colours, (ink) => livery(ink, colours, shape), { size, seed: ARCHETYPE_KEYS.indexOf(key) + 1 }), users: 0 };
   }
   sheets.delete(id); sheets.set(id, sheet);      // most recent last
   for (const [other, { map, users }] of sheets) { if (sheets.size <= KEEP) break; if (!users && other !== id) { map.dispose(); sheets.delete(other); } }
@@ -100,7 +136,7 @@ export function buildVisualCar(archetypeKey = 'gt', bodyColor = 0xc8161d, { hubL
     const e = meshes.kit.matrixWorld.elements, c = camera.matrixWorld.elements;
     meshes.kit.geometry.setDrawRange(0, Math.hypot(e[12] - c[12], e[13] - c[13], e[14] - c[14]) * camera.fov > INSIDE_SEEN_M * 60 ? made.outside : Infinity);
   };
-  castAsWhole(meshes.paint);
+  if (made.levels) coarsen(meshes, made); else castAsWhole(meshes.paint);
 
   const shadow = buildContactShadow(made);
   shadow.geometry.translate(0, 0, made.middle);

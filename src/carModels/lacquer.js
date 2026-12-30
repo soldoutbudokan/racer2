@@ -41,6 +41,7 @@ uniform vec2 uFoot;                 // half the width and length of the car
 uniform float uStorm, uPlace, uWet;
 varying vec3 vCarAt, vCarN;         // in the car's own frame, wheel centres at y 0
 varying vec3 vAhead;                // the car's nose, in the world
+varying float vShade;               // how much of the sky it can see, from the body's own shape (tools/cars/bake.py)
 ${STORM_SKY_GLSL}
 ${CLEAR_SKY_GLSL}
 
@@ -70,14 +71,14 @@ vec3 carSees( const in vec3 dir, const in float least ) {
 	}
 	return seen;
 }
-// How much sky a spot low on the car can see.
-float carOpen( const in vec3 n ) { return mix( 0.30, 1.0, smoothstep( - 0.85, 0.45, n.y + clamp( vCarAt.y, - 0.4, 0.4 ) * 0.9 ) ); }
+// How much light from around reaches a spot on the car.
+float carOpen() { return smoothstep( 0.0, 0.82, vShade ) * 0.96 + 0.04; }
 ${WET_SKIN_GLSL}
 // A tilt of the skin, from the car's frame to the camera's.
 vec3 tilted( const in vec3 t ) { vec3 ahead = normalize( vAhead ); return ( viewMatrix * vec4( normalize( vec3( ahead.z, 0.0, - ahead.x ) ) * t.x + vec3( 0.0, t.y, 0.0 ) + ahead * t.z, 0.0 ) ).xyz; }
 `;
-const VERTEX = (s, pars = '', body = '') => s.replace('#include <common>', `#include <common>\nvarying vec3 vCarAt, vCarN, vAhead;${pars}`)
-  .replace('#include <begin_vertex>', `#include <begin_vertex>\nvCarN = normal; vAhead = modelMatrix[ 2 ].xyz;${body}\nvCarAt = transformed;`);
+const VERTEX = (s, pars = '', body = '') => s.replace('#include <common>', `#include <common>\nattribute float shade; varying float vShade; varying vec3 vCarAt, vCarN, vAhead;${pars}`)
+  .replace('#include <begin_vertex>', `#include <begin_vertex>\nvShade = shade; vCarN = normal; vAhead = modelMatrix[ 2 ].xyz;${body}\nvCarAt = transformed;`);
 const shares = (place) => ({ ...skyLook, ...storm, ...around, ...place, tSkyline: skyline, uWet: wet.uWet, uPixel: thin.uPixel });
 
 /** What the materials of one car share: where it is on the lap (-1: in a studio) and its size. */
@@ -136,8 +137,8 @@ export function paintMaterial(map, place, flake = 0) {
       .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace(
         'clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );',
         /* glsl */`clearcoatRadiance += uPlace < 0.0 ? getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness )
-			: carSees( inverseTransformDirection( reflect( - geometryViewDir, geometryClearcoatNormal ), viewMatrix ), 0.009 );`))
-      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nfloat open = carOpen( nWorld );\nreflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open; reflectedLight.directSpecular *= 1.0 - 0.8 * uWet;');
+			: carSees( inverseTransformDirection( reflect( - geometryViewDir, geometryClearcoatNormal ), viewMatrix ), 0.009 ) * smoothstep( 0.0, 0.42, vShade );`))
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nfloat open = carOpen();\nreflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open; reflectedLight.directSpecular *= 1.0 - 0.8 * uWet;');
   };
   m.customProgramCacheKey = () => 'car-paint';
   return m;
@@ -193,10 +194,10 @@ export function kitMaterial(block = null) {
   const kit = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, side: THREE.DoubleSide, envMapIntensity: 0.30 });
   kit.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uWet: wet.uWet, uPixel: thin.uPixel, uSunWorld: forest.uSunWorld, uBlock });
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\nattribute vec2 surface; varying vec3 vSurface, vMesh, vCarAt, vSunAt; uniform float uPixel; uniform vec3 uSunWorld;${SWELL_GLSL}`)
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\nattribute vec2 surface; attribute float shade; varying float vShade; varying vec3 vSurface, vMesh, vCarAt, vSunAt; uniform float uPixel; uniform vec3 uSunWorld;${SWELL_GLSL}`)
       .replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
 	transformed = swollen( transformed );
-	vSurface = vec3( surface.x, surface.y < 0.0 ? 0.6 : mod( surface.y, 2.0 ), position.y );
+	vShade = shade; vSurface = vec3( surface.x, surface.y < 0.0 ? 0.6 : mod( surface.y, 2.0 ), position.y );
 	// A punched sheet (mesh() in kit.js): where on it, and how far apart its holes are.
 	vCarAt = position; vSunAt = uSunWorld * mat3( modelMatrix );
 	vec3 across = abs( normal ); vMesh = vec3( across.z > 0.6 ? position.xy : across.y > 0.6 ? position.xz : position.zy, max( 0.0, - surface.y * 0.001 ) );
@@ -204,7 +205,7 @@ export function kitMaterial(block = null) {
 		float share = smoothstep( 0.3, 1.3, floor( surface.y * 0.5 ) * 0.001 / ( uPixel * length( ( modelViewMatrix * vec4( position, 1.0 ) ).xyz ) ) );
 		vColor = mix( vec3( 0.006 ), vColor, share ); vSurface.xy = mix( vec2( 1.0, 0.0 ), vSurface.xy, share );
 	}`);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSurface, vMesh, vCarAt, vSunAt; uniform float uWet; uniform vec4 uBlock;')
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vShade; varying vec3 vSurface, vMesh, vCarAt, vSunAt; uniform float uWet; uniform vec4 uBlock;')
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
 	float web = 1.0;
 	if ( vMesh.z > 0.0 ) {
@@ -219,10 +220,7 @@ export function kitMaterial(block = null) {
 	}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix( 1.0, vSurface.x, web ) * ( 1.0 - 0.45 * uWet );').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSurface.y * web;')
       .replace('#include <aomap_fragment>', /* glsl */`#include <aomap_fragment>
-	// Low down there is mostly car and road to see, but a floor or a splitter
-	// looks up past the body at the sky.
-	float open = mix( 0.25, 1.0, smoothstep( - 0.42, 0.30, vSurface.z ) );
-	open = mix( open, 1.15, smoothstep( 0.2, 0.9, inverseTransformDirection( normal, viewMatrix ).y ) * smoothstep( - 0.19, - 0.26, vSurface.z ) );
+	float open = smoothstep( 0.0, 0.82, vShade ) * 0.98 + 0.02;
 	reflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open; reflectedLight.directSpecular *= 1.0 - 0.8 * uWet;
 	vec3 low = vec3( - uBlock.x, - 0.02, uBlock.y ), high = vec3( uBlock.x, uBlock.w, uBlock.z );
 	if ( uBlock.w > 0.0 && ( vCarAt.z < low.z || vCarAt.z > high.z || vCarAt.y < low.y ) ) {
