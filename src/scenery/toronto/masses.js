@@ -61,9 +61,9 @@ function plain(f, r, m, p) {
 /** The flats that stand round the Gates' end of the straight: ribs of pale precast, and glass between them. */
 function flats(f, r, m, p, { ribs = false, green = false } = {}) {
   const podium = m.high < 60, high = m.high, look = podium ? 'stone' : ribs ? 'condo' : green ? 'curve' : 'condo';
-  f.walls(p, m.low, high - (podium ? 0 : 3.2), look, { bay: ribs ? 3.1 : 2.9, floor: 2.95, colour: ribs ? 0xf3e8d4 : 0xffffff, pier: ribs ? 0.4 : 0 });
+  f.walls(p, m.low, high - (podium ? 0 : 3.2), look, { bay: 2.9, floor: 2.95, colour: ribs ? 0xdfe2e0 : 0xffffff });
   if (podium) { rooftop(f, r, p, high); return; }
-  const top = inset(p, 1.1); f.lid(p, high - 3.2, 'roof'); f.walls(top, high - 3.2, high + 1.6, ribs ? 'ribs' : 'louvre', { bay: 2, floor: 1.2, colour: ribs ? 0xf3e8d4 : 0xe4e6e4 }); f.lid(top, high + 1.6, 'roof');
+  const top = inset(p, 1.1); f.lid(p, high - 3.2, 'roof'); f.walls(top, high - 3.2, high + 1.6, ribs ? 'ribs' : 'louvre', { bay: 2, floor: 1.2, colour: ribs ? 0xd5d9d8 : 0xe4e6e4 }); f.lid(top, high + 1.6, 'roof');
 }
 
 const BY = {

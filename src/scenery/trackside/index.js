@@ -126,10 +126,12 @@ export function addTrackside(group, lap, theme, id, { fabric: f, signs, crowd },
   const cars = makeCars(group), places = addPlaces(id, { f, r, cars, site, lap, D, busy, fences }); cars.finish(); footprints.push(...places.taken);
 
   // ---- marshals ----
+  const posts = [];
   if (theme.marshals || town) corners.slice(0, 9).forEach((corner, i) => {
     const s = corner.s - 12, side = corner.outside; if (!free(side, s - 4, s + 4) || (town && corner.peak < 0.011)) return;
     const here = site(s, side, town ? 1.1 : 1.5); if (lap.clear(...here.to(0, -1.5)) < armco + 1) return;
-    marshalPost(f, here, r, i); busy[side].push([s - 5, s + 5]); fences[side].push([s - 16, s + 16]);
+    if (theme.exhibition && posts.some(([x, z]) => Math.hypot(x - here.at[0], z - here.at[1]) < 45)) return; posts.push(here.at);
+    marshalPost(f, here, r, i); if (theme.exhibition) here.print(-2.6, -3, 3.4, 0, 3.8); busy[side].push([s - 5, s + 5]); fences[side].push([s - 16, s + 16]);
   });
 
   // ---- boards that count down to a corner ----

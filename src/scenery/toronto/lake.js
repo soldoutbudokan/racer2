@@ -69,7 +69,7 @@ export function addLake(group, plan) {
 
   // Boats: some at the piers, some under way outside.
   const berths = [], turn = 1.2; for (let k = 0; k < 12; k++) berths.push({ kind: r() < 0.5 ? 1 : 2, x: -322 - (k % 2) * 13 - r() * 2, z: -585 + Math.floor(k / 2) * 9.5, yaw: (k % 2 ? 1 : -1) * Math.PI / 2, size: 0.8 + r() * 0.3 });
-  for (let k = 0; k < 20; k++) berths.push({ kind: r() < 0.75 ? 1 : 0, x: -330 - r() * 640, z: -1500 + r() * 740, yaw: turn + (r() - 0.5) * 1.1, size: 0.9 + r() * 0.5 });
+  for (let k = 0; k < 20; k++) berths.push({ kind: r() < 0.75 ? 3 : 0, x: -330 - r() * 640, z: -1500 + r() * 740, yaw: turn + (r() - 0.5) * 1.1, size: 0.9 + r() * 0.5 });
   addBoats(group, berths.filter((b) => b.z < -700 || b.x < -300), LEVEL);
   return { water, material, middle };
 }

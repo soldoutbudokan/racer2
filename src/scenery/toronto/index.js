@@ -31,6 +31,7 @@ import { addExhibitionGround } from './ground.js';
 import { buildHall } from './hall.js';
 import { addLake, buildDome } from './lake.js';
 import { buildMasses } from './masses.js';
+import { nameHalls } from './names.js';
 import { planExhibition } from './plan.js';
 import { buildStadium } from './stadium.js';
 import { buildDowntown, buildTower } from './tower.js';
@@ -45,6 +46,7 @@ export function addExhibition(group, frames, D, lap, theme) {
   buildMasses(fabric, far, plan); buildHall(fabric); buildStadium(fabric, plan); const gate = buildGates(fabric, (x, y, z) => flags.add(x, y, z, 'canada', null, { wide: 2.0 }));
   buildTower(far); buildDowntown(far, plan); buildDome(far); buildGardiner(fabric, cars, plan);
 
+  nameHalls(group, fabric, plan);
   addStreetWall(group, 0, plan);
   const STEP = 2.5, count = Math.round(plan.lap / STEP);
   addFence(group, [1, -1].map((side) => ({ points: Array.from({ length: count + 1 }, (_, i) => { const p = plan.beside(i * plan.lap / count, side, THICK + 0.06); return { x: p.x, z: p.z, nx: -p.ox, nz: -p.oz }; }), closed: true })), { high: 3.5 });

@@ -80,11 +80,11 @@ function feather(f, root, tip, wide, lift) {
   for (let i = 0; i <= N; i++) { const t = i / N, w = wide * (0.55 + 0.45 * Math.sin(Math.PI * Math.min(1, t * 1.25))) * (t > 0.82 ? Math.sqrt(Math.max(0, 1 - ((t - 0.82) / 0.18) ** 2)) + 0.05 : 1), p = root.map((v, q) => v + d[q] * t), sag = 0.12 * Math.sin(t * Math.PI) * wide; rows.push([-1, -0.35, 0, 0.35, 1].map((e) => [p[0] + ax * w * e, p[1] + ay * w * e, p[2] + sag + lift * (1 - Math.abs(e)) ** 0.6])); }
   f.skin(rows, 'plaster', { colour: STATUE, both: true });
 }
-/** A wing, half open and lifted: long feathers behind, two ranks of short ones over their roots, and the arm of it in front. */
+/** A wing, lifted and folded close, one feather lying over the next: long feathers behind, two ranks of short ones over their roots, and the arm of it in front. */
 function wing(f, x, y, z, k, e) {
-  const SPINE = [[0.22, 4.15], [0.62, 4.62], [0.98, 5.28], [1.26, 6.05], [1.52, 6.8], [1.86, 7.3]], n = SPINE.length - 1, on = (t) => { const i = Math.min(n - 1, Math.floor(t * n)), q = t * n - i; return [SPINE[i][0] + (SPINE[i + 1][0] - SPINE[i][0]) * q, SPINE[i][1] + (SPINE[i + 1][1] - SPINE[i][1]) * q]; }, at = (u, h, v) => [x + e * u * k, y + h * k, z + v * k];
-  for (const [count, scale, wide, depth] of [[15, 1, 0.2, -0.62], [13, 0.62, 0.19, -0.5], [11, 0.34, 0.17, -0.4]]) for (let i = 0; i < count; i++) {
-    const t = i / (count - 1), [u, h] = on(t), turn = -1.45 + 2.45 * t ** 1.35, long = (1.75 + 1.35 * Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.62)) * scale;
+  const SPINE = [[0.2, 4.1], [0.46, 4.5], [0.74, 5.0], [0.96, 5.55], [1.1, 6.05], [1.22, 6.4]], n = SPINE.length - 1, on = (t) => { const i = Math.min(n - 1, Math.floor(t * n)), q = t * n - i; return [SPINE[i][0] + (SPINE[i + 1][0] - SPINE[i][0]) * q, SPINE[i][1] + (SPINE[i + 1][1] - SPINE[i][1]) * q]; }, at = (u, h, v) => [x + e * u * k, y + h * k, z + v * k];
+  for (const [count, scale, wide, depth] of [[15, 1, 0.27, -0.62], [13, 0.64, 0.25, -0.5], [11, 0.36, 0.2, -0.4]]) for (let i = 0; i < count; i++) {
+    const t = i / (count - 1), [u, h] = on(t), turn = -1.15 + 2.3 * t ** 0.72, long = (0.95 + 0.75 * t) * scale;
     feather(f, at(u, h, depth - 0.02 * (i % 2)), at(u + Math.cos(turn) * long, h + Math.sin(turn) * long, depth - 0.3 * scale - 0.02 * (i % 2)), wide * k, 0.045 * k);
   }
   for (let i = 0; i < n; i++) f.rod(at(...SPINE[i], -0.36), at(...SPINE[i + 1], -0.36), (0.19 - i * 0.022) * k, (0.17 - i * 0.022) * k, 'plaster', { colour: STATUE, sides: 9 });

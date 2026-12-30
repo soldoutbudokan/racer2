@@ -67,7 +67,7 @@ export function addFallenLeaves(group, { frames, half, armco }) {
 
   // In the air: a box of them round the eye, each fixed to the world and
   // wrapped from one side of the box to the other, so there are always some.
-  const COUNT = 260, ROOM = 34, HIGH = 13, air = new THREE.InstancedBufferGeometry(), base = leafShape(0.12); air.index = base.index; air.attributes.position = base.attributes.position; air.attributes.normal = base.attributes.normal; air.instanceCount = COUNT;
+  const COUNT = 260, ROOM = 34, HIGH = 13, air = new THREE.InstancedBufferGeometry(), base = leafShape(0.22); air.index = base.index; air.attributes.position = base.attributes.position; air.attributes.normal = base.attributes.normal; air.instanceCount = COUNT;
   const seed = new Float32Array(COUNT * 4), hue = new Float32Array(COUNT * 3); for (let i = 0; i < COUNT; i++) { seed.set([r(), r(), r(), r()], i * 4); hue.set(FALLEN[Math.floor(r() * 6)].map((v) => v * (0.9 + r() * 0.5)), i * 3); }
   air.setAttribute('seed', new THREE.InstancedBufferAttribute(seed, 4)); air.setAttribute('hue', new THREE.InstancedBufferAttribute(hue, 3));
   const falling = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
@@ -83,7 +83,7 @@ attribute vec4 seed; attribute vec3 hue; uniform float uForestTime; varying vec3
 	// Tumbling, and small at the edges of the box so that none pops in.
 	vec3 off = abs( where - corner - 0.5 * room ) / ( 0.5 * room ); float grown = smoothstep( 1.0, 0.8, max( off.x, off.z ) ) * smoothstep( 0.05, 0.4, where.y ) * smoothstep( ${HIGH.toFixed(1)}, ${(HIGH - 2).toFixed(1)}, where.y );
 	float a = t * ( 1.6 + 2.0 * seed.x ), b = t * ( 1.1 + 1.7 * seed.y ); mat3 spin = mat3( cos( a ), 0.0, - sin( a ), 0.0, 1.0, 0.0, sin( a ), 0.0, cos( a ) ) * mat3( 1.0, 0.0, 0.0, 0.0, cos( b ), sin( b ), 0.0, - sin( b ), cos( b ) );
-	vec3 transformed = where + spin * position * 0.085 * grown; vHue = hue;`);
+	vec3 transformed = where + spin * position * ( 0.05 + 0.03 * seed.w ) * grown; vHue = hue;`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHue; uniform float uWet;').replace('#include <color_fragment>', 'diffuseColor.rgb = vHue * 1.5;')
       // Thin as they are, the light comes through whichever side it is on: seen
       // from under against the sky they glow, where a solid thing would be black.

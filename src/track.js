@@ -211,6 +211,14 @@ export function createTrack(scene, world, materials, def) {
   };
   mark(roadMarkingGeometry(frames[0], ROAD_WIDTH - 0.1, 2 * SQUARE_M, ROAD_WIDTH / 2, 0, 0, { kind: CHEQUER, line: lineOffset[0] }), 'finish');
 
+  // A street keeps the lines it has the rest of the year, except across its junctions.
+  if (theme.exhibition) {
+    const n = frames.length, bend = (u) => { const k = Math.floor(u * n); let most = 0; for (let i = -9; i <= 9; i++) most = Math.max(most, curvature[(k + i + n) % n]); return most; };
+    const street = (offset, width, options) => mark(buildEdgeLineGeometry(frames, offset, width, options).translate(0, 0.016, 0), 'street');       // the asphalt is 1 cm up
+    for (const offset of [-0.13, 0.13]) street(offset, 0.1, { colour: LINE_YELLOW, rubbed: 0.8, painted: (s, u) => bend(u) < 0.022 });
+    for (const offset of [-3.35, 3.35]) street(offset, 0.1, { rubbed: 0.85, painted: (s, u) => s % 9 < 3 && bend(u) < 0.012 && s > 14 && s < arcLens[n - 1] - 80 });
+  }
+
   // Painted starting grid behind the line, seated on the same crown.
   addStartingGrid(mark, frames[0], ROAD_WIDTH);
 

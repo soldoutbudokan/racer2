@@ -26,7 +26,7 @@ vec3 breaker( const in float s, const in float o ) {
 	// A wave is its own from the foot of its face to the end of its wake: changing hands at the crest would show there.
 	float phase = o / APART + uForestTime * 0.105 + bend, id = floor( phase + AHEAD ), f = phase - id;
 	vec4 own = texture2D( tFoam, vec2( id * 0.137 + s / 1500.0, id * 0.311 + s / 2300.0 ) ), part = texture2D( tFoam, vec2( s / 330.0 + id * 0.37, id * 0.173 ) );
-	float bank = smoothstep( 116.0, 78.0, o ) * smoothstep( 1.0, 14.0, o ), tall = bank * ( 0.45 + 1.1 * smoothstep( 0.32, 0.66, own.r ) );
+	float bank = smoothstep( 116.0, 78.0, o ) * smoothstep( 1.0, 14.0, o ), tall = bank * ( 0.45 + 1.1 * smoothstep( 0.32, 0.66, own.r ) ) * smoothstep( 0.30, 0.56, texture2D( tFoam, vec2( s / 520.0 + id * 0.61, id * 0.29 + 0.4 ) ).b + 0.10 );
 	float broken = smoothstep( 0.38, 0.64, part.g * 0.7 + own.b * 0.3 + 0.42 * smoothstep( 88.0, 24.0, o ) - 0.10 );
 	return vec3( f, tall, broken );
 }
@@ -68,10 +68,10 @@ export function addSea(group, coast) {
 	float behind = max( w.x, 0.0 ), thin = mix( 0.22, 0.66, pow( behind, 0.45 ) ), front = - w.x * APART;
 	// Down the face it tumbles in lobes, some of them ahead of the rest.
 	float lobes = 0.3 + 4.6 * smoothstep( 0.25, 0.75, lace.g * 0.55 + fine.r * 0.45 ) * w.z, tumble = 1.0 - smoothstep( lobes * 0.72, lobes, front + 0.5 * froth.b );
-	float wake = smoothstep( thin, thin + 0.13, web ) * ( 1.0 - smoothstep( 0.42, 0.76, behind ) ) * tumble;
+	float wake = smoothstep( thin - 0.05, thin + 0.20, web ) * ( 1.0 - smoothstep( 0.42, 0.76, behind ) ) * tumble;
 	float foam = clamp( w.y * w.z * 1.5, 0.0, 1.0 ) * wake * step( 0.0, o );
 	// Churned up, the water over the banks is the colour of the sand under it.
-	float shoal = 0.40 * smoothstep( 70.0, 8.0, o ) * step( 0.0, o );
+	float shoal = ( 0.40 * smoothstep( 70.0, 8.0, o ) + 0.42 * smoothstep( 8.0, 0.0, o ) ) * step( 0.0, o );
 	// The last of each wave runs up the beach and back.
 	float tide = uForestTime * 0.40 + texture2D( tFoam, vec2( s / 210.0, 0.77 ) ).r * 9.0, reach = - 3.6 - 5.2 * ( 0.5 + 0.5 * sin( tide ) ) * ( 0.5 + texture2D( tFoam, vec2( s / 61.0, 0.21 ) ).g ) - 1.2 * lace.b;
 	float sheet = smoothstep( reach, reach + 0.5, o ) * ( 1.0 - step( 0.0, o ) ), edge = sheet * ( 1.0 - smoothstep( 0.3, 1.5, o - reach ) ), near = smoothstep( 7.0, 0.0, abs( o - 0.5 ) ) * smoothstep( 0.44, 0.62, web );
@@ -81,6 +81,8 @@ export function addSea(group, coast) {
 	vec3 under = mix( vec3( 0.16, 0.165, 0.125 ), vec3( 0.045, 0.085, 0.07 ), glass / max( glass + body, 1e-3 ) );
 	diffuseColor = vec4( mix( under, vec3( 1.45, 1.48, 1.50 ) * ( 0.72 + 0.5 * froth.g ) * mix( 1.0, 0.62 + 0.62 * smoothstep( 0.3, 0.7, fine.b * 0.5 + froth.r * 0.5 ), smoothstep( 0.2, 1.2, front ) ), foam / max( a, 1e-3 ) ), a * smoothstep( ${OUT.toFixed(1)}, ${(OUT - 12).toFixed(1)}, o ) );
 }`);
+    // Froth scatters the light about in itself: it is as white on the face of a wave as on its back.
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nfloat frothed = 0.0;').replace('diffuseColor = vec4( mix( under', 'frothed = foam; diffuseColor = vec4( mix( under').replace('#include <normal_fragment_maps>', 'normal = normalize( mix( normal, viewMatrix[ 1 ].xyz, 0.8 * frothed ) );');
   };
   surf.customProgramCacheKey = () => 'surf';
   const mesh = new THREE.Mesh(g, surf); mesh.name = 'surf'; mesh.userData.parked = true; mesh.receiveShadow = false; mesh.renderOrder = GROUND_ORDER + 0.6; group.add(mesh);

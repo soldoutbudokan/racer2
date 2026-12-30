@@ -24,7 +24,7 @@ export function addCoast(group, frames, D, coast) {
   buildTown(fabric, terrain); buildBeach(fabric, terrain, crowd, flags); fabric.finish(group, 'resort'); crowd.finish(); flags.finish();
   addWindFarm(group);
   // A few sails, and a ship or two on its way to the locks.
-  const r = makeRandom('sails'); addBoats(group, Array.from({ length: 16 }, () => ({ kind: r() < 0.85 ? 1 : 0, x: 300 + r() * 1300, z: -700 + r() * 2300, yaw: 1.9 + (r() - 0.5) * 0.9, size: 0.9 + r() * 0.5 })), LEVEL);
+  const r = makeRandom('sails'); addBoats(group, Array.from({ length: 16 }, () => ({ kind: r() < 0.85 ? 3 : 0, x: 300 + r() * 1300, z: -700 + r() * 2300, yaw: 1.9 + (r() - 0.5) * 0.9, size: 0.9 + r() * 0.5 })), LEVEL);
   const marram = addMarram(group, { terrain, coast, roadAt: distanceField(frames, { minX: box[0], maxX: box[2], minZ: box[1], maxZ: box[3] }), taken: makeTaken(D.built ?? []), box });
   return { water, show(renderer, camera) { crowd.show(renderer); marram.show(camera); } };
 }

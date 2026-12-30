@@ -20,7 +20,7 @@ function bowLamp(f, r) {
   // Drawn as one smooth line through the points.
   const curve = new THREE.CatmullRomCurve3(at.map(([z, y]) => new THREE.Vector3(0, y, z))), N = 16; let last = curve.getPoint(0); for (let i = 1; i <= N; i++) { const p = curve.getPoint(i / N), k = (i / N) * 6, r0 = thick[Math.min(6, Math.floor(k))]; f.rod([0, last.y, last.z], [0, p.y, p.z], r0, thick[Math.min(6, Math.ceil(k))], 'metal', { colour: WHITE, sides: 8 }); last = p; }
   f.box(-0.17, 11.52, 2.55, 0.17, 11.74, 3.5, 'metal', { colour: WHITE, under: true }); f.lid(rect(-0.12, 2.75, 0.12, 3.4), 11.515, 'plaster', { colour: 0xf4f5ee, up: false });
-  f.box(-0.06, 5.0, 0.02, 0.06, 5.1, 1.1, 'metal', { colour: WHITE, under: true }); void r;
+  f.box(-0.035, 5.0, -0.42, 0.035, 5.07, 1.15, 'metal', { colour: WHITE, under: true }); void r;
 }
 /** The city's: a galvanised mast with an arm. */
 function mastLamp(f) { f.post(0, 0, 0.075, 0, 8.6, 'metal', { colour: GALV, sides: 8, foot: 0.13 }); f.rod([0, 8.5, 0], [0, 9.3, 1.3], 0.05, 0.045, 'metal', { colour: GALV, sides: 6 }); f.rod([0, 9.3, 1.3], [0, 9.45, 2.7], 0.045, 0.04, 'metal', { colour: GALV, sides: 6 }); f.box(-0.13, 9.36, 2.6, 0.13, 9.5, 3.3, 'metal', { colour: 0x8b918f, under: true }); }
@@ -46,7 +46,7 @@ export function furnishGrounds(kit, plan, lap, armco) {
   for (let s = -246; s < 226; s += 24) for (const side of [1, -1]) { const p = lap.beside(s + (side > 0 ? 0 : 0), side, side > 0 && s > -226 && s < -22 ? 0.7 : 1.4); if (have.some(([a, b]) => Math.hypot(a - p.x, b - p.z) < 13)) continue; f.begin(p.x, p.z, Math.atan2(-p.ox, -p.oz), 21); bowLamp(f, r); keepOff.push([p.x, p.z, 1.6]); }
 
   // ---- poles: Yukon Place and the fountain court, a province or a nation to each ----
-  const CLOTH = [['canada'], [0x1d3f7a, 0xf1efe8], ['canada'], [0xb3201f, 0xf1efe8], [0xf1efe8, 0x1d6b47], [0x1c1d20, 0xe0a51d], ['canada'], [0x2c6fb5, 0xf4d24a]];
+  const CLOTH = [['canada'], [0x1d3f7a], ['canada'], [0xb3201f], ['canada'], [0xe9ebe6], ['canada'], [0x1d6b47]];
   plan.poles.forEach(([x, z], i) => { if (Math.abs(z - 262.7) < 4) return; const high = 9 + (i % 3); f.begin(x, z, 0, 22); f.post(0, 0, 0.045, 0, high, 'metal', { colour: 0xdfe1df, sides: 6, foot: 0.09 }); f.post(0, 0, 0.1, high, high + 0.16, 'metal', { colour: 0xc9a13b, sides: 6, cap: true }); const [one, two] = CLOTH[i % CLOTH.length]; flags.add(x, high - 0.1, z, one, two ?? one, { wide: 2.4 }); });
 
   // ---- car parks: rows both sides of each lane, as full as on race day ----

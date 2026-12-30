@@ -59,7 +59,7 @@ export function addMarram(group, { terrain, coast, roadAt, taken, box }) {
 	transformed.x += ( 0.07 + 0.06 * gust ) * uWind * position.y * position.y;
 	vMapUv.x = ( floor( own * ${KINDS.toFixed(1)} ) + 0.01 + vMapUv.x * 0.98 ) / ${KINDS.toFixed(1)};`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vRise;\n${KEEP_COVERAGE_GLSL}`)
-      .replace('#include <map_fragment>', /* glsl */`{ vec4 blade = texture2D( map, vMapUv ); diffuseColor = vec4( diffuseColor.rgb * blade.rgb * mix( 0.80, 1.24, vRise ) * vec3( 1.0, 0.97, 0.88 ), blade.a * ( 1.0 + 0.25 * mipOf( vMapUv * vec2( ${W.toFixed(1)}, ${H.toFixed(1)} ) ) ) ); }`)
+      .replace('#include <map_fragment>', /* glsl */`{ vec4 blade = texture2D( map, vMapUv ); diffuseColor = vec4( diffuseColor.rgb * blade.rgb * mix( 0.52, 1.10, vRise ) * vec3( 1.02, 0.97, 0.76 ), blade.a * ( 1.0 + 0.25 * mipOf( vMapUv * vec2( ${W.toFixed(1)}, ${H.toFixed(1)} ) ) ) ); }`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize( vNormal );')
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= 0.82 + 0.30 * vRise;');
   };
@@ -73,7 +73,7 @@ export function addMarram(group, { terrain, coast, roadAt, taken, box }) {
       // In beds with ragged edges, thickest where the sand is loose, and hardly any alone.
       const thick = Math.min(1, smoothstep(0.44, 0.66, fractalNoise(x / 15, z / 15, 3) + 0.22 * smoothstep(0.34, 0.62, coast.bare(x, z, road)) + 0.07 * (sea < 85) - (road < coast.flat + 3 ? 0.12 : 0))); if (luck > 0.02 + 0.82 * thick || taken(x, z, 0.6)) continue;
       const y = terrain.height(x, z), e = 1.2, dx = (terrain.height(x + e, z) - y) / e, dz = (terrain.height(x, z + e) - y) / e;
-      list.push([x, y - 0.07, z, dx, dz, (0.36 + 0.44 * r()) * (0.72 + 0.5 * thick)]);
+      list.push([x, y - 0.12, z, dx, dz, (0.36 + 0.44 * r()) * (0.72 + 0.5 * thick)]);
     }
     if (!list.length) continue;
     for (let k = list.length - 1; k > 0; k--) { const o = Math.floor(r() * (k + 1)); [list[k], list[o]] = [list[o], list[k]]; }
