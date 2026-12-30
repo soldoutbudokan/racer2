@@ -332,6 +332,9 @@ const SPECIES = {
   ],
 };
 
+// By a lake in Ontario: the northern woods' own, and the maple among them.
+SPECIES.lakeside = [...['oak', 'lime', 'ash', 'birch', 'thorn', 'hazel'].map((name) => SPECIES.broadleaf.find((s) => s.name === name)), SPECIES.pine.find((s) => s.name === 'maple')];
+
 export function buildSpecies(type) {
   return SPECIES[type].map(({ name, share, under = false, build }) => {
     const { plant, body, grid } = build(), geometry = plant.geometry(grid), box = geometry.boundingBox;

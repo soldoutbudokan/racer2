@@ -29,14 +29,15 @@ export function farBank() {
   return { buildings: list, trees };
 }
 
-const strip = (points, rows) => {
+/** An upright strip along points [x, z, nx, nz]; rows: [height, colour] from the top down. */
+export const strip = (points, rows) => {
   const at = [], turn = [], tint = [], index = [], n = rows.length;
   points.forEach(([x, z, nx, nz], i) => { const first = at.length / 3; for (const [y, c] of rows) { at.push(x, y, z); turn.push(nx, 0, nz); tint.push(...c); } if (i) for (let k = 0; k + 1 < n; k++) index.push(first - n + k, first - n + k + 1, first + k, first - n + k + 1, first + k + 1, first + k); });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(turn, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(tint, 3)); g.setIndex(index); g.computeBoundingSphere();
   return g;
 };
 // Points along an outline every few metres, with the way to the water.
-function walk(outline, step) {
+export function walk(outline, step) {
   const out = [];
   for (let i = 0; i + 1 < outline.length; i++) { const [ax, az] = outline[i], [bx, bz] = outline[i + 1], l = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(l / step)), dx = (bx - ax) / l, dz = (bz - az) / l; for (let k = 0; k < n; k++) out.push([ax + (bx - ax) * k / n, az + (bz - az) * k / n, -dz, dx]); }
   return out;

@@ -22,6 +22,7 @@ import { between, makeLap, roundness } from './scenery/lap.js';
 import { measurePixel } from './scenery/thin.js';
 import { planFields, addGroundCover } from './scenery/groundcover.js';
 import { addTown } from './scenery/city/index.js';
+import { addExhibition } from './scenery/toronto/index.js';
 import {
   buildRoadGeometry, buildEdgeLineGeometry, buildKerb3DGeometry,
   buildKerbCollision,
@@ -98,7 +99,8 @@ export function createTrack(scene, world, materials, def) {
   // scenery/terrain.js). `terrain.height(x, z)` is the seat every scenery
   // builder must use so nothing floats over a hollow or sinks into a rise.
   // A town lays its own ground (scenery/city/ground.js); the others stand on land.
-  const land = theme.town ? null : makeLand(theme.ground || 'grass');
+  const street = theme.town || theme.exhibition;
+  const land = street ? null : makeLand(theme.ground || 'grass');
   const terrain = makeTerrain(frames, {
     ground: theme.ground || 'grass',
     armco: ARMCO_OFFSET,
@@ -213,11 +215,11 @@ export function createTrack(scene, world, materials, def) {
   beginStream('barrier');
   // A town brings walls of its own.
   const lap = makeLap(frames, ARMCO_OFFSET);
-  if (!theme.town) addArmco(group, lap, { style: theme.barrier, height: (x, z) => terrain.height(x, z) });
+  if (!street) addArmco(group, lap, { style: theme.barrier, height: (x, z) => terrain.height(x, z) });
 
   // ---- What people have put up for the race ----
   const firstBuilding = group.children.length;
-  const trackside = theme.town ? null : dressCircuit(group, lap, theme, D);
+  const trackside = street ? null : dressCircuit(group, lap, theme, D);
   const footprints = trackside?.footprints ?? [], venues = trackside?.venues ?? [];
   D.lanes = (trackside?.lanes ?? []).map((points) => resample(points.map(([x, z]) => new THREE.Vector3(x, 0, z)), 4));
   D.built = [...footprints, ...venues, ...laneSites(D.lanes)];
@@ -238,7 +240,7 @@ export function createTrack(scene, world, materials, def) {
   // draws before the first. How wide a pixel is comes last: those pictures have
   // their own.
   scene.onBeforeRender = (renderer, _scene, camera) => { country?.show(renderer); forest?.show(renderer, camera); meadow?.show(camera); standing?.show(renderer); mirrored?.show(renderer); trackside?.show(renderer, camera); town?.show(renderer, camera); measurePixel(renderer, camera); };
-  const town = theme.town ? addTown(group, frames, D, lap, theme) : null;
+  const town = street ? (theme.exhibition ? addExhibition : addTown)(group, frames, D, lap, theme) : null;
   if (town) forest = town.forest;
   if (theme.crosswalks) addCrosswalks(mark, frames, curvature, lineOffset, ROAD_WIDTH);
   if (theme.mountains) { beginStream('mountains'); country = addDistantMountains(group, theme.mountains, terrain); }

@@ -75,7 +75,7 @@ export function dressCircuit(group, lap, theme, D) {
  */
 export function addTrackside(group, lap, theme, id, { fabric: f, signs, crowd }, D) {
   const r = makeRandom(`trackside ${id}`), { armco } = D, corners = cornersOf(lap), flags = makeFlags(group), { site, footprints } = makeSites({ lap, f, signs, crowd, group }), fences = { 1: [], [-1]: [] }, busy = { 1: [], [-1]: [] };
-  const town = !!theme.town;
+  const town = !!(theme.town || theme.exhibition);
   const between = (a, b) => a + r() * (b - a), free = (side, a, b) => !busy[side].some(([c, d]) => { for (const k of [-lap.length, 0, lap.length]) if (a < d + k && b > c + k) return true; return false; });
   /** A strip of tarmac on the grass through points of the map, with a line along each edge. */
   function paved(points, here, half, number) {
