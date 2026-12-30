@@ -630,7 +630,7 @@ export const TRACKS = [
     ],
     theme: {
       ground: 'city',
-      fog: [0xb9c6d2, 900, 5200],
+      fog: [0xb9c6d2, 1200, 7600],
       barrier: 'wall',
       kerbs: true,
       gravel: false,
@@ -642,7 +642,7 @@ export const TRACKS = [
       tyreWalls: false,
       brakeMarkers: true,
       trees: false,
-      exhibition: true,
+      exhibition: true, boom: true,
       bounce: { sky: 0xfff6ea, ground: 0x8f9384, strength: 0.56 },
       closedIn: 0.34,
       crosswalks: false,

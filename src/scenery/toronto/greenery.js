@@ -23,10 +23,12 @@ export function plantGrounds(group, plan, armco, { keepOff, taken }) {
   // The boulevard's are the same age and one kind to a side; elsewhere they are a mix.
   for (const [x, z] of plan.trees) {
     const near = plan.near(x, z), avenue = Math.abs(x) < 24 && z > -140 && z < 245;
-    if (avenue) { plant(x > 0 ? 'lime' : 'maple', x, z, { size: rnd(0.46, 0.6), r: 1.4, room: 2.6 }); continue; }
+    if (avenue) { plant(x > 0 ? 'lime' : 'maple', x, z, { size: rnd(0.24, 0.36), r: 1.2, room: 2.6 }); continue; }
     const pick = rand(), kind = pick < 0.3 ? 'maple' : pick < 0.55 ? 'lime' : pick < 0.78 ? 'ash' : pick < 0.92 ? 'oak' : 'birch', big = near > 34 ? rnd(0.62, 1.02) : rnd(0.52, 0.8);
     plant(kind, x, z, { size: big, r: 2.2, room: 3.4 });
   }
+  // The park along the water: old willows and limes, well apart, with the lake between them.
+  { const edge = plan.shore.filter(([x, z]) => z < -490 && z > -1000 && x > -300); for (let i = 1; i < edge.length; i++) { const [ax, az] = edge[i - 1], [bx, bz] = edge[i], l = Math.hypot(bx - ax, bz - az); for (let s = 6; s < l; s += rnd(15, 34)) { const x = ax + (bx - ax) * s / l + rnd(5, 16), z = az + (bz - az) * s / l + rnd(-3, 3); if (!plan.onStreet(x, z, 1.5)) plant(['lime', 'ash', 'maple', 'oak'][Math.floor(rand() * 4)], x, z, { size: rnd(0.5, 0.92), r: 2.4, room: 4 }); } } }
   // Thickets, and shrubs round the feet of some of them.
   for (const edge of plan.woods) { const b = bounds(edge), n = Math.min(260, b.w * b.d / 34); for (let i = 0; i < n; i++) { const x = rnd(b.x0, b.x1), z = rnd(b.z0, b.z1); if (within(edge, x, z)) { const p = rand(); if (p < 0.55) plant(p < 0.2 ? 'ash' : p < 0.4 ? 'maple' : 'birch', x, z, { size: rnd(0.45, 0.85), r: 1.8, room: 4 }); else plant(p < 0.8 ? 'thorn' : 'hazel', x, z, { size: rnd(0.7, 1.3), r: 0.9, room: 4 }); } } }
   // The city's planting beds: low shrubs in drifts.

@@ -16,6 +16,7 @@ import { scatterTrees } from './scenery/trees.js';
 import { addDesert } from './scenery/desert.js';
 import { addArmco } from './scenery/armco.js';
 import { dressCircuit } from './scenery/trackside/index.js';
+import { BOOM } from './scenery/trackside/structures.js';
 import { clearVegetation } from './scenery/clearing.js';
 import { laneSites, resample } from './scenery/lanes.js';
 import { between, makeLap, roundness } from './scenery/lap.js';
@@ -209,7 +210,7 @@ export function createTrack(scene, world, materials, def) {
   addStartingGrid(mark, frames[0], ROAD_WIDTH);
 
   // The five columns of start lights; the gantry they hang from is trackside's.
-  const startLights = addStartLights(group, frames[0]);
+  const startLights = addStartLights(group, frames[0], theme.boom ? -BOOM : 0);
 
   // ---- Outer barrier (visual) — style varies by circuit ----
   beginStream('barrier');
@@ -549,7 +550,8 @@ function addStartingGrid(mark, startFrame, roadWidth) {
   }
 }
 
-function addStartLights(scene, startFrame) {
+/** @param {number} aside  metres to the left of the middle that they hang */
+function addStartLights(scene, startFrame, aside = 0) {
   const yaw = Math.atan2(startFrame.tan.x, startFrame.tan.z);
   const center = startFrame.pos.clone().add(startFrame.tan.clone().multiplyScalar(8));
 
@@ -578,7 +580,7 @@ function addStartLights(scene, startFrame) {
     const boxW = COLS * COL_STEP - 0.45;
     const housing = new THREE.Mesh(
       new THREE.BoxGeometry(boxW, rigH, 0.34), dark);
-    housing.position.set(0, rigY, rigZ);
+    housing.position.set(aside, rigY, rigZ);
     housing.castShadow = true;
     housing.name = 'startLightPanel';
     group.add(housing);
@@ -589,7 +591,7 @@ function addStartLights(scene, startFrame) {
       const bot = rigY + rigH / 2;
       const drop = new THREE.Mesh(
         new THREE.BoxGeometry(0.1, top - bot, 0.1), steel);
-      drop.position.set(sx * 1.6, (top + bot) / 2, rigZ);
+      drop.position.set(aside + sx * 1.6, (top + bot) / 2, rigZ);
       group.add(drop);
     }
 
@@ -643,7 +645,7 @@ function addStartLights(scene, startFrame) {
       // from the grid. The camera looks down +Z at the rig's −Z face, which
       // mirrors local x: laying columns out in +x order lights them
       // right-to-left on screen, which is backwards.
-      const x = ((COLS - 1) / 2 - i) * COL_STEP;
+      const x = aside + ((COLS - 1) / 2 - i) * COL_STEP;
       const lenses = [];
       for (const oy of [0.33, -0.33]) {
         const y = rigY + oy;

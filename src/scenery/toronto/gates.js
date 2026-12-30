@@ -51,42 +51,68 @@ function arched(f, x0, x1, y0, y1, half, spring, z0, z1) {
   f.dim = 0;
 }
 
-/** Bodies built of rings: each [height, half width, half depth, x aside, z aside]. */
-function figure(f, x, z, y, k, rings, { turn = 0, folds = 0, colour = STATUE } = {}) {
-  const N = 14, c = Math.cos(turn), s = Math.sin(turn);
-  f.skin(rings.map(([h, w, d, ax = 0, az = 0], j) => { const row = []; for (let i = 0; i <= N; i++) { const a = -i / N * Math.PI * 2, ripple = 1 + folds * Math.sin(a * 7 + j * 0.7) * Math.max(0, 1 - h / 4.6), u = Math.cos(a) * w * ripple + ax, v = Math.sin(a) * d * ripple + az; row.push([x + (u * c + v * s) * k, y + h * k, z + (v * c - u * s) * k]); } return row; }), 'plaster', { colour });
+/**
+ * Bodies built of rings: each [height, half width, half depth, x aside, z aside].
+ * `folds` pleats the cloth, deep at the hem and gone by `waist`; a pleat is a
+ * sharp valley between round ridges, which is what makes stone read as cloth.
+ */
+function figure(f, x, z, y, k, rings, { turn = 0, folds = 0, pleats = 9, waist = 4.4, colour = STATUE } = {}) {
+  const N = folds ? 44 : 18, c = Math.cos(turn), s = Math.sin(turn);
+  f.skin(rings.map(([h, w, d, ax = 0, az = 0]) => { const row = []; for (let i = 0; i <= N; i++) { const a = -i / N * Math.PI * 2, deep = folds * Math.max(0, 1 - h / waist) ** 0.7, ripple = 1 + deep * (Math.abs(Math.sin(a * pleats / 2 + h * 0.35)) * 1.7 - 1), u = Math.cos(a) * w * ripple + ax, v = Math.sin(a) * d * ripple + az; row.push([x + (u * c + v * s) * k, y + h * k, z + (v * c - u * s) * k]); } return row; }), 'plaster', { colour });
 }
 
-const BODY = [[0, 0.95, 0.8], [0.5, 0.86, 0.74], [1.4, 0.68, 0.6, 0.02, 0.06], [2.4, 0.56, 0.5, 0.03, 0.12], [3.0, 0.5, 0.4, 0.02, 0.16], [3.45, 0.38, 0.3, 0, 0.17], [3.9, 0.46, 0.34, 0, 0.2], [4.3, 0.52, 0.32, 0, 0.18], [4.55, 0.4, 0.24, 0, 0.17], [4.66, 0.15, 0.15, 0, 0.18], [4.8, 0.15, 0.15, 0, 0.2], [4.92, 0.24, 0.26, 0, 0.22], [5.15, 0.27, 0.3, 0, 0.23], [5.4, 0.2, 0.22, 0, 0.22], [5.52, 0.04, 0.05, 0, 0.22]];
+// A standing woman: a skirt blown back round the legs, one knee forward, hips, a girdle, breast and shoulders; then the neck and head.
+const DRESS = [[0, 1.12, 0.98, 0, -0.18], [0.12, 1.08, 0.94, 0, -0.17], [0.7, 0.92, 0.8, 0.01, -0.1], [1.5, 0.76, 0.66, 0.03, 0.02], [2.15, 0.66, 0.56, 0.05, 0.1], [2.75, 0.58, 0.47, 0.04, 0.12], [3.2, 0.47, 0.37, 0.02, 0.12], [3.42, 0.4, 0.31, 0, 0.12]];
+const TORSO = [[3.36, 0.42, 0.33, 0, 0.12], [3.44, 0.44, 0.35, 0, 0.12], [3.52, 0.4, 0.31, 0, 0.13], [3.8, 0.45, 0.37, 0, 0.17], [4.02, 0.49, 0.41, 0, 0.19], [4.2, 0.52, 0.36, 0, 0.17], [4.4, 0.54, 0.29, 0, 0.13], [4.54, 0.42, 0.24, 0, 0.12], [4.64, 0.2, 0.17, 0, 0.13], [4.72, 0.145, 0.145, 0, 0.15], [4.86, 0.14, 0.145, 0, 0.17]];
+const HEAD = [[4.8, 0.06, 0.08, 0, 0.27], [4.85, 0.13, 0.17, 0, 0.24], [4.95, 0.185, 0.23, 0, 0.22], [5.08, 0.21, 0.26, 0, 0.21], [5.2, 0.225, 0.275, 0, 0.19], [5.24, 0.26, 0.31, 0, 0.17], [5.38, 0.25, 0.31, 0, 0.14], [5.5, 0.18, 0.23, 0, 0.12], [5.57, 0.03, 0.04, 0, 0.12]];
+function woman(f, x, z, y, k, turn = 0) {
+  figure(f, x, z, y, k, DRESS, { turn, folds: 0.13, pleats: 13, waist: 3.9 }); figure(f, x, z, y, k, TORSO, { turn }); figure(f, x, z, y, k, HEAD, { turn });
+  const c = Math.cos(turn), s = Math.sin(turn), at = ([u, h, v]) => [x + (u * c + v * s) * k, y + h * k, z + (v * c - u * s) * k];
+  // A nose, the hair gathered behind, and a fold of cloth over the hips.
+  f.rod(at([0, 5.18, 0.44]), at([0, 5.03, 0.5]), 0.02 * k, 0.035 * k, 'plaster', { colour: STATUE, sides: 5 }); f.rod(at([0, 5.3, -0.1]), at([0, 5.12, -0.24]), 0.17 * k, 0.1 * k, 'plaster', { colour: STATUE, sides: 8 });
+  for (let i = 0; i < 7; i++) { const a = -0.5 + i * 0.32, b = a + 0.34, p = (t, q) => at([Math.cos(t) * -0.62 + 0.03, 3.25 - q * 0.62 - 0.16 * Math.sin(q * 9), 0.1 + Math.sin(t) * 0.52]); f.rod(p(a, i / 7), p(b, (i + 1) / 7), 0.085 * k, 0.085 * k, 'plaster', { colour: STATUE, sides: 6 }); }
+  return (a, b, r0, r1) => f.rod(at(a), at(b), r0 * k, r1 * k, 'plaster', { colour: STATUE, sides: 9 });
+}
 
-/** A wing: feathers in three ranks along a spine that rises, bends and droops. */
-function wing(f, x, z, y, k, e) {
-  const spine = [[0.2, 4.0], [0.9, 4.9], [1.5, 5.9], [1.9, 6.7], [2.35, 7.0], [2.7, 6.8]], long = [2.6, 3.1, 3.5, 3.3, 2.6, 1.5];
-  const rows = [0, 0.35, 0.7, 1].map((t) => spine.map(([a, h], i) => { const back = -0.42 - 0.35 * Math.sin(t * Math.PI) - i * 0.07, fan = 0.2 + i * 0.05; return [x + e * (a + fan * t * long[i] * 0.45) * k, y + (h - (1 - t) * 0 - t * long[i]) * k, z + back * k]; }));
-  const list = e > 0 ? [...rows].reverse() : [...rows].reverse().map((r) => [...r].reverse());
-  f.skin(list, 'plaster', { colour: STATUE, both: true });
-  f.skin(list.map((r) => r.map(([a, b, c]) => [a, b, c + 0.16 * k])), 'plaster', { colour: STATUE, both: true });
-  for (let i = 0; i + 1 < spine.length; i++) f.rod([x + e * spine[i][0] * k, y + spine[i][1] * k, z - (0.42 + i * 0.07 - 0.08) * k], [x + e * spine[i + 1][0] * k, y + spine[i + 1][1] * k, z - (0.42 + (i + 1) * 0.07 - 0.08) * k], (0.2 - i * 0.02) * k, (0.18 - i * 0.02) * k, 'plaster', { colour: STATUE, sides: 7 });
-  for (let i = 0; i < 6; i++) { const [a, h] = spine[i], fan = 0.2 + i * 0.05, tip = [x + e * (a + fan * long[i] * 0.45) * k, y + (h - long[i]) * k, z - (0.42 + i * 0.07) * k + 0.1 * k]; f.rod([x + e * a * k, y + h * k, z - (0.34 + i * 0.07) * k], tip, 0.12 * k, 0.05 * k, 'plaster', { colour: STATUE, sides: 5 }); }
+/** One feather: a long leaf with a ridge down it, from root to tip. */
+function feather(f, root, tip, wide, lift) {
+  const N = 5, d = tip.map((v, i) => v - root[i]), l = Math.hypot(d[0], d[1]) || 1, ax = -d[1] / l, ay = d[0] / l, rows = [];
+  for (let i = 0; i <= N; i++) { const t = i / N, w = wide * (0.55 + 0.45 * Math.sin(Math.PI * Math.min(1, t * 1.25))) * (t > 0.82 ? Math.sqrt(Math.max(0, 1 - ((t - 0.82) / 0.18) ** 2)) + 0.05 : 1), p = root.map((v, q) => v + d[q] * t), sag = 0.12 * Math.sin(t * Math.PI) * wide; rows.push([-1, -0.35, 0, 0.35, 1].map((e) => [p[0] + ax * w * e, p[1] + ay * w * e, p[2] + sag + lift * (1 - Math.abs(e)) ** 0.6])); }
+  f.skin(rows, 'plaster', { colour: STATUE, both: true });
+}
+/** A wing, half open and lifted: long feathers behind, two ranks of short ones over their roots, and the arm of it in front. */
+function wing(f, x, y, z, k, e) {
+  const SPINE = [[0.22, 4.15], [0.62, 4.62], [0.98, 5.28], [1.26, 6.05], [1.52, 6.8], [1.86, 7.3]], n = SPINE.length - 1, on = (t) => { const i = Math.min(n - 1, Math.floor(t * n)), q = t * n - i; return [SPINE[i][0] + (SPINE[i + 1][0] - SPINE[i][0]) * q, SPINE[i][1] + (SPINE[i + 1][1] - SPINE[i][1]) * q]; }, at = (u, h, v) => [x + e * u * k, y + h * k, z + v * k];
+  for (const [count, scale, wide, depth] of [[15, 1, 0.2, -0.62], [13, 0.62, 0.19, -0.5], [11, 0.34, 0.17, -0.4]]) for (let i = 0; i < count; i++) {
+    const t = i / (count - 1), [u, h] = on(t), turn = -1.45 + 2.45 * t ** 1.35, long = (1.75 + 1.35 * Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.62)) * scale;
+    feather(f, at(u, h, depth - 0.02 * (i % 2)), at(u + Math.cos(turn) * long, h + Math.sin(turn) * long, depth - 0.3 * scale - 0.02 * (i % 2)), wide * k, 0.045 * k);
+  }
+  for (let i = 0; i < n; i++) f.rod(at(...SPINE[i], -0.36), at(...SPINE[i + 1], -0.36), (0.19 - i * 0.022) * k, (0.17 - i * 0.022) * k, 'plaster', { colour: STATUE, sides: 9 });
 }
 
 function victory(f, x, y, z, k) {
-  figure(f, x, z, y, k, BODY, { folds: 0.1 });
-  for (const e of [-1, 1]) wing(f, x, z, y, k, e);
-  const limb = (a, b, r0, r1) => f.rod(a.map((v, i) => [x, y, z][i] + v * k), b.map((v, i) => [x, y, z][i] + v * k), r0 * k, r1 * k, 'plaster', { colour: STATUE, sides: 7 });
+  const limb = woman(f, x, z, y, k); for (const e of [-1, 1]) wing(f, x, y, z, k, e);
   // The right arm up with the crown, the left holding a lamp.
-  limb([-0.46, 4.4, 0.2], [-0.72, 5.3, 0.42], 0.15, 0.12); limb([-0.72, 5.3, 0.42], [-0.62, 6.4, 0.55], 0.12, 0.08);
-  for (let i = 0; i < 10; i++) { const p = (j) => { const a = j / 10 * Math.PI * 2; return [-0.62 + Math.cos(a) * 0.32, 6.62, 0.55 + Math.sin(a) * 0.32]; }; limb(p(i), p(i + 1), 0.07, 0.07); }
-  limb([0.46, 4.35, 0.2], [0.78, 3.7, 0.45], 0.15, 0.11); limb([0.78, 3.7, 0.45], [0.66, 3.95, 1.0], 0.11, 0.08);
-  limb([0.66, 3.95, 1.0], [0.66, 4.35, 1.02], 0.12, 0.05);
+  limb([-0.5, 4.34, 0.14], [-0.8, 5.1, 0.4], 0.15, 0.115); limb([-0.8, 5.1, 0.4], [-0.62, 6.1, 0.58], 0.115, 0.07); limb([-0.62, 6.1, 0.58], [-0.6, 6.34, 0.6], 0.085, 0.07);
+  const ring = (j) => { const a = j / 14 * Math.PI * 2; return [-0.6 + Math.cos(a) * 0.33, 6.72 + Math.sin(a) * 0.33, 0.6]; }; for (let i = 0; i < 14; i++) limb(ring(i), ring(i + 1), 0.085, 0.06);
+  limb([0.5, 4.32, 0.14], [0.86, 3.62, 0.36], 0.15, 0.11); limb([0.86, 3.62, 0.36], [0.66, 3.86, 1.0], 0.11, 0.075); limb([0.66, 3.78, 1.02], [0.66, 4.02, 1.02], 0.05, 0.13); limb([0.66, 4.02, 1.02], [0.66, 4.34, 1.02], 0.12, 0.02);
 }
 
-/** A sea horse with somebody astride: one at each side of her plinth. */
+/** A sea horse with somebody astride: one at each side of her plinth, rearing away from it. */
 function rider(f, x, y, z, e, k) {
-  const at = (a, b, c) => [x + e * a * k, y + b * k, z + c * k], limb = (a, b, r0, r1) => f.rod(at(...a), at(...b), r0 * k, r1 * k, 'plaster', { colour: STATUE, sides: 8 });
-  limb([-1.5, 0.35, -0.1], [0.4, 0.8, 0], 0.32, 0.5); limb([0.4, 0.8, 0], [1.15, 1.55, 0.05], 0.48, 0.3); limb([1.15, 1.5, 0.05], [1.35, 2.15, 0.08], 0.28, 0.2); limb([1.3, 2.2, 0.08], [1.85, 1.85, 0.14], 0.2, 0.11);
-  limb([1.0, 1.2, 0.22], [1.75, 1.0, 0.3], 0.13, 0.09); limb([1.75, 1.0, 0.3], [1.85, 0.45, 0.3], 0.09, 0.08); limb([-1.5, 0.35, -0.1], [-2.3, 0.75, -0.2], 0.28, 0.12); limb([-2.3, 0.75, -0.2], [-2.7, 0.35, -0.2], 0.12, 0.2);
-  limb([-0.15, 1.0, 0.05], [-0.1, 2.05, 0.1], 0.3, 0.26); limb([-0.1, 2.15, 0.1], [-0.1, 2.55, 0.14], 0.16, 0.17); limb([-0.05, 1.95, 0.3], [0.85, 1.75, 0.3], 0.1, 0.08); limb([-0.1, 1.1, 0.35], [0.4, 0.45, 0.5], 0.16, 0.11);
+  const at = (a, b, c) => [x + e * a * k, y + b * k, z + c * k], limb = (a, b, r0, r1) => f.rod(at(...a), at(...b), r0 * k, r1 * k, 'plaster', { colour: STATUE, sides: 10 });
+  // A line of rounds is a body: [x, y, z, radius].
+  const body = (list) => { for (let i = 0; i + 1 < list.length; i++) limb(list[i].slice(0, 3), list[i + 1].slice(0, 3), list[i][3], list[i + 1][3]); };
+  // The horse: barrel, chest, an arched neck, a long head; forelegs pawing; behind, a fish's tail in a coil.
+  body([[-1.9, 0.42, -0.05, 0.26], [-1.4, 0.45, -0.03, 0.42], [-0.8, 0.62, 0, 0.52], [-0.1, 0.78, 0, 0.54], [0.5, 0.98, 0, 0.54], [0.85, 1.35, 0, 0.42], [1.02, 1.8, 0, 0.32], [1.2, 2.2, 0, 0.26], [1.42, 2.42, 0, 0.22], [1.66, 2.3, 0, 0.19], [1.98, 1.98, 0, 0.12], [2.08, 1.88, 0, 0.09]]);
+  for (let i = 0; i < 9; i++) { const t = i / 8; limb([0.62 + 0.7 * t, 1.42 + 1.08 * t, 0], [0.38 + 0.66 * t, 1.5 + 1.2 * t, -0.04], 0.1, 0.05); }                      // mane
+  for (const c of [-0.08, 0.08]) limb([1.36, 2.55, c], [1.32, 2.78, c * 1.5], 0.06, 0.015);
+  body([[0.7, 1.0, 0.24, 0.24], [1.35, 1.12, 0.3, 0.15], [1.62, 0.72, 0.3, 0.1], [1.6, 0.4, 0.3, 0.12]]); body([[0.7, 1.0, -0.24, 0.24], [1.5, 1.35, -0.28, 0.14], [1.9, 1.05, -0.28, 0.09], [1.95, 0.78, -0.28, 0.12]]);
+  body([[-1.9, 0.42, -0.05, 0.26], [-2.35, 0.62, -0.1, 0.2], [-2.55, 1.05, -0.1, 0.16], [-2.3, 1.4, -0.1, 0.12], [-2.0, 1.45, -0.1, 0.1]]); feather(f, at(-2.05, 1.42, -0.1), at(-1.6, 1.95, -0.12), 0.24 * k, 0.05 * k); feather(f, at(-2.05, 1.42, -0.1), at(-1.45, 1.35, -0.12), 0.24 * k, 0.05 * k);
+  // The rider: thighs over its back, a leaning trunk, one hand in the mane and the other flung back.
+  for (const c of [-1, 1]) body([[-0.35, 1.38, c * 0.2, 0.22], [0.1, 1.1, c * 0.5, 0.19], [-0.12, 0.5, c * 0.56, 0.12], [0.08, 0.3, c * 0.56, 0.1]]);
+  body([[-0.38, 1.3, 0, 0.27], [-0.34, 1.62, 0, 0.23], [-0.22, 1.98, 0, 0.31], [-0.16, 2.2, 0, 0.29], [-0.13, 2.34, 0, 0.13], [-0.1, 2.48, 0.01, 0.12], [-0.06, 2.6, 0.01, 0.19], [-0.05, 2.76, 0.01, 0.18], [-0.05, 2.9, 0.01, 0.06]]);
+  body([[-0.14, 2.18, 0.28, 0.13], [0.3, 1.98, 0.36, 0.1], [0.8, 1.98, 0.14, 0.07]]); body([[-0.14, 2.18, -0.28, 0.13], [-0.55, 2.3, -0.4, 0.1], [-0.95, 2.62, -0.4, 0.07]]);
 }
 
 export function buildGates(f, flags) {
@@ -104,7 +130,7 @@ export function buildGates(f, flags) {
     // The entablature breaks forward over them.
     mould(f, a + 0.02, Math.min(way * Z[1], z + way * 0.62), b - 0.02, Math.max(way * Z[1], z + way * 0.62), TOP - 0.05, [[0.75, 0], [0.1, 0.1], [0.85, 0.02], [0.18, 0.2], [0.2, 0.42], [0.16, 0.55]]);
     // Something stands on each, against the attic.
-    figure(f, e * 6.08, z - way * 0.1, TOP + 2.2, 0.55, BODY, { folds: 0.08, turn: way > 0 ? 0 : Math.PI });
+    { const turn = way > 0 ? 0 : Math.PI, limb = woman(f, e * 6.08, z - way * 0.1, TOP + 2.2, 0.55, turn); for (const q of [-1, 1]) { limb([q * 0.5, 4.32, 0.14], [q * 0.68, 3.55, 0.3], 0.15, 0.11); limb([q * 0.68, 3.55, 0.3], [q * 0.16, 3.62, 0.62], 0.11, 0.08); } limb([0, 3.1, 0.62], [0, 4.0, 0.6], 0.2, 0.24); }
   }
   let y = mould(f, -X, Z[0], X, Z[1], TOP, [[0.7, 0.02], [0.1, 0.12], [0.85, 0.04], [0.18, 0.22], [0.2, 0.44], [0.16, 0.58]]);
   // Teeth under the cornice.
@@ -134,4 +160,14 @@ export function buildGates(f, flags) {
     for (let i = 0; i < 9; i++) { const x = e * (x0 + 1.75 + i * (x1 - x0 - 2.6) / 8); f.post(x, 0, 0.035, 11.25, 16.4, 'metal', { colour: 0xe6e7e4, sides: 6, foot: 0.06 }); f.post(x, 0, 0.09, 16.4, 16.56, 'metal', { colour: 0xc9a13b, sides: 6, cap: true }); flags(GATES.x - x, 16.2, GATES.z); }
   }
   return { boards, frame: [GATES.x, GATES.z, Math.PI] };
+}
+
+
+/** The words cut in the attic, both faces: dark in the letters, a lit edge below them. */
+export function carveNames(group, { boards }) {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 208; const g = c.getContext('2d'); g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const [text, y, size] of [["THE PRINCES' GATES", 74, 78], ['MCMXXVII', 154, 50]]) { g.font = `600 ${size}px "Trajan Pro", "Times New Roman", "Liberation Serif", serif`; g.letterSpacing = '10px'; g.fillStyle = 'rgba(255,250,235,0.75)'; g.fillText(text, 512, y + 2.5, 980); g.fillStyle = 'rgba(66,54,36,0.86)'; g.fillText(text, 512, y, 980); }
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 16;
+  const material = new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.9, envMapIntensity: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), [lo, hi] = boards, wide = hi[0] - lo[0], high = hi[1] - lo[1];
+  for (const way of [1, -1]) { const mesh = new THREE.Mesh(new THREE.PlaneGeometry(wide, high), material); mesh.name = 'gate-names'; mesh.position.set(GATES.x, (lo[1] + hi[1]) / 2, GATES.z + way * 2.385); if (way < 0) mesh.rotation.y = Math.PI; mesh.receiveShadow = true; group.add(mesh); }
 }

@@ -10,7 +10,7 @@ import { STADIUM } from './stadium.js';
 
 const { oval } = outline;
 // By the map's own numbers.
-export const ID = { gates: '22952678', automotive: '28938494', enercare: '227711309', hotel: '367536575', living: '149476927', queen: '34530513', food: '34530514', horse: '149476923', coliseum: '227711310', event: '34530523', barracks: '34530532', press: '43804604', bandshell: '77477141', theatre: '149476922', pods: '149476928', dome: '188989522' };
+export const ID = { gates: '22952678', automotive: '28938494', enercare: '227711309', hotel: '367536575', living: '149476927', queen: '34530513', food: '34530514', horse: '149476923', coliseum: '227711310', harbour: '170349002', liberty: '76536505', round: '189151243', low: '150432299', event: '34530523', barracks: '34530532', press: '43804604', bandshell: '77477141', theatre: '149476922', pods: '149476928', dome: '188989522' };
 const TAN = 0xf0dcb4, CREAM = 0xf6eddc;
 
 const local = (m) => m.poly.map(([x, z]) => [x - m.at.x, z - m.at.z]);
@@ -33,7 +33,7 @@ export function buildMasses(f, far, plan) {
   for (const m of plan.masses) {
     if (m.outline || skip.has(m.id) || skip.has(m.home)) continue; const near = plan.near(m.at.x, m.at.z) < 190 + Math.max(m.at.w, m.at.d) / 2, fab = near ? f : far, r = makeRandom(`mass ${m.id}`);
     if (m.home === ID.enercare && /^95804725[1-9]$|^95804726[1-4]$/.test(m.id)) continue;        // hall.js
-    fab.begin(m.at.x, m.at.z, 0, +m.id % 4000); const p = local(m), house = BY[m.home] ?? BY[m.id]; (house ?? plain)(fab, r, m, p, near);
+    fab.begin(m.at.x + (m.home === ID.harbour || m.home === ID.low ? -9 : 0), m.at.z, 0, +m.id % 4000); const p = local(m), house = BY[m.home] ?? BY[m.id]; (house ?? plain)(fab, r, m, p, near);
   }
 }
 
@@ -57,7 +57,19 @@ function plain(f, r, m, p) {
   if (m.roof === 'round') vault(f, p, high, m.rise || 1.5, 'ribs25', 0xe3e4e0); else rooftop(f, r, p, high, { look: look === 'brick' ? 'bricks' : 'plaster', colour: look === 'brick' ? colour : 0xe6e2d8 });
 }
 
+/** The flats that stand round the Gates' end of the straight: ribs of pale precast, and glass between them. */
+function flats(f, r, m, p, { ribs = false, green = false } = {}) {
+  const podium = m.high < 60, high = m.high, look = podium ? 'stone' : ribs ? 'condo' : green ? 'curve' : 'condo';
+  f.walls(p, m.low, high - (podium ? 0 : 3.2), look, { bay: ribs ? 3.1 : 2.9, floor: 2.95, colour: ribs ? 0xf3e8d4 : 0xffffff, pier: ribs ? 0.4 : 0 });
+  if (podium) { rooftop(f, r, p, high); return; }
+  const top = inset(p, 1.1); f.lid(p, high - 3.2, 'roof'); f.walls(top, high - 3.2, high + 1.6, ribs ? 'ribs' : 'louvre', { bay: 2, floor: 1.2, colour: ribs ? 0xf3e8d4 : 0xe4e6e4 }); f.lid(top, high + 1.6, 'roof');
+}
+
 const BY = {
+  [ID.liberty](f, r, m, p) { flats(f, r, m, p, { ribs: true }); },
+  [ID.harbour](f, r, m, p) { flats(f, r, m, p, { green: true }); },
+  [ID.round](f, r, m, p) { flats(f, r, m, p, { ribs: true }); },
+  [ID.low](f, r, m, p) { flats(f, r, m, p, { green: true }); },
   /** The Automotive Building, 1929: stone, a run of tall bronze windows between pilasters, a porch in the middle of each long side. */
   [ID.automotive](f, r, m, p) {
     const main = size(m) > 2500, inner = m.low > 5;

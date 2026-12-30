@@ -92,6 +92,10 @@ export const LOOKS = {
   hall: { ...plain, hole: [0.045, 0.045, 0.045, 0.045], depth: 0.12, frame: 0.05, wall: 0xc9d2cd, rough: 0.4, glass: 0x0b332c, mirror: 0.2, trim: 0xa9b8b0, warp: 0.003, blinds: 0, lit: 0.1, dirt: 0.12, suite: 6 },
   sash: { ...plain, hole: [0.55, 0.55, 1.5, 0.9], depth: 0.2, frame: 0.06, panes: [5, 4], wall: 0xb39a6c, rough: 0.93, joints: [0.225, 0.075], joint: 0.22, glass: 0x1c2726, mirror: 0.06, trim: 0x6a6f68, dirt: 0.7, blinds: 0, lit: 0.05 },
   suites: { ...plain, hole: [0.85, 0.85, 0.62, 0.55], depth: 0.16, frame: 0.06, panes: [2, 1], wall: 0xc9c2b2, rough: 0.7, joints: [3.2, 3.2], joint: 0.16, glass: 0x1a262b, mirror: 0.13, trim: 0x3a4144, dirt: 0.35, blinds: 0.4 },
+  // Toronto's flats: a deep pale rib to every bay and glass from floor to
+  // floor, a slab's edge showing at each; and the same without the ribs.
+  condo: { ...plain, hole: [0.55, 0.55, 0.12, 0.12], depth: 0.75, frame: 0.05, panes: [2, 1], wall: 0xcfc8b8, rough: 0.8, band: 0x5d7377, high: 0.7, glass: 0x1b2f36, mirror: 0.17, trim: 0x59656a, dirt: 0.35, blinds: 0.3, suite: 3 },
+  curve: { ...plain, hole: [0.05, 0.05, 0.16, 0.12], depth: 0.35, frame: 0.05, panes: [2, 1], wall: 0xc3cac8, rough: 0.5, band: 0x54787a, high: 0.95, glass: 0x1a3a3f, mirror: 0.2, trim: 0x7f8f90, warp: 0.004, dirt: 0.2, blinds: 0.24, suite: 3 },
 };
 const NAMES = Object.keys(LOOKS);
 export const lookIndex = Object.fromEntries(NAMES.map((name, i) => [name, i]));

@@ -31,7 +31,7 @@ export function addLake(group, plan) {
   const middle = new THREE.Vector3(-330, 1.4, -760), material = makeWaterMaterial(ROOM, middle);
   // Pushed back as the land is, and farther, or from high up it would come through it.
   Object.assign(material, { polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8 });
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(5200, 7600).rotateX(-Math.PI / 2).translate(-2500, LEVEL, 0), material);
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(6400, 7600).rotateX(-Math.PI / 2).translate(-2300, LEVEL, 0), material);
   water.name = 'bay-water'; water.renderOrder = GROUND_ORDER + 0.5; group.add(water);          // after the ground, which hides most of it
 
   const stone = [0.42, 0.405, 0.37], damp = [0.2, 0.19, 0.165], weed = [0.05, 0.056, 0.036], rows = [[-0.02, stone], [-0.5, stone], [-0.52, damp], [-1.1, damp], [-1.3, weed], [LEVEL - 0.3, weed]];
@@ -51,7 +51,7 @@ export function addLake(group, plan) {
     for (const [x, z, nx, nz] of walk(line, 1.7)) for (const e of [-1, 1]) for (let k = 0; k < 2; k++) { const o = half + (r() - 0.25) * 2.3; rocks.push([x + e * nx * o, 0.35 - (o - half) * 0.62 + r() * 0.4, z + e * nz * o, 0.8 + r() * 0.8]); }
   }
   // Armour stone at the foot of the park shore, where the drive meets the lake.
-  for (const [x, z, nx, nz] of walk(plan.shore, 1.6)) if (z < -560 && z > -1300 && x > -260) for (let k = 0; k < 2; k++) { const o = r() * 2.6 - 0.5; rocks.push([x + nx * o, -0.35 - o * 0.42 + r() * 0.35, z + nz * o, 0.6 + r() * 0.7]); }
+  for (const [x, z, nx, nz] of walk(plan.shore, 1.6)) if (z < -560 && z > -1300 && x > -260) for (let k = 0; k < 2; k++) { const o = r() * 2.6 - 0.5; rocks.push([x + nx * o, -0.62 - o * 0.4 + r() * 0.3, z + nz * o, 0.5 + r() * 0.55]); }
   boulders(group, rocks, new THREE.MeshStandardMaterial({ color: 0xa39d90, roughness: 0.95, envMapIntensity: 0.4, flatShading: true }));
 
   // Boats: some at the piers, some under way outside.

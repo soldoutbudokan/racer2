@@ -169,7 +169,7 @@ export function addTrackside(group, lap, theme, id, { fabric: f, signs, crowd },
     }
   }
 
-  gantry(f, signs, site, D.road, armco);
+  gantry(f, signs, site, D.road, armco, theme.boom);
 
   // ---- tyres against the barrier, round the outside of the tight corners ----
   if (theme.tyreWalls) addTyreWalls(f, { site, lap, corners, r: makeRandom(`tyres ${id}`), colours: theme.tyreWalls });

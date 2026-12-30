@@ -50,11 +50,16 @@ export function planExhibition(frames, armco, lap) {
   function built(x, z, room = 0) { const k = Math.ceil(room / CELL); for (let j = -k; j <= k; j++) for (let i = -k; i <= k; i++) { const o = at(x + i * CELL, z + j * CELL); if (o >= 0 && taken[o] && Math.hypot(i, j) * CELL <= room + 1) return true; } return false; }
   const onStreet = (x, z, room) => streets.some(({ half, line }) => line.some(([bx, bz], i) => { if (!i) return false; const [ax, az] = line[i - 1], l2 = (bx - ax) ** 2 + (bz - az) ** 2, t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / (l2 || 1))); return (ax + (bx - ax) * t - x) ** 2 + (az + (bz - az) * t - z) ** 2 < (half + room) ** 2; }));
 
+  // What the map leaves blank along the water is grass: the park at the end of
+  // the drive, and the islands of Ontario Place.
+  const lawns = shapes(map.LAWNS), shore = points(map.SHORE, 5), from = shore.findIndex(([x, z]) => z > -1300), to = shore.findIndex(([x, z], i) => i > from && z > -340), park = shore.slice(from, to + 1);
+  lawns.push([...park, [-172, -319], [-128, -640], [30, -1280]], [[-440, -980], [-440, 60], [-300, 60], [-262, -200], [-300, -480], [-300, -980]]);
+
   const loop = frames.filter((_, i) => i % 3 === 0).map((f) => [f.pos.x, f.pos.z]);
   return {
     masses, names: map.NAMES, of: (home) => masses.filter((m) => m.home === home || m.id === home), streets, paths, gardiner, moles, skyline,
-    lawns: shapes(map.LAWNS), beds: shapes(map.BEDS), woods: shapes(map.WOODS), lots: shapes(map.LOTS), pitches: shapes(map.PITCHES), rails: shapes(map.RAILS), hedges: lines(map.HEDGES).map((l) => points(l, 10)),
-    shore: points(map.SHORE, 5), islet: points(map.ISLET, 5), trees: points(map.TREES, 5), lamps: points(map.LAMPS, 5), poles: points(map.POLES, 10),
+    lawns, beds: shapes(map.BEDS), woods: shapes(map.WOODS), lots: shapes(map.LOTS), pitches: shapes(map.PITCHES), rails: shapes(map.RAILS), hedges: lines(map.HEDGES).map((l) => points(l, 10)),
+    shore, islet: points(map.ISLET, 5), trees: points(map.TREES, 5), lamps: points(map.LAMPS, 5), poles: points(map.POLES, 10),
     loop, beside: lap.beside, bend: lap.bend, lap: lap.length, length: lap.length, near, take, built, onStreet, area: AREA,
   };
 }

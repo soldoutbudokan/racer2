@@ -25,7 +25,7 @@ import { makeSites } from '../trackside/site.js';
 import { makeCars } from '../trackside/vehicles.js';
 import { addTurbine, buildPaddock, buildPitRow, furnishGrounds, PIT } from './furniture.js';
 import { buildGardiner } from './gardiner.js';
-import { buildGates } from './gates.js';
+import { buildGates, carveNames } from './gates.js';
 import { plantGrounds } from './greenery.js';
 import { addExhibitionGround } from './ground.js';
 import { buildHall } from './hall.js';
@@ -54,7 +54,7 @@ export function addExhibition(group, frames, D, lap, theme) {
   const race = makeRandom('exhibition race'); buildPitRow(kit, sites.site, race); buildPaddock(kit, plan, sites.at, race); footprints.push(...sites.footprints);
   kit.taken = makeTaken(footprints);
   const keepOff = furnishGrounds(kit, plan, lap, D.armco), bay = addLake(group, plan), turbine = addTurbine(group), forest = plantGrounds(group, plan, D.armco, { keepOff, taken: kit.taken });
-  fabric.finish(group, 'town'); far.finish(group, 'far-town'); signs.finish(group); crowd.finish(); flags.finish(); cars.finish(); void gate;
+  fabric.finish(group, 'town'); far.finish(group, 'far-town'); signs.finish(group); crowd.finish(); flags.finish(); cars.finish(); carveNames(group, gate);
 
   group.userData.pitFootprints = footprints;
   // What stands where, for the checks in scripts/world-audit.mjs.
