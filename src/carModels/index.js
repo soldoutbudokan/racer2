@@ -17,6 +17,7 @@ import * as hatch from './hatch.js';
 import * as hypercar from './hypercar.js';
 import * as muscle from './muscle.js';
 import * as speedster from './speedster.js';
+import * as touring from './touring.js';
 
 /**
  * Each body module gives:
@@ -24,7 +25,7 @@ import * as speedster from './speedster.js';
  *   livery(ink, colours) its paintwork (livery.js)
  *   LOOK                 { colours: { second, third, dark }, wheel, flake, lift }
  */
-const ARCHETYPES = { gt, muscle, hatch, 'open-wheel': formula, roadster: speedster, supercar: hypercar };
+const ARCHETYPES = { gt, muscle, hatch, 'open-wheel': formula, roadster: speedster, supercar: hypercar, touring };
 export const ARCHETYPE_KEYS = Object.keys(ARCHETYPES);
 const known = (key) => (Object.hasOwn(ARCHETYPES, key) ? key : 'gt');
 

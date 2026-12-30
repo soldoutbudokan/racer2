@@ -1,6 +1,6 @@
 import { getCarSpec, peakPowerW } from './carSpecs.js';
 
-// The six cars. Ratings compare the packages with each other on the game's
+// The ten cars. Ratings compare the packages with each other on the game's
 // own measurements (scripts/car-balance-test.mjs runs the real physics and
 // checks the orderings below against it); they are not manufacturer claims.
 // The ids are stable so saved selections keep working.
@@ -30,6 +30,22 @@ export const CAR_CHOICES = Object.freeze([
     strength: 'A twin-turbo V12 near 780 hp and the slipperiest body: the only car that clears 300 km/h.',
     tradeoff: 'Lights up its rears in the low gears, and its mass tells on the brakes and in direction changes.',
     ratings: { acceleration: 10, speed: 10, handling: 6, braking: 7 } }),
+  choice({ id: 'touring', name: 'Touring Saloon', color: 0x23262e, colorName: 'Blue-black', role: 'Kerb hopper',
+    strength: 'A square 1,040 kg saloon with a four that sings to 9,500 rpm: rides the kerbs like road and forgives nearly everything.',
+    tradeoff: 'Around 380 hp, and a shape like a filing cabinet: it has to carry its speed.',
+    ratings: { acceleration: 7, speed: 6, handling: 9, braking: 8 } }),
+  choice({ id: 'prototype', name: 'Endurance Prototype', color: 0x14306e, colorName: 'Midnight blue', role: 'High-speed grip',
+    strength: 'A flat floor, a fin and 570 hp in 1,030 kg: the faster the corner, the better it holds.',
+    tradeoff: 'Slow corners show its length, and it wants nothing to do with grass.',
+    ratings: { acceleration: 9, speed: 8, handling: 9, braking: 9 } }),
+  choice({ id: 'flatsix', name: 'Flat-Six Coupe', color: 0xece7da, colorName: 'Chalk', role: 'Traction',
+    strength: 'The engine sits over the driven wheels: it digs in and fires out of slow corners.',
+    tradeoff: 'Lift off mid-corner and the tail comes round to see why.',
+    ratings: { acceleration: 8, speed: 7, handling: 7, braking: 7 } }),
+  choice({ id: 'drift', name: 'Drift Coupe', color: 0xd02670, colorName: 'Hot magenta', role: 'Sideways',
+    strength: 'Far more steering lock than anything else here and a big turbo six: holds a slide for as long as you dare.',
+    tradeoff: 'The rear lets go first, always, and sliding is not the quick way round.',
+    ratings: { acceleration: 8, speed: 8, handling: 6, braking: 7 } }),
 ]);
 
 const STORAGE_KEY = 'racer2.car';

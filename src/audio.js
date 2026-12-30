@@ -53,6 +53,10 @@ const ENGINES = {
   roadster:     { cylinders: 4,  halfOrder: 0.22, brightness: 1.22, level: 0.90, whine: 0.004 },  // flat four
   supercar:     { cylinders: 12, halfOrder: 0.06, brightness: 1.12, level: 0.94, whine: 0.018 },
   'open-wheel': { cylinders: 10, halfOrder: 0.05, brightness: 1.30, level: 0.90, whine: 0.020 },
+  touring:      { cylinders: 4,  halfOrder: 0.10, brightness: 1.32, level: 0.94, whine: 0.010 },  // high-revving four
+  prototype:    { cylinders: 6,  halfOrder: 0.08, brightness: 1.05, level: 0.95, whine: 0.034 },  // turbo V6 and hybrid whine
+  flatsix:      { cylinders: 6,  halfOrder: 0.26, brightness: 1.08, level: 0.98, whine: 0.006 },  // flat six
+  drift:        { cylinders: 6,  halfOrder: 0.14, brightness: 0.92, level: 1.00, whine: 0.026 },  // turbo straight six
 };
 
 // Parameter smoothing (s). Every per-frame value goes through setTargetAtTime

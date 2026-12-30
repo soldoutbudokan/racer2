@@ -8,10 +8,12 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
  */
 const FILES = {
   gt: new URL('./built/gt.car', import.meta.url),
+  hatch: new URL('./built/hatch.car', import.meta.url),
   muscle: new URL('./built/muscle.car', import.meta.url),
   'open-wheel': new URL('./built/open-wheel.car', import.meta.url),
   roadster: new URL('./built/roadster.car', import.meta.url),
   supercar: new URL('./built/supercar.car', import.meta.url),
+  touring: new URL('./built/touring.car', import.meta.url),
 };
 export const PACKED = Object.keys(FILES);
 

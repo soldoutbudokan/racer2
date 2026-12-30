@@ -220,6 +220,84 @@ export const CAR_SPECS = Object.freeze({
     maxSteer: 0.56, steerRate: 3.8, steerSlipMargin: 2.0,
     gripBalance: 1.02, yawInertia: 1.05,
   }),
+
+  // A two-and-a-half-litre four that lives at 9,000 rpm in a square little
+  // saloon: light on its feet and kind to its tyres, with less power than
+  // anything but the Speedster.
+  touring: profile('touring', {
+    wheelbase: 2.66, massKg: 1040, cgHeight: 0.52, trackWidth: 1.74, onboard: [1.40, 0.30],
+    chassisHalf: { x: 0.92, y: 0.34, z: 2.24 },
+    idleRpm: 1400, redlineRpm: 9500, shiftUpRpm: 9200, shiftDownRpm: 4600, shiftTime: 0.15,
+    torqueCurve: [[1400, 190], [3500, 270], [5500, 318], [7500, 322],
+      [8600, 300], [9500, 255]],
+    gears: [3.35, 2.45, 1.95, 1.62, 1.38, 1.18], finalDrive: 4.10,
+    engineInertia: 0.09, engineBrakeNm: 34,
+    cdA: 0.92, clA: 1.35, downforcePos: -0.20,
+    mu: { road: 1.58, kerb: 1.46, grass: 0.56, gravel: 0.50 },
+    surfaceDrag: { road: 0, kerb: 0, grass: 0.10, gravel: 0.17 },
+    scrubCoef: 0.31, loadSensitivity: 0.10, slipGripFloor: 0.90,
+    brakeFront: 54, brakeRear: 12,
+    maxSteer: 0.66, steerRate: 5.2, steerSlipMargin: 2.2,
+    gripBalance: 1.01, yawInertia: 0.92, angularDamping: 0.23,
+  }),
+
+  // A closed-cockpit endurance prototype: a long flat floor and a fin, so it
+  // needs speed to work, and a long wheelbase that takes its time turning in.
+  prototype: profile('prototype', {
+    wheelbase: 3.10, massKg: 1030, cgHeight: 0.42, trackWidth: 1.72, onboard: [1.12, 0.40],
+    chassisHalf: { x: 0.98, y: 0.26, z: 2.42 },
+    idleRpm: 1800, redlineRpm: 9000, shiftUpRpm: 8600, shiftDownRpm: 4300, shiftTime: 0.08,
+    torqueCurve: [[1800, 360], [3500, 480], [5000, 540], [6500, 545],
+      [7800, 515], [9000, 440]],
+    gears: [3.20, 2.35, 1.86, 1.53, 1.29, 1.10, 0.95], finalDrive: 3.45,
+    drivelineEff: 0.90,
+    engineInertia: 0.10, engineBrakeNm: 50,
+    cdA: 1.18, clA: 3.30, downforcePos: -0.16,
+    mu: { road: 1.44, kerb: 1.08, grass: 0.32, gravel: 0.28 },
+    surfaceDrag: { road: 0, kerb: 0, grass: 0.18, gravel: 0.28 },
+    scrubCoef: 0.36, loadSensitivity: 0.14, slipGripFloor: 0.82,
+    brakeFront: 62, brakeRear: 18,
+    maxSteer: 0.50, steerRate: 4.6, steerSlipMargin: 1.9,
+    gripBalance: 1.00, yawInertia: 1.10,
+  }),
+
+  // The engine hangs out behind the back axle. All that weight on the driven
+  // wheels fires it out of corners; on the way in the tail wants to lead.
+  flatsix: profile('flatsix', {
+    wheelbase: 2.36, massKg: 960, cgHeight: 0.50, trackWidth: 1.76, onboard: [1.38, 0.20],
+    chassisHalf: { x: 0.93, y: 0.32, z: 2.08 },
+    idleRpm: 1100, redlineRpm: 8200, shiftUpRpm: 7900, shiftDownRpm: 3700, shiftTime: 0.24,
+    torqueCurve: [[1100, 230], [3000, 320], [5000, 362], [6300, 372],
+      [7400, 348], [8200, 300]],
+    gears: [3.18, 2.20, 1.68, 1.34, 1.10], finalDrive: 3.90,
+    engineInertia: 0.12, engineBrakeNm: 40,
+    cdA: 0.88, clA: 1.05, downforcePos: -0.28,
+    mu: { road: 1.52, kerb: 1.32, grass: 0.58, gravel: 0.52 },
+    surfaceDrag: { road: 0, kerb: 0, grass: 0.09, gravel: 0.16 },
+    scrubCoef: 0.35, loadSensitivity: 0.12, slipGripFloor: 0.84,
+    brakeFront: 46, brakeRear: 24, handbrake: 58,
+    maxSteer: 0.64, steerRate: 5.0, steerSlipMargin: 2.3,
+    gripBalance: 0.96, yawInertia: 0.95, angularDamping: 0.21,
+  }),
+
+  // Built to go sideways: lock to spare, quick steering, a turbo six, and rear
+  // tyres that let go early and hold on once they have.
+  drift: profile('drift', {
+    wheelbase: 2.55, massKg: 1250, cgHeight: 0.50, trackWidth: 1.80, onboard: [1.32, 0.25],
+    chassisHalf: { x: 0.94, y: 0.31, z: 2.18 },
+    idleRpm: 1000, redlineRpm: 8000, shiftUpRpm: 7600, shiftDownRpm: 3400, shiftTime: 0.16,
+    torqueCurve: [[1000, 300], [2600, 480], [3800, 690], [5400, 720],
+      [6800, 660], [8000, 540]],
+    gears: [3.10, 2.15, 1.62, 1.28, 1.04, 0.88], finalDrive: 3.70,
+    engineInertia: 0.14, engineBrakeNm: 36,
+    cdA: 0.98, clA: 1.10, downforcePos: -0.12,
+    mu: { road: 1.42, kerb: 1.24, grass: 0.52, gravel: 0.46 },
+    surfaceDrag: { road: 0, kerb: 0, grass: 0.10, gravel: 0.18 },
+    scrubCoef: 0.24, loadSensitivity: 0.11, slipGripFloor: 0.93,
+    brakeFront: 54, brakeRear: 18, handbrake: 78,
+    maxSteer: 0.86, steerRate: 6.4, steerSlipMargin: 3.0,
+    gripBalance: 0.93, yawInertia: 0.96, angularDamping: 0.22,
+  }),
 });
 
 export function getCarSpec(id = 'gt') {
