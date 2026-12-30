@@ -10,6 +10,17 @@ const HOMES = ['971275703', '971275707', '971275705', '1550075048', '971664909',
 export const STADIUM = new Set(HOMES);
 const STEEL = 0xe4e6e4, CHARCOAL = 0x4a4d51, RED = 0xa81f2b, MID = [92, -480];
 
+/** Its outside: glass doors at the street, then sheet in panels of charcoal with a red one now and then, a rail between floors. */
+function clad(f, p, high, { from = 0, seed = 0 } = {}) {
+  const base = Math.min(high, from + 4.2), rows = [[from, base, 'doors']]; for (let y = base, k = 0; y < high - 0.6; k++) { const n = high - y < 9 ? high : y + 6.2; rows.push([y, n, 'ribs25', k]); y = n; }
+  for (let i = 0; i < p.length; i++) {
+    const a = p[i], b = p[(i + 1) % p.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(l / 7.5)), at = (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; if (l < 0.3) continue;
+    for (const [y0, y1, look, floor] of rows) for (let k = 0; k < n; k++) { const q0 = at(k / n), q1 = at((k + 1) / n), red = look === 'ribs25' && (k * 3 + i + seed + floor * 2) % 7 === 2; f.sheet([q0[0], y0, q0[1]], [q1[0], y0, q1[1]], [q1[0], y1, q1[1]], [q0[0], y1, q0[1]], look, { colour: look === 'doors' ? 0xc9cbca : red ? RED : (k + i + floor) % 3 ? CHARCOAL : 0x5b5f63, bay: 2.5, floor: 4.2 }); }
+    // Seams, and the rail that throws a line of shadow at each floor.
+    if (l > 4) { for (let k = 0; k <= n; k++) { const [x, z] = at(k / n); f.post(x, z, 0.17, from, high, 'metal', { colour: 0x33363a, sides: 4 }); } for (const [, y1] of rows) f.beam([a[0], y1 - 0.02, a[1]], [b[0], y1 - 0.02, b[1]], 0.36, 0.5, 0.36, 'metal', { colour: STEEL }); }
+  }
+}
+
 export function buildStadium(f, plan) {
   const own = plan.masses.filter((m) => STADIUM.has(m.home) || STADIUM.has(m.id));
   for (const m of own) {
@@ -18,7 +29,7 @@ export function buildStadium(f, plan) {
       // A block of seats: the roof's own fall is the way they face.
       const dx = Math.sin(m.fall), dz = Math.cos(m.fall), t = p.map(([x, z]) => x * dx + z * dz), lo = Math.min(...t), hi = Math.max(...t), foot = m.high - m.rise;
       f.lid(p, (x, z) => foot + m.rise * (hi - x * dx - z * dz) / (hi - lo), 'seats', { colour: RED });
-      f.walls(p, 0, Math.max(0.6, foot), 'concrete', {}); continue;
+      if (foot > 7) clad(f, p, foot, { seed: +m.id % 5 }); else f.walls(p, 0, Math.max(0.6, foot), 'concrete', {}); continue;
     }
     if (m.kind === 'roof') {
       // The roof tips up toward the pitch; under it the frames that carry it, and at its back the street front.
@@ -35,11 +46,11 @@ export function buildStadium(f, plan) {
       // Panels to the street: charcoal, some red, a concourse open between them.
       const wide = b.w - 6, bays = Math.round(wide / 9), z = back - out * 2.4; for (let k = 0; k < bays; k++) {
         const a = b.x0 + 3 + wide * k / bays, c = a + wide / bays - 0.05, red = k % 5 === 2 || k % 7 === 4, face = (y0, y1, look, colour, o = {}) => (out > 0 ? f.sheet([a, y0, z], [c, y0, z], [c, y1, z], [a, y1, z], look, { colour, ...o }) : f.sheet([c, y0, z], [a, y0, z], [a, y1, z], [c, y1, z], look, { colour, ...o }));
-        face(0, 4.4, 'lobby', 0xd9dbda, { bay: 3, floor: 4.4 }); face(4.4, 12.6, 'ribs25', red ? RED : CHARCOAL); face(12.6, 13.3, 'metal', STEEL); face(13.3, 16.2, 'gate', 0xd0d0cc, { bay: 4.5, floor: 2.9 }); face(16.2, 18, 'ribs25', CHARCOAL);
+        face(0, 4.4, 'doors', 0xd9dbda, { bay: 3, floor: 4.4 }); face(4.4, 12.6, 'ribs25', red ? RED : CHARCOAL); face(12.6, 13.3, 'metal', STEEL); face(13.3, 16.2, 'gate', 0xd0d0cc, { bay: 4.5, floor: 2.9 }); face(16.2, 18, 'ribs25', CHARCOAL);
       }
       continue;
     }
     if (m.outline || m.kind === 'grandstand' || m.id === '971664909') continue;
-    const high = m.high || 9; f.walls(p, m.low, high, high > 20 ? 'ribs25' : 'ribs25', { colour: high > 20 ? CHARCOAL : 0x6a6d70 }); f.lid(p, high, 'roof'); f.walls(inset(p, -0.1), Math.max(0, high - 1.1), high - 0.5, 'metal', { colour: RED });
+    const high = m.high || 9; if (high > 7) clad(f, p, high, { from: m.low, seed: +m.id % 7 }); else f.walls(p, m.low, high, 'ribs25', { colour: 0x6a6d70 }); f.lid(p, high, 'roof'); f.walls(inset(p, -0.1), Math.max(0, high - 1.1), high - 0.5, 'metal', { colour: RED });
   }
 }

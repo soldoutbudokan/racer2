@@ -90,7 +90,8 @@ export const LOOKS = {
   // factory sash of its older halls; and a hotel's pale panels.
   pavilion: { ...plain, hole: [1.15, 1.15, 1.5, 1.7], depth: 0.55, frame: 0.09, panes: [3, 7], wall: 0xcfc6b2, glass: 0x16241f, mirror: 0.08, joints: [1.25, 0.62], joint: 0.14, trim: 0x3f7f6f, dirt: 0.5, blinds: 0, lit: 0.05 },
   hall: { ...plain, hole: [0.045, 0.045, 0.045, 0.045], depth: 0.12, frame: 0.05, wall: 0xc9d2cd, rough: 0.4, glass: 0x0b332c, mirror: 0.2, trim: 0xa9b8b0, warp: 0.003, blinds: 0, lit: 0.1, dirt: 0.12, suite: 6 },
-  sash: { ...plain, hole: [0.55, 0.55, 1.5, 0.9], depth: 0.2, frame: 0.06, panes: [5, 4], wall: 0xb39a6c, rough: 0.93, joints: [0.225, 0.075], joint: 0.22, glass: 0x1c2726, mirror: 0.06, trim: 0x6a6f68, dirt: 0.7, blinds: 0, lit: 0.05 },
+  sash: { ...plain, hole: [0.55, 0.55, 1.5, 0.9], depth: 0.2, frame: 0.06, panes: [5, 4], wall: 0xaa977b, rough: 0.93, joints: [0.225, 0.075], joint: 0.22, glass: 0x1c2726, mirror: 0.06, trim: 0x6a6f68, dirt: 0.7, blinds: 0, lit: 0.05 },
+  doors: { ...plain, hole: [0.07, 0.07, 0.1, 0.3], depth: 0.24, frame: 0.06, panes: [2, 2], wall: 0xa9acaa, rough: 0.5, glass: 0x141d20, mirror: 0.12, trim: 0x5e6668, blinds: 0.12, lit: 0.12, suite: 4 },
   suites: { ...plain, hole: [0.85, 0.85, 0.62, 0.55], depth: 0.16, frame: 0.06, panes: [2, 1], wall: 0xc9c2b2, rough: 0.7, joints: [3.2, 3.2], joint: 0.16, glass: 0x1a262b, mirror: 0.13, trim: 0x3a4144, dirt: 0.35, blinds: 0.4 },
   // Toronto's flats: a deep pale rib to every bay and glass from floor to
   // floor, a slab's edge showing at each; and the same without the ribs.

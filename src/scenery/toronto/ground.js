@@ -43,6 +43,8 @@ function drawMap(frames, armco, plan) {
   for (let o = 0; o < kerb.length; o++) if (wall[o] < 1.2) { kerb[o] = Math.min(kerb[o], wall[o] - 0.9); if (wall[o] < 0.6) middle[o] = 99; }
   for (const { half, line } of plan.paths) along(line, half + 9, (o, d) => { path[o] = Math.min(path[o], d - half); });
   for (const edge of [...plan.lawns, ...plan.woods, ...plan.pitches]) inside(edge, 9, (o, d) => { lawn[o] = Math.max(lawn[o], d); });
+  // The pits stand on asphalt, whatever grows there the rest of the year.
+  inside(plan.paved, 9, (o, d) => { if (d > -0.5) lawn[o] = -8; else lawn[o] = Math.min(lawn[o], -d - 0.5); });
   for (let o = 0; o < kerb.length; o++) lawn[o] = Math.min(lawn[o], kerb[o] - 0.3, wall[o] - 1.9, path[o] - 0.05);
 
   const data = new Uint8Array(W * H * 4), byte = (v) => Math.max(0, Math.min(255, Math.round(v * 255)));

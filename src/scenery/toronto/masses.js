@@ -48,6 +48,7 @@ function plain(f, r, m, p) {
   }
   let look = 'render', colour = [0xe9e2d2, 0xd9cfbd, 0xefece4, 0xcfd4d2][Math.floor(r() * 4)], bay = 4, floor = 3.6;
   if (/glass/.test(stuff)) { look = m.high > 24 ? 'blue' : 'hall'; colour = 0xffffff; bay = 1.6; }
+  else if (/brick/.test(stuff) && high > 40) { look = 'balcony'; colour = /beige/.test(stuff) ? 0xf0e0cc : 0xd8b8a4; bay = 3.6; floor = 2.9; }
   else if (/brick/.test(stuff)) { look = /daa520|beige/.test(stuff) ? 'sash' : 'brick'; colour = /beige/.test(stuff) ? 0xe9d6bd : 0xffffff; bay = 5; floor = high > 7 && look === 'sash' ? 5 : 3.7; }
   else if (/stone|concrete/.test(stuff)) { look = 'stone'; colour = CREAM; }
   else if (m.kind === 'house' || m.kind === 'detached' || m.kind === 'semidetached_house' || (m.at.z > 300 && r() < 0.3) || m.at.x > 380) { look = 'brick'; colour = [0xffffff, 0xe6c8b4, 0xcfae9c, 0xf2ddc6][Math.floor(r() * 4)]; bay = 3.4; floor = 3.2; }
@@ -104,17 +105,17 @@ const BY = {
 
   /** The Better Living Centre, 1962: long flat slabs, blue-white panels, a dark band of glass. */
   [ID.living](f, r, m, p) {
-    const main = size(m) > 6000, high = main ? 11.6 : 6.4; f.walls(p, 0, main ? 3.6 : high - 1, main ? 'lobby' : 'smoke', { bay: 3.2, floor: main ? 3.6 : high - 1, colour: 0xe8ebea }); if (main) f.walls(p, 3.6, high - 0.9, 'concrete', { colour: 0xfdf8ec });
+    const main = size(m) > 6000, high = main ? 11.6 : 6.4; f.walls(p, 0, main ? 3.6 : high - 1, main ? 'doors' : 'smoke', { bay: 3.2, floor: main ? 3.6 : high - 1, colour: 0xe8ebea }); if (main) f.walls(p, 3.6, high - 0.9, 'concrete', { colour: 0xfdf8ec });
     const q = inset(p, -0.7); f.walls(q, high - (main ? 0.9 : 1), high, 'metal', { colour: 0xe9ebe8 }); f.lid(q, high - (main ? 0.9 : 1), 'plaster', { colour: 0xc9ccca, up: false }); rooftop(f, r, q, high, { edge: 0, boxes: main ? 8 : 0 });
     if (main) { const b = bounds(p), n = 16; for (let i = 0; i <= n; i++) f.box(b.x1 - 0.1, 0, b.z0 + b.d * i / n - 0.22, b.x1 + 0.55, high - 0.9, b.z0 + b.d * i / n + 0.22, 'plaster', { colour: 0xeceae2 }); }
   },
   [ID.queen](f, r, m, p) {
     if (/dome/.test(m.roof)) { f.walls(p, 0, 6.4, 'hall', { bay: 1.4, floor: 3.2 }); const b = bounds(p), R = b.w / 2, rows = []; for (let i = 0; i <= 6; i++) { const a = i / 6 * Math.PI / 2; rows.push(oval(b.x, b.z, R * 1.08 * Math.cos(a) + 0.02, R * 1.08 * Math.cos(a) + 0.02, 24)); } for (let i = 0; i < 6; i++) f.walls(rows[i], 6.4 + 3 * Math.sin(i / 6 * Math.PI / 2), 6.4 + 3 * Math.sin((i + 1) / 6 * Math.PI / 2), 'metal', { to: rows[i + 1], colour: 0xdfe3df }); return; }
-    const high = size(m) > 6000 ? 11 : size(m) > 2500 ? 9.4 : 5; f.walls(p, 0, 3.2, 'lobby', { bay: 3, floor: 3.2, colour: 0xf0eee6 }); f.walls(p, 3.2, high, 'concrete', { colour: 0xf4e7d2 }); const q = inset(p, -0.5); f.walls(q, high, high + 0.7, 'metal', { colour: 0x7f9aa0 }); f.lid(q, high, 'plaster', { colour: 0xcfccc2, up: false }); rooftop(f, r, q, high + 0.7, { edge: 0, boxes: 6 });
+    const high = size(m) > 6000 ? 11 : size(m) > 2500 ? 9.4 : 5; f.walls(p, 0, 3.2, 'doors', { bay: 3, floor: 3.2, colour: 0xf0eee6 }); f.walls(p, 3.2, high, 'concrete', { colour: 0xf6efe2 }); if (high > 6) for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.round(l / 6); if (n < 3) continue; const ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l; for (let k = 0; k <= n; k++) { const x = a[0] + ux * l * k / n, z = a[1] + uz * l * k / n; f.post(x, z, 0.42, 3.1, high, 'plaster', { colour: 0xece5d6, sides: 4 }); } } const q = inset(p, -0.5); f.walls(q, high, high + 0.7, 'metal', { colour: 0x7f9aa0 }); f.lid(q, high, 'plaster', { colour: 0xcfccc2, up: false }); rooftop(f, r, q, high + 0.7, { edge: 0, boxes: 6 });
   },
   /** The Food Building, 1954: glazed tile and a long clerestory. */
   [ID.food](f, r, m, p) {
-    const high = 10.2; f.walls(p, 0, 3.8, 'lobby', { bay: 3.4, floor: 3.8, colour: 0xf4f1e8, pier: 2, end: 0xe9e4d6 }); f.walls(p, 3.8, 7.6, 'ashlar', { colour: 0xe3eef0 }); f.walls(p, 7.6, high - 0.7, 'ribbon', { bay: 1.7, floor: high - 8.3, colour: 0xf4f1e8 }); const q = inset(p, -0.9); f.walls(q, high - 0.7, high, 'metal', { colour: 0xe4e2d9 }); f.lid(q, high - 0.7, 'plaster', { colour: 0xcfccc2, up: false }); rooftop(f, r, q, high, { edge: 0, boxes: 7 });
+    const high = 10.2; f.walls(p, 0, 3.8, 'doors', { bay: 3.4, floor: 3.8, colour: 0xf4f1e8, pier: 2, end: 0xe9e4d6 }); f.walls(p, 3.8, 7.6, 'ashlar', { colour: 0xe3eef0 }); f.walls(p, 7.6, high - 0.7, 'ribbon', { bay: 1.7, floor: high - 8.3, colour: 0xf4f1e8 }); const q = inset(p, -0.9); f.walls(q, high - 0.7, high, 'metal', { colour: 0xe4e2d9 }); f.lid(q, high - 0.7, 'plaster', { colour: 0xcfccc2, up: false }); rooftop(f, r, q, high, { edge: 0, boxes: 7 });
     f.lid(inset(p, -2.6), 3.75, 'plaster', { colour: 0xdedbd0, up: false }); f.walls(inset(p, -2.6), 3.75, 4.05, 'metal', { colour: 0xb9452f }); f.lid(inset(p, -2.6), 4.05, 'roof');
   },
   /** The Horse Palace, 1931: buff brick and stone, factory sash in bays, a stepped parapet over the doors. */

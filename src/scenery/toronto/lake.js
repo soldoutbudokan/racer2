@@ -10,6 +10,7 @@ import { addBoats } from '../city/boats.js';
 import { outline } from '../city/fabric.js';
 import { makeWaterMaterial } from '../city/water.js';
 import { makeRandom } from '../rng.js';
+import { makeGritTexture } from '../ground/textures.js';
 import { flatSheet } from './ground.js';
 
 const { oval } = outline;
@@ -18,8 +19,12 @@ const ROOM = [-1500, -1250, -196, 60], ISLAND = [[-2900, 260], [-1100, 300], [-8
 
 /** Boulders along a line, sizes and turns by chance, one draw for all of them. */
 function boulders(group, places, material) {
-  const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position, r = makeRandom('armour stone'), seen = new Map();
-  for (let i = 0; i < p.count; i++) { const key = [p.getX(i), p.getY(i), p.getZ(i)].map((v) => v.toFixed(3)).join(); if (!seen.has(key)) seen.set(key, 0.72 + r() * 0.42); const k = seen.get(key); p.setXYZ(i, Math.max(-0.74, Math.min(0.74, p.getX(i) * k)) * 1.25, Math.max(-0.6, Math.min(0.6, p.getY(i) * k)), Math.max(-0.7, Math.min(0.7, p.getZ(i) * k))); }
+  const g = new THREE.IcosahedronGeometry(1, 3), p = g.attributes.position, r = makeRandom('armour stone'), seen = new Map();
+  for (let i = 0; i < p.count; i++) { const key = [p.getX(i), p.getY(i), p.getZ(i)].map((v) => v.toFixed(3)).join(); if (!seen.has(key)) seen.set(key, 0.72 + r() * 0.42); const k = seen.get(key); void k; } 
+  // Quarried: a round cut by a dozen flat faces, then worn a little.
+  const cuts = Array.from({ length: 13 }, () => [new THREE.Vector3(r() - 0.5, (r() - 0.5) * 1.2, r() - 0.5).normalize(), 0.6 + r() * 0.24]), v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const key = [v.x, v.y, v.z].map((q) => q.toFixed(3)).join(); let far = 1; for (const [n, d] of cuts) { const t = v.dot(n); if (t > 0) far = Math.min(far, d / t); } v.multiplyScalar(far * (0.97 + 0.045 * seen.get(key))); p.setXYZ(i, v.x * 1.25, v.y * 0.86, v.z); }
+  for (let i = 0; i < 0; i++) { const k = 1; p.setXYZ(i, Math.max(-0.74, Math.min(0.74, p.getX(i) * k)) * 1.25, Math.max(-0.6, Math.min(0.6, p.getY(i) * k)), Math.max(-0.7, Math.min(0.7, p.getZ(i) * k))); }
   g.computeVertexNormals();
   // In stretches, so that what is out of sight is not drawn.
   const squares = new Map(); for (const q of places) { const key = `${Math.floor(q[0] / 260)},${Math.floor(q[2] / 260)}`; if (!squares.has(key)) squares.set(key, []); squares.get(key).push(q); }
@@ -47,12 +52,12 @@ export function addLake(group, plan) {
   for (const { shut, line } of plan.moles) {
     const half = 2.1, ends = shut ? [...line, line[0]] : line;
     if (shut) { raised(line, 0.55, slab, 'breakwater'); wall(walk(ends, 5), 'breakwater-side', [[0.55, stone], [-0.6, damp], [LEVEL - 0.3, weed]]); for (const [x, z, nx, nz] of walk(ends, 1.9)) for (let k = 0; k < 2; k++) { const o = (r() - 0.35) * 2.4; rocks.push([x + nx * o, -0.5 - o * 0.25 + r() * 0.5, z + nz * o, 0.75 + r() * 0.75]); } continue; }
-    const pts = walk(line, 3); if (pts.length < 2) continue; const left = pts.map(([x, z, nx, nz]) => [x + nx * half, z + nz * half]), right = pts.map(([x, z, nx, nz]) => [x - nx * half, z - nz * half]); raised([...left, ...right.reverse()], 0.75, slab, 'breakwater');
-    for (const [x, z, nx, nz] of walk(line, 1.7)) for (const e of [-1, 1]) for (let k = 0; k < 2; k++) { const o = half + (r() - 0.25) * 2.3; rocks.push([x + e * nx * o, 0.35 - (o - half) * 0.62 + r() * 0.4, z + e * nz * o, 0.8 + r() * 0.8]); }
+    const pts = walk(line, 3); if (pts.length < 2) continue; const left = pts.map(([x, z, nx, nz]) => [x + nx * half, z + nz * half]), right = pts.map(([x, z, nx, nz]) => [x - nx * half, z - nz * half]); raised([...left, ...right.reverse()], 0.45, slab, "breakwater");
+    for (const [x, z, nx, nz] of walk(line, 1.7)) for (const e of [-1, 1]) for (let k = 0; k < 2; k++) { const o = half + (r() - 0.25) * 2.3; rocks.push([x + e * nx * o, 0.02 - (o - half) * 0.62 + r() * 0.35, z + e * nz * o, 0.8 + r() * 0.8]); }
   }
   // Armour stone at the foot of the park shore, where the drive meets the lake.
   for (const [x, z, nx, nz] of walk(plan.shore, 1.6)) if (z < -560 && z > -1300 && x > -260) for (let k = 0; k < 2; k++) { const o = r() * 2.6 - 0.5; rocks.push([x + nx * o, -0.62 - o * 0.4 + r() * 0.3, z + nz * o, 0.5 + r() * 0.55]); }
-  boulders(group, rocks, new THREE.MeshStandardMaterial({ color: 0xa39d90, roughness: 0.95, envMapIntensity: 0.4, flatShading: true }));
+  boulders(group, rocks, new THREE.MeshStandardMaterial({ color: 0x8f8a7e, roughness: 0.95, envMapIntensity: 0.4, flatShading: true, bumpMap: makeGritTexture(), bumpScale: 1.4 }));
 
   // Boats: some at the piers, some under way outside.
   const berths = [], turn = 1.2; for (let k = 0; k < 12; k++) berths.push({ kind: r() < 0.5 ? 1 : 2, x: -322 - (k % 2) * 13 - r() * 2, z: -585 + Math.floor(k / 2) * 9.5, yaw: (k % 2 ? 1 : -1) * Math.PI / 2, size: 0.8 + r() * 0.3 });

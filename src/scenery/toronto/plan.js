@@ -60,6 +60,7 @@ export function planExhibition(frames, armco, lap) {
     masses, names: map.NAMES, of: (home) => masses.filter((m) => m.home === home || m.id === home), streets, paths, gardiner, moles, skyline,
     lawns, beds: shapes(map.BEDS), woods: shapes(map.WOODS), lots: shapes(map.LOTS), pitches: shapes(map.PITCHES), rails: shapes(map.RAILS), hedges: lines(map.HEDGES).map((l) => points(l, 10)),
     shore, islet: points(map.ISLET, 5), trees: points(map.TREES, 5), lamps: points(map.LAMPS, 5), poles: points(map.POLES, 10),
+    paved: [[-8, -246], [-8, -18], [-41, -18], [-41, -246]],
     loop, beside: lap.beside, bend: lap.bend, lap: lap.length, length: lap.length, near, take, built, onStreet, area: AREA,
   };
 }
