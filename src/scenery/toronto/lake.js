@@ -17,18 +17,27 @@ const { oval } = outline;
 export const LEVEL = -1.55, DOME = { x: -487, z: -667, r: 18.6 };
 const ROOM = [-1500, -1250, -196, 60], ISLAND = [[-2900, 260], [-1100, 300], [-850, 338], [-776, 500], [-560, 1600], [-700, 2900], [-2900, 2900]];
 
-/** Boulders along a line, sizes and turns by chance, one draw for all of them. */
-function boulders(group, places, material) {
-  const g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position, r = makeRandom('armour stone'), seen = new Map();
+/** One quarried stone. The random numbers restart, so every fineness is the same stone. */
+function stone(detail) {
+  const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, r = makeRandom('armour stone'), seen = new Map();
   for (let i = 0; i < p.count; i++) { const key = [p.getX(i), p.getY(i), p.getZ(i)].map((v) => v.toFixed(3)).join(); if (!seen.has(key)) seen.set(key, 0.72 + r() * 0.42); }
   // Quarried: a round cut by a dozen flat faces, then worn a little.
-  const cuts = Array.from({ length: 13 }, () => [new THREE.Vector3(r() - 0.5, (r() - 0.5) * 1.2, r() - 0.5).normalize(), 0.6 + r() * 0.24]), v = new THREE.Vector3();
+  const c = makeRandom('quarry'), cuts = Array.from({ length: 13 }, () => [new THREE.Vector3(c() - 0.5, (c() - 0.5) * 1.2, c() - 0.5).normalize(), 0.6 + c() * 0.24]), v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const key = [v.x, v.y, v.z].map((q) => q.toFixed(3)).join(); let far = 1; for (const [n, d] of cuts) { const t = v.dot(n); if (t > 0) far = Math.min(far, d / t); } v.multiplyScalar(far * (0.97 + 0.045 * seen.get(key))); p.setXYZ(i, v.x * 1.25, v.y * 0.86, v.z); }
   g.computeVertexNormals();
-  // In stretches, so that what is out of sight is not drawn.
-  const squares = new Map(); for (const q of places) { const key = `${Math.floor(q[0] / 260)},${Math.floor(q[2] / 260)}`; if (!squares.has(key)) squares.set(key, []); squares.get(key).push(q); }
+  return g;
+}
+
+/**
+ * Boulders along a line, sizes and turns by chance, one draw a stretch, so that
+ * what is out of sight is not drawn. There are thousands and most lie far from
+ * the road: a stretch is as fine as its distance from the lap lets anyone see.
+ */
+function boulders(group, places, material, away) {
+  const fine = [2, 1, 0].map(stone), r = makeRandom('boulders');
+  const squares = new Map(); for (const q of places) { const key = `${Math.floor(q[0] / 130)},${Math.floor(q[2] / 130)}`; if (!squares.has(key)) squares.set(key, []); squares.get(key).push(q); }
   const m = new THREE.Matrix4(), turn = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
-  for (const list of squares.values()) { const mesh = new THREE.InstancedMesh(g, material, list.length); list.forEach(([x, y, z, s], i) => { mesh.setMatrixAt(i, m.compose(new THREE.Vector3(x, y, z), turn.setFromEuler(e.set(r() * 0.7, r() * 6.28, r() * 0.7)), new THREE.Vector3(s * (0.8 + r() * 0.5), s * (0.7 + r() * 0.4), s))); const k = 0.8 + r() * 0.4, warm = r() * 0.08; mesh.setColorAt(i, c.setRGB(k * (1 + warm), k, k * (1 - warm))); }); mesh.name = 'armour-stone'; mesh.receiveShadow = true; mesh.computeBoundingSphere(); group.add(mesh); }
+  for (const list of squares.values()) { const off = Math.min(...list.map((q) => away(q[0], q[2]))), g = fine[off < 45 ? 0 : off < 150 ? 1 : 2], mesh = new THREE.InstancedMesh(g, material, list.length); list.forEach(([x, y, z, s], i) => { mesh.setMatrixAt(i, m.compose(new THREE.Vector3(x, y, z), turn.setFromEuler(e.set(r() * 0.7, r() * 6.28, r() * 0.7)), new THREE.Vector3(s * (0.8 + r() * 0.5), s * (0.7 + r() * 0.4), s))); const k = 0.8 + r() * 0.4, warm = r() * 0.08; mesh.setColorAt(i, c.setRGB(k * (1 + warm), k, k * (1 - warm))); }); mesh.name = 'armour-stone'; mesh.receiveShadow = true; mesh.computeBoundingSphere(); group.add(mesh); }
 }
 
 export function addLake(group, plan) {
@@ -56,7 +65,7 @@ export function addLake(group, plan) {
   }
   // Armour stone at the foot of the park shore, where the drive meets the lake.
   for (const [x, z, nx, nz] of walk(plan.shore, 1.6)) if (z < -560 && z > -1300 && x > -260) for (let k = 0; k < 2; k++) { const o = r() * 2.6 - 0.5; rocks.push([x + nx * o, -0.62 - o * 0.4 + r() * 0.3, z + nz * o, 0.5 + r() * 0.55]); }
-  boulders(group, rocks, new THREE.MeshStandardMaterial({ color: 0x8f8a7e, roughness: 0.95, envMapIntensity: 0.4, flatShading: true, bumpMap: makeGritTexture(), bumpScale: 1.4 }));
+  boulders(group, rocks, new THREE.MeshStandardMaterial({ color: 0x8f8a7e, roughness: 0.95, envMapIntensity: 0.4, flatShading: true, bumpMap: makeGritTexture(), bumpScale: 1.4 }), (x, z) => Math.min(...plan.loop.map(([a, b]) => Math.hypot(a - x, b - z))));
 
   // Boats: some at the piers, some under way outside.
   const berths = [], turn = 1.2; for (let k = 0; k < 12; k++) berths.push({ kind: r() < 0.5 ? 1 : 2, x: -322 - (k % 2) * 13 - r() * 2, z: -585 + Math.floor(k / 2) * 9.5, yaw: (k % 2 ? 1 : -1) * Math.PI / 2, size: 0.8 + r() * 0.3 });
