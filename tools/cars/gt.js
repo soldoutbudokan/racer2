@@ -3,6 +3,7 @@ import { FINISH, mesh } from '../../src/carModels/kit.js';
 import { cockpit, diffuser, exhaust, ring, Shell, slats } from '../../src/carModels/shell.js';
 import { fitWiper } from '../../src/carModels/wetSkin.js';
 import { outline, panels, Solid } from './kernel.js';
+import { facing } from './common.js';
 import { asSkin, bodywork, glaze } from './body.js';
 
 // A front-engined GT3 coupe: long bonnet, cabin well back, wings widened into boxes.
@@ -69,6 +70,7 @@ export const REAR = {
   mesh: outline([[-0.66, 0.135, 0.03], [0.66, 0.135, 0.03], [0.74, -0.02, 0.04], [-0.74, -0.02, 0.04]]),
 };
 
+const LAMP = facing(FRONT.lamp, base, [0.40, 0.60, 0.80]);
 const solid = new Solid(base);
 const within = (o, u, v, deep) => (x, y, z, b) => Math.max(-(b + deep), o.distance(u(x, y, z), v(x, y, z)));
 const X = (x) => x, Y = (x, y) => y, Zc = (x, y, z) => z;
@@ -80,10 +82,10 @@ solid.open('frame', within(ABOVE.rearScreen, X, Zc, 0.047), { k: 0.004, lip: -0.
 const front = [-1.2, 1.2, -0.4, 0.45, 1.5, 2.6], rear = [-1.2, 1.2, -0.4, 0.7, -2.6, -1.8];
 solid.open('mouth', (x, y, z) => Math.max(FRONT.mouth.distance(x, y), 2.10 - z), { box: front, k: 0.022, lip: 0.012 });
 solid.open('duct', (x, y, z) => Math.max(FRONT.duct.distance(x, y), 1.98 - z), { box: front, k: 0.018, lip: 0.012 });
-solid.open('bowl', within(FRONT.lamp, X, Y, 0.085), { box: front, k: 0.005, lip: -0.004 });
+solid.open('bowl', LAMP.sunk(0.085), { box: front, k: 0.005, lip: -0.004 });
 solid.open('vent', within(ABOVE.vent, X, Zc, 0.10), { box: [0, 0.7, 0.2, 0.6, 1, 1.8], k: 0.012 });
 solid.open('lampR', (x, y, z) => Math.max(REAR.lamp.distance(x, y), z + tailAt(x, y) - 0.045), { box: rear, k: 0.005, lip: -0.004 });
-solid.open('mesh', (x, y, z) => Math.max(REAR.mesh.distance(x, y), z + tailAt(x, y) - 0.06), { box: rear, k: 0.010 });
+solid.open('mesh', (x, y, z) => Math.max(REAR.mesh.distance(x, y), z + tailAt(x, y) - 0.06), { box: rear, k: 0.010, lip: -0.004 });
 for (const hub of [AXLE, -AXLE]) solid.open('well', (x, y, z) => Math.max(cut(Math.hypot(z - hub, y > 0 ? y : y * 0.75) - ARCH, 0.62 - x, 0.03), y - top(x, z) + 0.025), { k: 0.010, lip: 0.010, box: [0.5, 1.3, -0.5, 0.6, hub - 0.6, hub + 0.6] });
 // Air let out behind the front wheels, and taken in ahead of the rear ones.
 solid.open('gill', (x, y, z) => Math.max(block(x - 1.0, y - 0.05, z - 0.855, 0.14, 0.20 - 0.12 * (z - 0.855), 0.075, 0.02), 0.885 - x), { k: 0.014, box: [0.8, 1.2, -0.3, 0.45, 0.6, 1.05] });
@@ -96,7 +98,7 @@ export async function build(car = new Shell()) {
   const screen = await glaze(car, base, (x, y, z) => (z > -0.1 ? FRONT.screen.distance(x, y) : 1), [0, 0.8, 0.4, 0.95, -0.1, 1.2], 0.42);
   for (const n of ['door', 'quarter']) await glaze(car, base, (x, y, z) => (x > 0.3 ? SIDE[n].distance(z, y) : 1), [0, 0.95, 0.4, 0.95, -1.3, 0.7], 0.5);
   await glaze(car, base, (x, y, z) => (y > 0.4 ? ABOVE.rearScreen.distance(x, z) : 1), [0, 0.7, 0.45, 0.95, -1.8, -0.6], 0.4);
-  await glaze(car, base, (x, y, z) => (z > 1.5 ? FRONT.lamp.distance(x, y) : 1), [0, 1.2, 0, 0.45, 1.4, 2.5], 0.12);
+  await glaze(car, base, (x, y, z) => (z > 1.5 ? LAMP.distance(x, y, z) : 1), [0, 1.2, 0, 0.45, 1.4, 2.5], 0.12);
   await glaze(car, base, (x, y, z) => (z < -1.8 ? REAR.lamp.distance(x, y) : 1), [0, 1.2, 0.25, 0.6, -2.5, -1.8], 0.35);
 
   // Splitter, dive planes, skirts.

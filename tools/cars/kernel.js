@@ -161,8 +161,8 @@ export function mesh(solid, box, h, { half = true, steep = 2.6, blocks = null } 
     if (half && P[i * 3] === 0) p[0] = 0;
     P[i * 3] = p[0]; P[i * 3 + 1] = p[1]; P[i * 3 + 2] = p[2];
   }
-  if (zoned) index = part(P, index, solid, f, grad, e);
-  return finish(P, index, solid, grad, { half, h });
+  let sides = null; if (zoned) [index, sides] = part(P, index, solid, f, grad, e);
+  return finish(P, index, solid, grad, { half, h, sides });
 }
 
 /** Cut the triangles that lie across the line between skin and lining along that line. */
@@ -188,7 +188,9 @@ function part(P, index, solid, f, grad, e) {
     const k = m.findIndex((q) => (q > 0) === (up === 1)), a = v[k], b = v[(k + 1) % 3], c = v[(k + 2) % 3], r = split(a, b), s = split(a, c);
     out.push(a, r, s, r, b, c, r, c, s);
   }
-  return out;
+  // Which side of it each one is on: -1 skin, 1 lining, 0 can't tell.
+  const sides = new Int8Array(out.length / 3); for (let t = 0; t < sides.length; t++) { let far = 0; for (let k = 0; k < 3; k++) { const m = at(out[t * 3 + k]); if (Math.abs(m) > Math.abs(far)) far = m; } sides[t] = Math.sign(far); }
+  return [out, sides];
 }
 
 /** How many blocks of cells deep mesh() would go: what there is to share out between workers. */
@@ -213,7 +215,7 @@ export function weld(list) {
 }
 
 /** Normals taken a hair inside each triangle, so that they part along creases; corners there are doubled. */
-function finish(P, index, solid, grad, { half, h }) {
+function finish(P, index, solid, grad, { half, h, sides }) {
   const position = [], normal = [], out = [], zone = [], known = new Map();
   const zoneOf = solid.zone ?? (() => [0, 0]);
   for (let t = 0; t < index.length; t += 3) {
@@ -222,7 +224,7 @@ function finish(P, index, solid, grad, { half, h }) {
     const u = [0, 1, 2].map((a) => v[1][a] - v[0][a]), w = [0, 1, 2].map((a) => v[2][a] - v[0][a]);
     const fn = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], area = Math.hypot(...fn);
     if (area < 1e-10) continue;
-    const z = zoneOf(...m)[0];
+    const side = sides ? sides[t / 3] : 0, z = side < 0 ? 0 : zoneOf(...m)[0] || (side > 0 ? Math.max(...v.map((p) => zoneOf(...p)[0])) : 0);
     const tri = v.map((p, q) => {
       const s = p.map((a, c) => mix(a, m[c], 0.25)); let k = grad(...s);
       if ((k[0] * fn[0] + k[1] * fn[1] + k[2] * fn[2]) / area < 0.3) k = fn.map((a) => a / area);

@@ -63,13 +63,14 @@ function bodyOf(key) {
   return body;
 }
 
-/** What a livery needs to know of the body it goes on: the outlines of its openings, and how high it is at (x, z). */
-function shapeOf({ paths, rows, wide, long, heights }) {
-  const height = (x, z) => {
-    const a = Math.min(Math.abs(x) / wide, 1) * (rows[0] - 1), b = Math.max(0, Math.min(1, (z / long + 1) / 2)) * (rows[1] - 1), i = Math.min(a | 0, rows[0] - 2), j = Math.min(b | 0, rows[1] - 2), s = a - i, t = b - j, at = (p, q) => heights[q * rows[0] + p] / 1000;
+/** What a livery needs to know of the body it goes on: the outlines of its openings, how high it is at (x, z) and how far forward it comes at (x, y). */
+function shapeOf({ paths, rows, wide, long, heights, fronts }) {
+  const grid = (list, n, m, a, b) => {
+    const p = Math.max(0, Math.min(1, a)) * (n - 1), q = Math.max(0, Math.min(1, b)) * (m - 1), i = Math.min(p | 0, n - 2), j = Math.min(q | 0, m - 2), s = p - i, t = q - j, at = (u, v) => list[v * n + u] / 1000;
     return (at(i, j) * (1 - s) + at(i + 1, j) * s) * (1 - t) + (at(i, j + 1) * (1 - s) + at(i + 1, j + 1) * s) * t;
   };
-  return { paths, height };
+  const height = (x, z) => grid(heights, rows[0], rows[1], Math.abs(x) / wide, (z / long + 1) / 2), reach = (x, y) => grid(fronts, 24, 27, Math.abs(x) / wide, (y + 0.42) / 1.04);
+  return { paths, height, reach };
 }
 
 /** Far off a car is drawn with fewer triangles: as few as stray less than two thirds of a pixel. */
