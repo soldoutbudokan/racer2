@@ -727,7 +727,7 @@ export const TRACKS = [
       kerbs: true, gravel: true, skid: true,
       pit: true, catchFence: true, grandstands: true, sponsors: true,
       tyreWalls: [0xc8781e, 0xdad8d0], brakeMarkers: true,
-      trees: { type: 'autumn', count: 17000, band: [21, 620] },
+      trees: { type: 'autumn', count: 22000, band: [19.5, 560] },
       autumn: true,            // turned leaves, on the trees and off them (scenery/autumn.js)
       mountains: 'hills',
       marshals: true,

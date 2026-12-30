@@ -88,7 +88,7 @@ export function scatterTrees(group, frames, { type = 'broadleaf', count = 600, b
   const named = (name) => species.findIndex((s) => s.name === name);
 
   // A wood turns unevenly: whole stands ahead of others, and no two trees alike.
-  const turned = (kind, x, z, b) => turnedTint(species[kind].name, Math.min(0.999, Math.max(0, fractalNoise(x / 60, z / 60, 2) * 0.55 + rand() * 0.45)), Math.min(1, 0.52 + 0.7 * fractalNoise(x / 95 + 40, z / 95, 2) * (0.6 + 0.8 * rand())), b);
+  const turned = (kind, x, z, b) => turnedTint(species[kind].name, Math.min(0.999, Math.max(0, fractalNoise(x / 60, z / 60, 2) * 0.55 + rand() * 0.45)), Math.min(1, 0.6 + 0.8 * fractalNoise(x / 95 + 40, z / 95, 2) * (0.6 + 0.8 * rand())), b);
   const sites = [], normal = new THREE.Vector3();
   function stand(x, z, kind, { size, tint, crowd = 0 }) {
     const under = species[kind].under, d = fromTrack(x, z), y = terrain ? terrain.height(x, z) : 0;

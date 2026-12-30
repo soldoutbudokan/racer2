@@ -189,8 +189,8 @@ float landGrown = 1.0, landLit = 1.0, sidelong = 0.0, landPool = 0.0;
 
 	${litter ? /* glsl */`
 	// Under the trees they lie deep, on the grass here and there, and the wind sweeps them up against the barrier.
-	float lie = clamp( 0.05 + 0.30 * smoothstep( 0.40, 0.72, field.b * 0.6 + drift.b * 0.4 ) + 1.1 * smoothstep( 0.25, 0.85, at.b ) * step( 1.0, at.r ) + 0.75 * exp( - abs( at.a + 0.25 ) * 1.6 ) * ( 0.4 + field.a ) + 0.30 * smoothstep( 0.0, 5.0, at.a ), 0.0, 0.94 ) * ( 1.0 - stones * 0.75 );
-	vec4 leaves = fallen( p, lie, max( length( dFdx( p ) ), length( dFdy( p ) ) ) );
+	float lie = clamp( 0.10 + 0.55 * smoothstep( 0.36, 0.66, field.b * 0.6 + drift.b * 0.4 ) + 1.1 * smoothstep( 0.25, 0.85, at.b ) * step( 1.0, at.r ) + 0.95 * exp( - abs( at.a + 0.25 ) * 1.1 ) * ( 0.4 + field.a ) + 0.30 * smoothstep( 0.0, 5.0, at.a ), 0.0, 0.94 ) * ( 1.0 - stones * 0.75 );
+	vec4 leaves = fallen( p, lie, sqrt( length( dFdx( p ) ) * length( dFdy( p ) ) ) );
 	colour = mix( colour, leaves.rgb, leaves.a ); earth = max( earth, leaves.a * 0.8 );` : ''}
 	// Close in under the barrier it is dark, and nothing keeps it clear.
 	diffuseColor.rgb *= colour * ( 1.0 - 0.42 * exp( - abs( at.a + 0.06 ) * 7.0 ) );
