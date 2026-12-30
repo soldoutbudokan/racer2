@@ -25,16 +25,29 @@ for s in (1, -1):
     for z in (meta.get('axle', 1.375), -meta.get('rearAxle', meta.get('axle', 1.375))):
         bpy.ops.mesh.primitive_cylinder_add(radius=0.355, depth=0.26, vertices=48, location=(s * half, -z, 0), rotation=(0, math.pi / 2, 0))
 bpy.ops.mesh.primitive_plane_add(size=30, location=(0, 0, -0.36))
+
+def probes(p, n, idx):
+    """A little triangle 1 mm above each of the skin's, its corners up to 14 mm in from the real ones: a corner that
+    lies hidden under a trim strip, or on the brink of an opening, would darken all that is stretched from it."""
+    t = idx.reshape(-1, 3); q, m = p[t], n[t]; mid = q.mean(1, keepdims=True); d = np.linalg.norm(mid - q, axis=2, keepdims=True)
+    k = np.minimum(0.6, 0.014 / np.maximum(d, 1e-6)); at = q + (mid - q) * k; way = m + (m.mean(1, keepdims=True) - m) * k
+    way /= np.maximum(np.linalg.norm(way, axis=2, keepdims=True), 1e-6); area = np.linalg.norm(np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]), axis=1)
+    return (at + way * 0.001).reshape(-1, 3).astype(np.float32), way.reshape(-1, 3).astype(np.float32), np.repeat(np.minimum(area, 0.002) + 1e-9, 3)
 out = []
-for g in meta['groups']:
-    o = objects[g]
+for g, G in meta['groups'].items():
+    v = np.ones(G['count'], np.float32)
     if g in ('paint', 'kit'):
+        f = lambda k: np.frombuffer(raw, np.float32, G['count'] * 3, G['arrays'][k][0]).reshape(-1, 3)
+        idx = np.frombuffer(raw, np.uint32, G['triangles'] * 3, G['index']).astype(np.int32); p, n, w = probes(f('position'), f('normal'), idx)
+        o = add(g + '-probe', p, n, np.arange(len(p), dtype=np.int32))
+        o.visible_diffuse = o.visible_shadow = o.visible_glossy = o.visible_transmission = False
         a = o.data.color_attributes.new('shade', 'FLOAT_COLOR', 'POINT'); o.data.color_attributes.active_color = a
         for q in bpy.data.objects: q.select_set(q == o)
         bpy.context.view_layer.objects.active = o
         bpy.ops.object.bake(type='AO', target='VERTEX_COLORS')
-        c = np.empty(len(a.data) * 4, np.float32); a.data.foreach_get('color', c); v = c[::4]
-    else: v = np.ones(meta['groups'][g]['count'], np.float32)
-    out.append(v.astype(np.float32)); print(g, 'shade', v.min().round(3), v.mean().round(3), v.max().round(3))
+        c = np.empty(len(a.data) * 4, np.float32); a.data.foreach_get('color', c)
+        total, weight = np.zeros(G['count']), np.zeros(G['count']); np.add.at(total, idx, c[::4] * w); np.add.at(weight, idx, w)
+        v = np.where(weight > 0, total / np.maximum(weight, 1e-12), 1).astype(np.float32); bpy.data.objects.remove(o)
+    out.append(v); print(g, 'shade', v.min().round(3), v.mean().round(3), v.max().round(3))
 open(src[:-5] + '.shade', 'wb').write(np.concatenate(out).tobytes())
 if len(sys.argv) > 3: bpy.ops.wm.save_as_mainfile(filepath=sys.argv[3])
