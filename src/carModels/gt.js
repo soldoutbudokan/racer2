@@ -24,7 +24,7 @@ export function livery(ink, { base, second, third, dark }, { height, paths }) {
   });
   ink.top((pen) => {
     both(pen, (m, s) => {
-      pen.fill(m([[0.0, 2.5], [0.15, 2.5], [0.15, 2.25], [0.09, 0.7], [0.0, 0.7]]), second).fill(m([[0.18, 2.5], [0.21, 2.5], [0.21, 2.25], [0.135, 0.7], [0.115, 0.7], [0.18, 2.25]]), third);
+      pen.fill(m([[0.0, 2.17], [0.15, 2.17], [0.15, 2.16], [0.09, 0.7], [0.0, 0.7]]), second).fill(m([[0.18, 2.17], [0.21, 2.17], [0.21, 2.16], [0.135, 0.7], [0.115, 0.7], [0.18, 2.16]]), third);
       pen.gap(m([[0.0, 2.10], [0.42, 2.06], [0.60, 1.86], [0.70, 1.3], [0.74, 0.76]])).gap(m([[0.0, -1.68], [0.48, -1.66], [0.60, -1.80], [0.66, -2.22]]));
       for (let i = 0; i < 5; i++) pen.fill(m([[0.80, 1.60 - i * 0.075], [1.0, 1.56 - i * 0.075], [1.0, 1.525 - i * 0.075], [0.80, 1.565 - i * 0.075]]), dark);
       pen.disc([0.50 * s, 1.95], 0.016, '#b9bcc0').disc([0.62 * s, 0.86], 0.016, '#b9bcc0');
@@ -33,7 +33,7 @@ export function livery(ink, { base, second, third, dark }, { height, paths }) {
     pen.fill([[-0.76, 0.60], ...Array.from({ length: 33 }, (_, i) => { const x = -0.76 + i * 0.0475; return [x, 1.005 - 0.44 * x * x - 0.08 * x ** 6]; }), [0.76, 0.60]], dark);
     pen.fill([[-0.60, 0.30], [0.60, 0.30], [0.58, 0.06], [-0.58, 0.06]], dark).text('VORTEX', [0, 0.155], 0.062, '#f4f3ee', { angle: -90, italic: true });
     pen.text('17', [0, -0.36], 0.34, second, { angle: 90, squeeze: 0.9, italic: true });
-    pen.text('17', [0.60, 1.62], 0.15, second, { angle: -90, squeeze: 0.9, italic: true }).text('VELOCE', [0, -1.92], 0.10, '#f4f3ee', { angle: 90, italic: true });
+    pen.text('17', [0.60, 1.62], 0.15, second, { angle: -90, squeeze: 0.9, italic: true });
   });
   ink.front((pen) => {
     pen.fill([[-0.76, 0.62], [0.76, 0.62], [0.76, 0.445], [-0.76, 0.445]], dark);

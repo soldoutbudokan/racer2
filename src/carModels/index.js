@@ -5,7 +5,6 @@ import { CAR_ORDER } from '../rain/shared.js';
 import { buildContactShadow } from './contactShadow.js';
 import { carPlace, glassMaterial, headlampMaterial, kitMaterial, paintMaterial, taillampMaterial } from './lacquer.js';
 import { paintLivery } from './livery.js';
-import { appendShadowCaster, castAsWhole } from './shadowCaster.js';
 import { thin } from '../scenery/thin.js';
 import { buildWheel } from './wheels.js';
 import { packedCar } from './packed.js';
@@ -23,9 +22,8 @@ import * as speedster from './speedster.js';
 import * as touring from './touring.js';
 
 /**
- * Each body module gives:
- *   build()              its Shell (shell.js): paint, parts, glass and lamps
- *   livery(ink, colours) its paintwork (livery.js)
+ * Bodies are modelled in tools/cars and fetched (packed.js). Each module here gives:
+ *   livery(ink, colours, shape) its paintwork (livery.js)
  *   LOOK                 { colours: { second, third, dark }, wheel, flake, lift }
  */
 const ARCHETYPES = { gt, muscle, hatch, 'open-wheel': formula, roadster: speedster, supercar: hypercar, touring, prototype, flatsix, drift };
@@ -37,32 +35,14 @@ const known = (key) => (Object.hasOwn(ARCHETYPES, key) ? key : 'gt');
 // ride `lift` higher than that: a rally car on gravel springs shows daylight
 // above its tyres.
 
-const INSIDE_SEEN_M = 40;        // m, through a lens of 60 degrees
-
 // The geometry of a body is the same for every car of its kind: made once.
 const bodies = new Map();
 function bodyOf(key) {
   if (bodies.has(key)) return bodies.get(key);
   const packed = packedCar(key);
-  if (packed) {
-    const { groups, block, lamps, wiper, half, middle, axles, track } = packed;
-    const body = { parts: Object.fromEntries(Object.entries(groups).map(([name, g]) => [name, g.geometry])), levels: Object.fromEntries(Object.entries(groups).map(([name, g]) => [name, g.ranges])), lods: packed.lods, shape: shapeOf(packed.shape), block, lamps, wiper, outside: Infinity, half, middle, axles, track };
-    bodies.set(key, body);
-    return body;
-  }
-  const shell = ARCHETYPES[key].build(), spec = getCarSpec(key), { paint, kit, glass, head, tail, lamps } = shell;
-  const parts = Object.fromEntries(Object.entries({ paint, kit, glass, head, tail }).filter(([, m]) => m.count).map(([name, m]) => [name, m.geometry()]));
-  const x = (spec.trackWidth ?? 1.72) / 2, z = spec.wheelbase / 2, lift = ARCHETYPES[key].LOOK.lift ?? 0;
-  parts.paint.computeBoundingBox();
-  // From the floor to the tops of the tyres and from bumper to bumper. A
-  // single-seater is all gaps, and shows them.
-  const box = parts.paint.boundingBox.clone(), wide = Math.min(box.max.x, -box.min.x, x + 0.10) - 0.06;
-  const core = key === 'open-wheel' ? null : [[-wide, -0.25 - lift, box.min.z + 0.07], [wide, 0.10, box.max.z - 0.12]];
-  appendShadowCaster(parts.paint, [paint, { position: glass.position, index: glass.index, until: shell.glazedTo }, { position: kit.position, index: kit.index, until: shell.outside }], [[x, -lift, z], [-x, -lift, z], [x, -lift, -z], [-x, -lift, -z]], core);
-  const half = [Math.max(box.max.x, -box.min.x), (box.max.z - box.min.z) / 2], middle = (box.max.z + box.min.z) / 2;
-  // The bodywork as a box, for what sits close behind or under it.
-  const block = core && [wide, box.min.z + 0.04, box.max.z - 0.14, 0.34];
-  const body = { parts, block, lamps, wiper: shell.wiper, outside: shell.glass.count ? shell.outside : Infinity, half, middle, axles: [z - middle, z + middle], track: x };
+  if (!packed) throw new Error(`${key}: loadCars() first`);
+  const { groups, lods, block, lamps, wiper, half, middle, axles, track } = packed, each = (fn) => Object.fromEntries(Object.entries(groups).map(([name, g]) => [name, fn(g)]));
+  const body = { parts: each((g) => g.geometry), levels: each((g) => g.ranges), lods, shape: shapeOf(packed.shape), block, lamps, wiper, half, middle, axles, track };
   bodies.set(key, body);
   return body;
 }
@@ -94,7 +74,7 @@ function coarsen(meshes, { levels, lods }) {
 }
 
 // Liveries are kept too, the few used last: a sheet is some 20 MB on the GPU.
-const sheets = new Map(), KEEP = 6;
+const sheets = new Map(), KEEP = ARCHETYPE_KEYS.length;
 function sheetOf(key, color, size) {
   const id = `${key} ${color} ${size}`, { livery, LOOK } = ARCHETYPES[key];
   let sheet = sheets.get(id);
@@ -136,12 +116,7 @@ export function buildVisualCar(archetypeKey = 'gt', bodyColor = 0xc8161d, { hubL
     body.add(mesh);
   }
   if (meshes.glass) meshes.glass.renderOrder = CAR_ORDER + 0.1;   // over the lamps behind it
-  // Far off, what is behind the dark glass is not worth its triangles.
-  if (Number.isFinite(made.outside)) meshes.kit.onBeforeRender = (renderer, scene, camera) => {
-    const e = meshes.kit.matrixWorld.elements, c = camera.matrixWorld.elements;
-    meshes.kit.geometry.setDrawRange(0, Math.hypot(e[12] - c[12], e[13] - c[13], e[14] - c[14]) * camera.fov > INSIDE_SEEN_M * 60 ? made.outside : Infinity);
-  };
-  if (made.levels) coarsen(meshes, made); else castAsWhole(meshes.paint);
+  coarsen(meshes, made);
 
   const shadow = buildContactShadow(made);
   shadow.geometry.translate(0, 0, made.middle);

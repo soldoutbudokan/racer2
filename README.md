@@ -24,8 +24,9 @@ Then open the URL Vite prints (defaults to <http://localhost:5173>).
 
 ## Graphics
 
-Nothing is downloaded: every car, tree, cloud, shop sign and texture is worked
-out in code when the page loads.
+No outside assets: every tree, cloud, shop sign and texture is worked out in
+code when the page loads. The ten car bodies are modelled by code too, ahead of
+time, and come with the game as files of 130 to 420 kB each (`tools/cars`).
 
 **Weather**, dry or rain, is a choice under the circuit maps in the menu and is
 remembered. Rain changes what you see, not how the cars grip.
@@ -94,7 +95,7 @@ television cameras that stand beside the track and follow it round the lap.
 
 ## Modes & driving aids
 
-Choose from **six cars**, each with its own body, colour, sound and driving
+Choose from **ten cars**, each with its own body, colour, sound and driving
 setup. The showroom compares acceleration, top speed, handling and braking,
 and explains both the strength and the cost of each choice. Your selection is
 remembered and used in time trials, races, restarts and Player 1 in split screen.
@@ -109,12 +110,14 @@ an old "gt" or "hatch" preference selects the GT3 Coupe or the Rally Hatch.
 | **Classic V8** | 7-litre big block, 1,600 kg, four long gears, 2.95 m wheelbase | Second-highest top speed; on grass its street tyres trail only the rally car | Slow steering, the least grip, the tail steps out under power |
 | **Speedster** | 265 hp flat four, 820 kg, no roof, 2.4 m wheelbase | The quickest steering and the most grip in slow corners | No power to spare on straights; no wing, so the GT3 and formula car out-corner it in fast bends |
 | **Hypercar** | 780 hp twin-turbo V12, 1,480 kg, seven-speed, slipperiest body | The only car past 300 km/h | Wheelspin in the low gears; mass tells on brakes and direction changes |
+| **Touring Car** | 380 hp four to 9,500 rpm, 1,040 kg, box arches, tall wing | Rides the kerbs like road, forgives nearly everything | Down on power, square to the wind |
+| **Prototype** | 570 hp V8, 1,030 kg, flat floor and fin, 3.1 m wheelbase | The faster the corner, the better it holds; big brakes | Long in hairpins, lost on grass |
+| **Flat-Six Coupe** | 362 hp behind the rear axle, 960 kg, 2.36 m wheelbase | Digs in out of slow corners, stops shorter than the GT3 | Five gears, hardly any wing |
+| **Drift Coupe** | 550 hp turbo six, 1,250 kg, far more steering lock than the rest | Holds a slide for as long as you dare | The rear lets go first; sliding is not the quick way round |
 
-The six are original designs and game-balanced setups, not manufacturer
-replicas. They were redrawn from the ground up on 2026-10-18: the previous
-touring sedan, rally pickup, club roadster and classic V8 bodies are gone, and
-the packages now differ in wheelbase, track, centre-of-mass height, drive
-layout and grip balance as well as power, weight, aero, tyres and brakes.
+The ten are original designs and game-balanced setups, not manufacturer
+replicas. They differ in wheelbase, track, centre-of-mass height, drive layout
+and grip balance as well as power, weight, aero, tyres and brakes.
 `node scripts/car-balance-test.mjs` prints the measured differences.
 
 - **Time trial** — a single flying lap against the clock on an empty track.
@@ -122,7 +125,7 @@ layout and grip balance as well as power, weight, aero, tyres and brakes.
   as a see-through ghost on your next attempt with that pairing, with splits at
   a third and two thirds of the lap and at the line showing the gap to it.
 - **Quick race** — you vs. three AI over 3 laps. Each new race and finish-screen
-  restart draws three different opponent cars from the other five models, each
+  restart draws three different opponent cars from the other nine models, each
   in its garage color. The
   starting grid is shuffled independently, giving you an equal chance of P1,
   P2, P3 or P4. Pressing R resets the current field and reshuffles its positions.
@@ -319,9 +322,10 @@ pass. `M` mutes; the choice is remembered.
   walls, lamps, planters, poster columns and parked cars, and a bay with a
   quay, boats and an observation wheel. Walls carry only metres, and one
   shader works out each window, its frame and the room behind it.
-- **Cars** (`src/carModels/`): six bodies cut the way a studio cuts clay:
-  side view, plan and section, edges rounded, then wings, arches and vents
-  taken out. Each wears a painted livery with invented sponsors, and its paint
+- **Cars** (`tools/cars/`, `src/carModels/`): ten bodies, each one solid with
+  real thickness: windows, ducts, lamp bowls and wheel wells are cut into it
+  and lined. Blender's Cycles works out how much sky reaches every corner.
+  Each wears a painted livery with invented sponsors, and its paint
   mirrors the clouds, the skyline at that point of the lap, and the road.
   Wheels turn, spokes smear with speed and brake discs show behind them. A car
   is a handful of draws.
@@ -376,8 +380,9 @@ src/
                 torn water, spray, plumes and lamps
   garage.js     menu showroom render
   car.js        visual + physics car: engine, gearbox, aero, tyres, render interpolation
-  carModels/    the six bodies and what they share: clay, parts, livery, paint,
+  carModels/    the ten cars and what they share: clay, parts, livery, paint,
                 wheels, shadow caster, contact shadow, rain on a car
+    built/        the bodies, ready made by tools/cars
   ghost.js      time-trial ghost
   ai.js         drives the car's ideal line: speed plan, feed-forward steering, traffic, recovery
   idealLine.js  lap-time-optimal line per car and circuit (the aid, the AI and the groove share it)
@@ -412,12 +417,27 @@ scripts/
 Headless scripts resolve Chrome from `$CHROME_EXE`, the Puppeteer cache, or
 the local Playwright install, and need `npm run dev` running first.
 
+## Rebuilding a car
+
+A body is a script in `tools/cars`; its paintwork is in `src/carModels`, and
+needs no rebuild. After changing a body, with Node and a Python that has
+Blender's module (`pip install bpy`):
+
+```bash
+node tools/cars/make.mjs gt                       # the solid, its parts, triangles
+python tools/cars/bake.py /tmp/cars/gt.json 64    # shading, in Cycles
+node tools/cars/pack.mjs gt                       # src/carModels/built/gt.car
+```
+
+`CELL=0.007` in front of the first line gives a quick draft; the cars in the
+game were made with `CELL=0.0055`.
+
 ## Verification
 
 `node scripts/world-audit.mjs` builds all six worlds and checks road winding,
 finite geometry, scenery clearance, resource budgets and complete disposal.
 The visual CI job captures every circuit before and after the change, plus
-all six car bodies from matching cameras. See `docs/VISUAL_AUDIT.md` for
+all ten car bodies from matching cameras. See `docs/VISUAL_AUDIT.md` for
 the per-circuit findings and remaining limitations.
 
 `node scripts/graphics-test.mjs` checks render budgets, adaptation and tree

@@ -26,13 +26,21 @@ for s in (1, -1):
         bpy.ops.mesh.primitive_cylinder_add(radius=0.355, depth=0.26, vertices=48, location=(s * half, -z, 0), rotation=(0, math.pi / 2, 0))
 bpy.ops.mesh.primitive_plane_add(size=30, location=(0, 0, -0.36))
 
-def probes(p, n, idx):
-    """A little triangle 1 mm above each of the skin's, its corners up to 14 mm in from the real ones: a corner that
+def probes(p, n, idx, reach):
+    """A little triangle 1 mm above each of the skin's, its corners up to `reach` metres in from the real ones: a corner that
     lies hidden under a trim strip, or on the brink of an opening, would darken all that is stretched from it."""
     t = idx.reshape(-1, 3); q, m = p[t], n[t]; mid = q.mean(1, keepdims=True); d = np.linalg.norm(mid - q, axis=2, keepdims=True)
-    k = np.minimum(0.6, 0.014 / np.maximum(d, 1e-6)); at = q + (mid - q) * k; way = m + (m.mean(1, keepdims=True) - m) * k
+    k = np.minimum(0.6, reach / np.maximum(d, 1e-6)); at = q + (mid - q) * k; way = m + (m.mean(1, keepdims=True) - m) * k
     way /= np.maximum(np.linalg.norm(way, axis=2, keepdims=True), 1e-6); area = np.linalg.norm(np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]), axis=1)
     return (at + way * 0.001).reshape(-1, 3).astype(np.float32), way.reshape(-1, 3).astype(np.float32), np.repeat(np.minimum(area, 0.002) + 1e-9, 3)
+def evened(v, p, n, idx, rounds=5, near=0.10):
+    """Long thin triangles run along every crease, and one corner that came out a little darker than the next would
+    be a scuff mark there: each corner takes on some of what the ones beside it on the same sheet have."""
+    t = idx.reshape(-1, 3); e = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]); e = np.concatenate([e, e[:, ::-1]]); a, b = e[:, 0], e[:, 1]
+    w = np.clip((np.sum(n[a] * n[b], 1) - 0.75) * 4, 0, 1) * np.clip(1 - np.linalg.norm(p[a] - p[b], axis=1) / near, 0, 1)
+    total = np.bincount(a, w, len(v))
+    for _ in range(rounds): v = np.where(total > 1e-6, v * 0.4 + 0.6 * np.bincount(a, w * v[b], len(v)) / np.maximum(total, 1e-6), v)
+    return v.astype(np.float32)
 out = []
 for g, G in meta['groups'].items():
     v = np.ones(G['count'], np.float32)
@@ -47,7 +55,7 @@ for g, G in meta['groups'].items():
         bpy.ops.object.bake(type='AO', target='VERTEX_COLORS')
         c = np.empty(len(a.data) * 4, np.float32); a.data.foreach_get('color', c)
         total, weight = np.zeros(G['count']), np.zeros(G['count']); np.add.at(total, idx, c[::4] * w); np.add.at(weight, idx, w)
-        v = np.where(weight > 0, total / np.maximum(weight, 1e-12), 1).astype(np.float32); bpy.data.objects.remove(o)
+        v = np.where(weight > 0, total / np.maximum(weight, 1e-12), 1).astype(np.float32); v = evened(v, f('position'), f('normal'), idx) if g == 'paint' else v; bpy.data.objects.remove(o)
     out.append(v); print(g, 'shade', v.min().round(3), v.mean().round(3), v.max().round(3))
 open(src[:-5] + '.shade', 'wb').write(np.concatenate(out).tobytes())
 if len(sys.argv) > 3: bpy.ops.wm.save_as_mainfile(filepath=sys.argv[3])

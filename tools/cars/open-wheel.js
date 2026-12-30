@@ -60,7 +60,7 @@ export async function build(car = new Shell()) {
   paint.foil(span(flap(0.040, 0.205), 0.115, 15), black, { both: true, points: 7 });
   paint.foil(span(flap(0.082, 0.300), 0.105, 22), skin, { both: true, points: 7 });
   paint.foil(span(flap(0.130, 0.385), 0.095, 29), skin, { both: true, points: 7 });
-  paint.plate([[2.30, -0.305], [2.27, -0.232], [2.05, -0.105], [1.865, -0.085], [1.845, -0.262], [1.90, -0.305]], 0.011, (u, v, w) => [0.878 + w + (2.15 - u) * 0.13, v, u], accent, { both: true });
+  paint.plate([[2.30, -0.305], [2.28, -0.225], [2.06, -0.072], [1.870, -0.030], [1.825, -0.045], [1.815, -0.262], [1.88, -0.305]], 0.011, (u, v, w) => [0.878 + w + (2.15 - u) * 0.13, v, u], accent, { both: true });
   kit.plate([[2.20, -0.318], [2.20, -0.306], [1.86, -0.306], [1.86, -0.318]], 0.06, (u, v, w) => [0.90 + w + (2.15 - u) * 0.13, v, u], FINISH.carbon, { both: true });
   for (const [z0, z1] of [[2.26, 2.08]]) kit.plate([[z0, -0.262], [z0 - 0.02, -0.200], [z1, -0.195], [z1, -0.255]], 0.010, (u, v, w) => [0.070 + w, v, u], FINISH.carbon, { both: true });
   // Two small lamps on the wing: they are what the leader sees in the spray.

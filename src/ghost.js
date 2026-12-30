@@ -14,7 +14,7 @@ import { hideFromOverridePasses } from './scenery/noise.js';
 //
 // Storage is a little over 20 bytes a sample (three float32 for the position,
 // four int16 for the orientation), base64 in JSON: about 27 KB for a 100 s lap,
-// about 1 MB if all 36 pairings hold one.
+// about 1 MB if every pairing hold one.
 
 const STEP_MS = 100;
 const MAX_SAMPLES = Math.ceil((15 * 60 * 1000) / STEP_MS); // laps over 15 min aren't kept

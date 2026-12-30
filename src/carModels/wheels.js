@@ -180,7 +180,7 @@ const STYLES = {
   gt: { rim: paintOf(0xd9dbdd, 0.34, 0.55), lip: M.alloy, spokes: 5, fork: 0.105, width: [0.040, 0.030], hub: 0.020, caliper: M.yellow, lock: M.red, ink: '#e9e7de' },
   rally: { rim: paintOf(0xe9e9e6, 0.45, 0.05), lip: paintOf(0xe9e9e6, 0.4, 0.05), spokes: 8, width: [0.046, 0.058], hub: 0.052, caliper: M.red, ink: '#e8c21e' },
   muscle: { rim: paintOf(0x5b5e62, 0.38, 0.85), lip: M.chrome, spokes: 5, width: [0.070, 0.112], hub: 0.050, bow: 1.2, caliper: M.dark, ink: '#efece2' },
-  speedster: { rim: M.gold, lip: M.alloy, spokes: 8, cross: 0.20, width: [0.017, 0.015], hub: 0.045, caliper: M.dark, lock: M.steel, ink: '#d9d6cb' },
+  speedster: { rim: paintOf(0xb9b7b0, 0.34, 0.8), lip: M.alloy, spokes: 8, width: [0.050, 0.042], hub: 0.050, bow: 1.2, caliper: M.dark, lock: M.steel, ink: '#d9d6cb' },
   supercar: { rim: paintOf(0x34363a, 0.32, 0.9), lip: paintOf(0x7d8186, 0.25, 1), spokes: 10, sweep: 0.20, width: [0.026, 0.030], hub: 0.018, caliper: M.gold, lock: M.gold, ink: '#c9c9c6' },
   openWheel: { rim: paintOf(0x2a2c30, 0.38, 0.8), lip: paintOf(0x55585d, 0.3, 0.9), spokes: 7, fork: 0.07, width: [0.026, 0.020], hub: 0.030, caliper: M.dark, lock: M.red, ink: '#f0c419', stripe: '#d8ae1c' },
   touring: { rim: paintOf(0xc4c7cb, 0.32, 0.75), lip: M.alloy, spokes: 6, width: [0.058, 0.090], hub: 0.034, bow: 1.3, caliper: M.dark, lock: M.steel, ink: '#e9e7de' },

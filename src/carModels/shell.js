@@ -102,10 +102,10 @@ export class Shell {
   /** A round lamp of radius r facing along `turn`: bezel, bowl, bulb and a domed glass. */
   round(kind, at, r, { turn = [0, 0, 0], both = true, bezel = FINISH.chrome, bowl = FINISH.black, bulb = 0.55, dome = 0.35, tint = 0.15 } = {}) {
     const to = { at, turn, both };
-    this.kit.add(new TorusGeometry(r, r * 0.12, 5, 18), bezel, to);
-    this.kit.add(new SphereGeometry(r, 14, 4, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(-Math.PI / 2).scale(1, 1, 0.7), bowl, to);
-    this[kind].add(new CircleGeometry(r * bulb, 20).translate(0, 0, -r * 0.18), ([u, v]) => ({ lens: [u * 2 - 1, v * 2 - 1, r * bulb, (kind === 'head' ? LENS.bulb : LENS.rings) * 10 + 0.1] }), to);
-    this.glass.add(new SphereGeometry(r, 16, 5, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2).scale(1, 1, dome), { tint: [tint] }, to);
+    this.kit.add(new TorusGeometry(r, r * 0.12, 6, r > 0.05 ? 36 : 24), bezel, to);
+    this.kit.add(new SphereGeometry(r, 20, 5, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(-Math.PI / 2).scale(1, 1, 0.7), bowl, to);
+    this[kind].add(new CircleGeometry(r * bulb, 24).translate(0, 0, -r * 0.18), ([u, v]) => ({ lens: [u * 2 - 1, v * 2 - 1, r * bulb, (kind === 'head' ? LENS.bulb : LENS.rings) * 10 + 0.1] }), to);
+    this.glass.add(new SphereGeometry(r, r > 0.05 ? 32 : 20, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2).scale(1, 1, dome), { tint: [tint] }, to);
     return this;
   }
 
@@ -167,7 +167,7 @@ export class Shell {
 
 /** Open pipe and ring, for bezels and tow eyes. */
 export const pipe = (r, l) => new CylinderGeometry(r, r, l, 14, 1, true);
-export const ring = (r, t) => new TorusGeometry(r, t, 6, 16);
+export const ring = (r, t) => new TorusGeometry(r, t, 6, 20);
 /** An exhaust `l` metres long with its mouth `at` a spot, to the rear unless turned: a thin wall, and soot inside. */
 export function exhaust(kit, r, l, where, { look = FINISH.steel, deep = Math.min(l, 1.15 * r) } = {}) {
   const bore = r * 0.86, soot = { color: [0.030, 0.027, 0.025], surface: [0.8, 0.3] };

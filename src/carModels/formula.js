@@ -6,7 +6,7 @@ export function livery(ink, { base, second, third, dark }, { paths }) {
     // Black below, with a red line where it meets the yellow.
     const line = [[2.5, -0.150], [1.55, -0.105], [0.95, -0.075], [0.62, -0.03], [0.30, -0.115], [-0.35, -0.120], [-0.95, 0.045], [-1.45, 0.215], [-1.75, 0.50], [-2.5, 0.70]];
     pen.fill([...line, [-2.5, -0.42], [2.5, -0.42]], second).line(line, 0.018, third);
-    pen.text('VELOCE', [-0.18, 0.018], 0.088, dark, { italic: true }).text('APEX', [0.90, 0.045], 0.052, dark, { italic: true });
+    pen.text('VELOCE', [-0.16, 0.032], 0.062, dark, { italic: true }).text('APEX', [0.90, 0.045], 0.052, dark, { italic: true });
     pen.text('24', [-1.02, 0.36], 0.150, dark, { italic: true }).text('FLUX', [-0.55, 0.445], 0.060, dark, { italic: true }).text('NITRO', [0.05, 0.215], 0.042, dark, { italic: true });
     pen.gap([[0.66, 0.24], [0.62, -0.10]]).gap([[-0.42, 0.42], [-0.62, 0.25], [-1.55, 0.02]]);
   });

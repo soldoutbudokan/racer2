@@ -101,7 +101,14 @@ export async function build(car = new Shell()) {
   // Grille: bars across, a bright edge all round, the lamps at its ends.
   const loop = (o, z, r, look) => kit.tube(o.path.map(([x, y]) => [x, y, z(Math.abs(x), y)]), r, look, { sides: 6, closed: true, steps: o.path.length * 3 });
   loop(FRONT.grille, (x, y) => noseAt(x, y) + 0.002, 0.0055, FINISH.chrome);
-  for (let i = 0; i < 8; i++) { const y = 0.292 - i * 0.0262; kit.tube([-0.76, -0.4, 0, 0.4, 0.76].map((x) => [x, y, noseAt(Math.abs(x), y) - 0.055]), 0.0042, fine(FINISH.steel, 8), { sides: 4 }); }
+  // The bars stop at the lamps, which stand in front of them.
+  for (let i = 0; i < 8; i++) {
+    const y = 0.292 - i * 0.0262, gap = (x, r) => { const d = r * r - (y - 0.202) ** 2; return d > 0 ? [x - Math.sqrt(d), x + Math.sqrt(d)] : null; };
+    let from = 0; const bars = [];
+    for (const g of [gap(0.435, 0.060), gap(0.655, 0.090)]) if (g) { bars.push([from, g[0]]); from = g[1]; }
+    bars.push([from, 0.765]);
+    for (const [a, b] of bars) if (b - a > 0.01) for (const s of a ? [1, -1] : [1]) kit.tube((a ? [a, (a + b) / 2, b] : [-b, -b / 2, 0, b / 2, b]).map((x) => [x * s, y, noseAt(Math.abs(x), y) - 0.055]), 0.0042, fine(FINISH.steel, 8), { sides: 4 });
+  }
   for (let i = -5; i <= 5; i++) kit.tube([[i * 0.066, 0.30, noseAt(Math.abs(i * 0.066), 0.30) - 0.060], [i * 0.066, 0.10, noseAt(Math.abs(i * 0.066), 0.10) - 0.060]], 0.0035, fine(FINISH.dark, 7), { sides: 4, straight: true });
   for (const x of [0.655]) {
     const z = noseAt(x, 0.2) - 0.045;
