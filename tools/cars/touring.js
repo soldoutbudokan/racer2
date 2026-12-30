@@ -57,7 +57,7 @@ const FRONT = {
   screen: outline([[-0.660, 0.535, 0.04], [0.660, 0.535, 0.04], [0.550, 0.880, 0.05], [-0.550, 0.880, 0.05]]),
   grille: outline([[-0.255, 0.370, 0.02], [0.255, 0.370, 0.02], [0.235, 0.115, 0.03], [-0.235, 0.115, 0.03]]),
   lamp: outline([[0.300, 0.335, 0.012], [0.640, 0.330, 0.012], [0.640, 0.140, 0.02], [0.290, 0.135, 0.02]]),
-  amber: outline([[0.662, 0.328, 0.012], [0.790, 0.322, 0.02], [0.795, 0.155, 0.02], [0.662, 0.142, 0.012]]),
+  amber: outline([[0.660, 0.328, 0.012], [0.775, 0.322, 0.02], [0.780, 0.155, 0.02], [0.660, 0.142, 0.012]]),
   mouth: outline([[-0.42, -0.030, 0.02], [0.42, -0.030, 0.02], [0.42, -0.170, 0.02], [-0.42, -0.170, 0.02]]),
   duct: outline([[0.52, -0.030, 0.02], [0.80, -0.025, 0.02], [0.80, -0.165, 0.02], [0.52, -0.170, 0.02]]),
 };
@@ -87,7 +87,7 @@ export const forms = { body: solid };
 
 export async function build(car = new Shell()) {
   const { kit } = car, height = heightOf(base, 0), rearAt = (x, y) => tailAt(Math.abs(x), y), front2 = (x, y) => noseAt(Math.abs(x), y);
-  await bodywork(car, solid, [0, 1.08, -0.31, 0.99, -2.40, 2.36], { cabin: FINISH.cloth, frame: FINISH.black, grille: FINISH.black, lamp: FINISH.alloy, amber: FINISH.yellow, mouth: FINISH.satin, duct: FINISH.satin, lampR: FINISH.black, plate: 'paint', well: FINISH.hole });
+  await bodywork(car, solid, [0, 1.08, -0.31, 0.99, -2.40, 2.36], { cabin: FINISH.cloth, frame: FINISH.black, grille: FINISH.black, lamp: FINISH.alloy, amber: { color: [0.62, 0.20, 0.02], surface: [0.35, 0] }, mouth: FINISH.satin, duct: FINISH.satin, lampR: FINISH.black, plate: 'paint', well: FINISH.hole });
   const screen = await glaze(car, base, (x, y, z) => (z > 0 ? FRONT.screen.distance(x, y) : 1), [0, 0.8, 0.45, 1.0, 0, 1.1], 0.30);
   for (const n of ['door', 'back']) await glaze(car, base, (x, y, z) => (x > 0.4 ? SIDE[n].distance(z, y) : 1), [0, 0.95, 0.45, 1.0, -1.35, 0.65], 0.42);
   await glaze(car, base, (x, y, z) => (y > 0.5 ? ABOVE.rearScreen.distance(x, z) : 1), [0, 0.7, 0.5, 1.0, -1.75, -0.9], 0.36);

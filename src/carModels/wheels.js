@@ -185,7 +185,7 @@ const STYLES = {
   openWheel: { rim: paintOf(0x2a2c30, 0.38, 0.8), lip: paintOf(0x55585d, 0.3, 0.9), spokes: 7, fork: 0.07, width: [0.026, 0.020], hub: 0.030, caliper: M.dark, lock: M.red, ink: '#f0c419', stripe: '#d8ae1c' },
   touring: { rim: paintOf(0xc4c7cb, 0.32, 0.75), lip: M.alloy, spokes: 6, width: [0.058, 0.090], hub: 0.034, bow: 1.3, caliper: M.dark, lock: M.steel, ink: '#e9e7de' },
   prototype: { rim: paintOf(0x1d1f23, 0.36, 0.7), lip: paintOf(0x2fb9d8, 0.35, 0.3), spokes: 6, fork: 0.085, width: [0.030, 0.022], hub: 0.022, caliper: M.dark, lock: M.red, ink: '#e9e7de' },
-  flatsix: { rim: paintOf(0x23242a, 0.40, 0.6), lip: M.chrome, spokes: 5, width: [0.082, 0.100], hub: 0.060, bow: 1.15, caliper: M.dark, ink: '#efece2' },
+  flatsix: { rim: paintOf(0xb4b2ab, 0.30, 0.85), lip: M.chrome, spokes: 5, width: [0.082, 0.100], hub: 0.060, bow: 1.15, caliper: M.dark, ink: '#efece2' },
   drift: { rim: paintOf(0xe8e8ea, 0.36, 0.1), lip: M.alloy, spokes: 6, width: [0.040, 0.050], hub: 0.016, bow: 1.9, caliper: M.yellow, ink: '#ff5fa8' },
 };
 

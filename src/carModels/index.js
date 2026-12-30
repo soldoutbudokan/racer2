@@ -11,11 +11,14 @@ import { buildWheel } from './wheels.js';
 import { packedCar } from './packed.js';
 export { carsLoaded, loadCar, loadCars } from './packed.js';
 
+import * as drift from './drift.js';
+import * as flatsix from './flatsix.js';
 import * as formula from './formula.js';
 import * as gt from './gt.js';
 import * as hatch from './hatch.js';
 import * as hypercar from './hypercar.js';
 import * as muscle from './muscle.js';
+import * as prototype from './prototype.js';
 import * as speedster from './speedster.js';
 import * as touring from './touring.js';
 
@@ -25,7 +28,7 @@ import * as touring from './touring.js';
  *   livery(ink, colours) its paintwork (livery.js)
  *   LOOK                 { colours: { second, third, dark }, wheel, flake, lift }
  */
-const ARCHETYPES = { gt, muscle, hatch, 'open-wheel': formula, roadster: speedster, supercar: hypercar, touring };
+const ARCHETYPES = { gt, muscle, hatch, 'open-wheel': formula, roadster: speedster, supercar: hypercar, touring, prototype, flatsix, drift };
 export const ARCHETYPE_KEYS = Object.keys(ARCHETYPES);
 const known = (key) => (Object.hasOwn(ARCHETYPES, key) ? key : 'gt');
 

@@ -10,7 +10,7 @@ export function livery(ink, { base, second, third, dark }, { height }) {
   ink.sides((pen) => {
     pen.fill([[2.6, -0.42], [-2.6, -0.42], [-2.6, -0.215], [2.6, -0.215]], dark);
     pen.fill([[0.60, 0.385], [0.16, 0.385], [0.16, 0.030], [0.60, 0.030]], '#f3f2ee').text('5', [0.38, 0.205], 0.290, '#101014', { squeeze: 0.95 });
-    pen.text('TORQUE', [-0.62, 0.260], 0.105, dark, { italic: true }).text('NITRO', [-0.62, 0.150], 0.050, third, { italic: true });
+    pen.text('TORQUE', [-0.60, 0.260], 0.088, dark, { italic: true }).text('NITRO', [-0.60, 0.160], 0.046, third, { italic: true });
     pen.text('VORTEX', [0.38, -0.012], 0.030, second).text('AERO', [1.94, 0.245], 0.036, second, { italic: true }).text('APEX', [-2.06, 0.245], 0.042, dark, { italic: true });
     pen.text('VELOCE', [0.0, -0.150], 0.055, second, { italic: true });
     // Four doors.
@@ -34,6 +34,7 @@ export function livery(ink, { base, second, third, dark }, { height }) {
     pen.fill([[-1.1, -0.215], [1.1, -0.215], [1.1, -0.42], [-1.1, -0.42]], dark);
   });
   ink.rear((pen) => {
+    pen.fill([[-1.1, 0.62], [1.1, 0.62], [1.1, -0.42], [-1.1, -0.42]], second);
     pen.fill([[-1.1, -0.170], [1.1, -0.170], [1.1, -0.42], [-1.1, -0.42]], dark).fill([[-0.265, 0.395], [0.265, 0.395], [0.265, 0.235], [-0.265, 0.235]], dark).text('TORQUE', [0, 0.315], 0.075, '#f3f2ee', { italic: true });
     pen.text('VELOCE', [0, 0.020], 0.085, dark, { italic: true }).text('5', [0.62, 0.020], 0.100, third).gap([[-0.75, 0.455], [0.75, 0.455]]);
   });

@@ -270,13 +270,13 @@ function bucket(kit, [x, y, z], light) {
 }
 
 /** Seat, wheel, dash and roll cage: what shows through the glass. Light comes in at the windows only, so the lower the darker. */
-export function cockpit(kit, { x = 0.33, floor = -0.18, seat = -0.42, dash = 0.42, sill = 0.40, roof = 0.80, width = 0.60, back = -0.85, helmet, band, cage = true, hoop = back + 0.12 } = {}) {
+export function cockpit(kit, { x = 0.33, floor = -0.18, seat = -0.42, dash = 0.42, sill = 0.40, roof = 0.80, width = 0.60, back = -0.85, helmet, band, cage = true, hoop = back + 0.12, hips = 0.13 } = {}) {
   const light = (y) => 0.16 + 0.54 * Math.min(1, Math.max(0, (y - floor) / (roof - floor))) ** 1.5, cloth = inShade(FINISH.seat, light), pipes = inShade(FINISH.cage, light);
   kit.box([width * 2, 0.04, dash - back], FINISH.hole, { at: [0, floor, (dash + back) / 2] });
   kit.box([width * 2.05, 0.20, 0.30], cloth, { at: [0, sill - 0.10, dash + 0.16], turn: [0.15, 0, 0] });
   kit.box([width * 2, sill - floor, 0.04], FINISH.hole, { at: [0, (sill + floor) / 2, back] });
-  bucket(kit, [x, floor + 0.13, seat], light);
-  driver(kit, [x, floor + 0.13, seat], { helmet, band, light });
+  bucket(kit, [x, floor + hips, seat], light);
+  driver(kit, [x, floor + hips, seat], { helmet, band, light });
   kit.add(new TorusGeometry(0.155, 0.016, 6, 20), FINISH.rubber, { at: [x, sill - 0.02, dash - 0.24], turn: [-0.32, 0, 0] });
   if (!cage) return;
   const w = width * 0.96, top = width * 0.76;

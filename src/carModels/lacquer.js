@@ -222,7 +222,7 @@ export function kitMaterial(block = null) {
       .replace('#include <aomap_fragment>', /* glsl */`#include <aomap_fragment>
 	float open = mix( 0.10, 1.0, smoothstep( 0.0, 0.70, vShade ) );
 	// Chrome shows the sky as bright as it is.
-	reflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open * ( 1.0 + 1.1 * step( 0.9, metalnessFactor ) * smoothstep( 0.30, 0.08, roughnessFactor ) ); reflectedLight.directSpecular *= 1.0 - 0.8 * uWet;
+	reflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open * ( 1.0 + 0.5 * step( 0.9, metalnessFactor ) * smoothstep( 0.30, 0.08, roughnessFactor ) ); reflectedLight.directSpecular *= 1.0 - 0.8 * uWet;
 	vec3 low = vec3( - uBlock.x, - 0.02, uBlock.y ), high = vec3( uBlock.x, uBlock.w, uBlock.z );
 	if ( uBlock.w > 0.0 && ( vCarAt.z < low.z || vCarAt.z > high.z || vCarAt.y < low.y ) ) {
 		vec3 per = 1.0 / vSunAt, one = ( low - vCarAt ) * per, two = ( high - vCarAt ) * per, nearer = min( one, two ), farther = max( one, two );
