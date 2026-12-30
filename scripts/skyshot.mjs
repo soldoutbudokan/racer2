@@ -6,7 +6,7 @@ const EXE = process.env.HOME +
   'Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
 
 const TRACKS = process.argv[2] ? process.argv[2].split(',') :
-  ['gp', 'sprint', 'downtown', 'alpine', 'dunes', 'parco'];
+  ['gp', 'sprint', 'downtown', 'alpine', 'dunes', 'parco', 'toronto', 'brands', 'zee'];
 const OUT = process.argv[3] || '/tmp/sky';
 
 const browser = await chromium.launch({

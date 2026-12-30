@@ -141,6 +141,30 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always() && matrix.check == 'visual'
         with:
+          name: racer2-track-toronto
+          path: |
+            qa/before/tracks/toronto-*.png
+            qa/after/tracks/toronto-*.png
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.check == 'visual'
+        with:
+          name: racer2-track-brands
+          path: |
+            qa/before/tracks/brands-*.png
+            qa/after/tracks/brands-*.png
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.check == 'visual'
+        with:
+          name: racer2-track-zee
+          path: |
+            qa/before/tracks/zee-*.png
+            qa/after/tracks/zee-*.png
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.check == 'visual'
+        with:
           name: racer2-visual-and-performance-checks
           path: |
             qa/
