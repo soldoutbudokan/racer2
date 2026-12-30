@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { forest } from './forest/crownLight.js';
+import { wet } from '../rain/shared.js';
 import { makeRandom } from './rng.js';
 
 /**
@@ -31,11 +32,12 @@ export function turnedTint(name, luck, far, bright) {
 // Colours a fallen leaf can have (linear).
 const FALLEN = [[0.42, 0.15, 0.030], [0.50, 0.26, 0.040], [0.30, 0.095, 0.028], [0.19, 0.095, 0.040], [0.46, 0.33, 0.075], [0.34, 0.045, 0.022], [0.26, 0.14, 0.055]];
 
-/** A leaf as seven flat corners: a stalk, a belly, a tip, folded a little along its middle. */
+/** A leaf, folded a little along its middle rib, its tip and stalk bent the way `curl` goes. */
 function leafShape(curl) {
-  const g = new THREE.BufferGeometry(), at = [[0, 0, -0.56], [-0.27, curl, -0.24], [-0.33, curl, 0.08], [0, 0.02, 0.56], [0.33, curl, 0.08], [0.27, curl, -0.24], [0, 0, 0]];
+  const g = new THREE.BufferGeometry(), half = [[0.15, -0.42], [0.29, -0.2], [0.33, 0.04], [0.24, 0.29], [0.09, 0.48]];
+  const rim = [[0, curl * 0.7, -0.66], ...half.map(([x, z]) => [x, curl * (0.4 + 2 * x), z]), [0, curl * 1.2, 0.62], ...half.map(([x, z]) => [-x, curl * (0.4 + 2 * x), z]).reverse()], at = [...rim, [0, 0, 0]];
   g.setAttribute('position', new THREE.Float32BufferAttribute(at.flat(), 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(at.flatMap(() => [0, 1, 0]), 3));
-  g.setIndex([6, 1, 0, 6, 2, 1, 6, 3, 2, 6, 4, 3, 6, 5, 4, 6, 0, 5]); return g;
+  g.setIndex(rim.flatMap((_, i) => [rim.length, (i + 1) % rim.length, i])); return g;
 }
 
 /**
@@ -70,7 +72,7 @@ export function addFallenLeaves(group, { frames, half, armco }) {
   air.setAttribute('seed', new THREE.InstancedBufferAttribute(seed, 4)); air.setAttribute('hue', new THREE.InstancedBufferAttribute(hue, 3));
   const falling = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
   falling.onBeforeCompile = (shader) => {
-    shader.uniforms.uForestTime = forest.uForestTime;
+    shader.uniforms.uForestTime = forest.uForestTime; shader.uniforms.uWet = wet.uWet;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', /* glsl */`#include <common>
 attribute vec4 seed; attribute vec3 hue; uniform float uForestTime; varying vec3 vHue;`)
       .replace('#include <begin_vertex>', /* glsl */`
@@ -82,8 +84,10 @@ attribute vec4 seed; attribute vec3 hue; uniform float uForestTime; varying vec3
 	vec3 off = abs( where - corner - 0.5 * room ) / ( 0.5 * room ); float grown = smoothstep( 1.0, 0.8, max( off.x, off.z ) ) * smoothstep( 0.05, 0.4, where.y ) * smoothstep( ${HIGH.toFixed(1)}, ${(HIGH - 2).toFixed(1)}, where.y );
 	float a = t * ( 1.6 + 2.0 * seed.x ), b = t * ( 1.1 + 1.7 * seed.y ); mat3 spin = mat3( cos( a ), 0.0, - sin( a ), 0.0, 1.0, 0.0, sin( a ), 0.0, cos( a ) ) * mat3( 1.0, 0.0, 0.0, 0.0, cos( b ), sin( b ), 0.0, - sin( b ), cos( b ) );
 	vec3 transformed = where + spin * position * 0.085 * grown; vHue = hue;`);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHue;').replace('#include <color_fragment>', 'diffuseColor.rgb = vHue * 1.5;')
-      // Thin as they are, the sun comes through whichever side it is on.
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHue; uniform float uWet;').replace('#include <color_fragment>', 'diffuseColor.rgb = vHue * 1.5;')
+      // Thin as they are, the light comes through whichever side it is on: seen
+      // from under against the sky they glow, where a solid thing would be black.
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vHue * mix( 1.5, 0.55, uWet );')
       .replace('#include <normal_fragment_begin>', 'vec3 normal = viewMatrix[ 1 ].xyz; vec3 nonPerturbedNormal = normal;');
   };
   falling.customProgramCacheKey = () => 'falling-leaves';

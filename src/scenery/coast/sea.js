@@ -19,11 +19,12 @@ const OUT = 128, UP = 15;                 // m of surf before and above the wate
 const WAVE_GLSL = /* glsl */`
 uniform sampler2D tFoam; uniform float uForestTime;
 varying vec2 vSurf; varying float vFace;
-const float APART = 27.0;
-// o metres out, s metres along: how far a crest is behind (0 to 1, 0 at the crest), its strength, how much of it has broken.
+const float APART = 27.0, AHEAD = 0.2;
+// o metres out, s metres along: how far behind a crest this is, in wavelengths (0 at the crest, less than 0 in front of it), its strength, how much of it has broken.
 vec3 breaker( const in float s, const in float o ) {
 	float bend = texture2D( tFoam, vec2( s / 2600.0, 0.13 ) ).r * 1.9 + texture2D( tFoam, vec2( s / 900.0, 0.61 ) ).g * 0.42;
-	float phase = o / APART + uForestTime * 0.105 + bend, id = floor( phase ), f = phase - id;
+	// A wave is its own from the foot of its face to the end of its wake: changing hands at the crest would show there.
+	float phase = o / APART + uForestTime * 0.105 + bend, id = floor( phase + AHEAD ), f = phase - id;
 	vec4 own = texture2D( tFoam, vec2( id * 0.137 + s / 1500.0, id * 0.311 + s / 2300.0 ) ), part = texture2D( tFoam, vec2( s / 330.0 + id * 0.37, id * 0.173 ) );
 	float bank = smoothstep( 116.0, 78.0, o ) * smoothstep( 1.0, 14.0, o ), tall = bank * ( 0.45 + 1.1 * smoothstep( 0.32, 0.66, own.r ) );
 	float broken = smoothstep( 0.38, 0.64, part.g * 0.7 + own.b * 0.3 + 0.42 * smoothstep( 88.0, 24.0, o ) - 0.10 );
@@ -37,7 +38,7 @@ export function addSea(group, coast) {
   water.name = 'bay-water'; water.renderOrder = GROUND_ORDER + 0.5; water.userData.parked = true; group.add(water);          // lies under the land: nothing the ground map should call built (ground/map.js)
 
   // Rows from out at sea to the top of the beach; close together where the waves are.
-  const points = alongShore(...coast.surf, 5), rows = []; for (let o = OUT; o > 12; o -= 2.4) rows.push(o); for (let o = 12; o >= -UP; o -= 1.5) rows.push(o);
+  const points = alongShore(...coast.surf, 8), rows = []; for (let o = OUT; o > 12; o -= 1.5) rows.push(o); for (let o = 12; o >= -UP; o -= 1.5) rows.push(o);
   const at = new Float32Array(points.length * rows.length * 3), uv = new Float32Array(points.length * rows.length * 2), way = new Float32Array(points.length * rows.length * 2), index = [], n = rows.length;
   points.forEach(([x, z, ox, oz, s], i) => rows.forEach((o, j) => {
     const k = i * n + j; at.set([x + ox * o, o > 0 ? LEVEL : LEVEL - o * 0.034 + 0.03, z + oz * o], k * 3); uv.set([s - points[0][4], o], k * 2); way.set([ox, oz], k * 2);
@@ -53,7 +54,7 @@ export function addSea(group, coast) {
       .replace('#include <beginnormal_vertex>', /* glsl */`
 	vSurf = surf; vec3 w = breaker( surf.x, surf.y ), ahead = breaker( surf.x, surf.y - 1.2 );
 	// Steep in front, a long back.
-	float high = w.y * 0.95 * ( w.x < 0.5 ? exp( - w.x * w.x * 60.0 ) : exp( - ( 1.0 - w.x ) * ( 1.0 - w.x ) * 420.0 ) ), before = ahead.y * 0.95 * ( ahead.x < 0.5 ? exp( - ahead.x * ahead.x * 60.0 ) : exp( - ( 1.0 - ahead.x ) * ( 1.0 - ahead.x ) * 420.0 ) );
+	float high = w.y * 0.95 * exp( - w.x * w.x * ( w.x > 0.0 ? 60.0 : 190.0 ) ), before = ahead.y * 0.95 * exp( - ahead.x * ahead.x * ( ahead.x > 0.0 ? 60.0 : 190.0 ) );
 	vFace = clamp( ( high - before ) / 0.5, 0.0, 1.0 );
 	vec3 objectNormal = normalize( vec3( - way.x * ( high - before ) / 1.2, 1.0, - way.y * ( high - before ) / 1.2 ) );`)
       .replace('#include <begin_vertex>', 'vec3 transformed = position; transformed.y += high;');
@@ -64,8 +65,10 @@ export function addSea(group, coast) {
 	vec4 froth = texture2D( tFoam, vec2( s / 1.9, o / 1.5 - uForestTime * 0.03 ) );
 	float web = lace.r * 0.42 + fine.g * 0.33 + froth.r * 0.25;
 	// White along the crest where it has broken, then torn up more and more behind it.
-	float behind = w.x > 0.95 ? 0.0 : w.x, thin = mix( 0.22, 0.66, pow( behind, 0.45 ) );
-	float wake = smoothstep( thin, thin + 0.13, web ) * ( 1.0 - smoothstep( 0.45, 0.98, behind ) ) * smoothstep( 0.02, 0.05, w.x + 0.05 * step( 0.95, w.x ) + 0.02 );
+	float behind = max( w.x, 0.0 ), thin = mix( 0.22, 0.66, pow( behind, 0.45 ) ), front = - w.x * APART;
+	// Down the face it tumbles in lobes, some of them ahead of the rest.
+	float lobes = 0.3 + 4.6 * smoothstep( 0.25, 0.75, lace.g * 0.55 + fine.r * 0.45 ) * w.z, tumble = 1.0 - smoothstep( lobes * 0.72, lobes, front + 0.5 * froth.b );
+	float wake = smoothstep( thin, thin + 0.13, web ) * ( 1.0 - smoothstep( 0.42, 0.76, behind ) ) * tumble;
 	float foam = clamp( w.y * w.z * 1.5, 0.0, 1.0 ) * wake * step( 0.0, o );
 	// Churned up, the water over the banks is the colour of the sand under it.
 	float shoal = 0.40 * smoothstep( 70.0, 8.0, o ) * step( 0.0, o );
@@ -76,7 +79,7 @@ export function addSea(group, coast) {
 	float body = max( shoal, sheet * 0.42 ), glass = vFace * w.y * ( 1.0 - w.z * 0.8 ) * 0.75 * step( 0.0, o );
 	float a = 1.0 - ( 1.0 - foam ) * ( 1.0 - body ) * ( 1.0 - glass );
 	vec3 under = mix( vec3( 0.16, 0.165, 0.125 ), vec3( 0.045, 0.085, 0.07 ), glass / max( glass + body, 1e-3 ) );
-	diffuseColor = vec4( mix( under, vec3( 1.45, 1.48, 1.50 ) * ( 0.72 + 0.5 * froth.g ), foam / max( a, 1e-3 ) ), a * smoothstep( ${OUT.toFixed(1)}, ${(OUT - 12).toFixed(1)}, o ) );
+	diffuseColor = vec4( mix( under, vec3( 1.45, 1.48, 1.50 ) * ( 0.72 + 0.5 * froth.g ) * mix( 1.0, 0.62 + 0.62 * smoothstep( 0.3, 0.7, fine.b * 0.5 + froth.r * 0.5 ), smoothstep( 0.2, 1.2, front ) ), foam / max( a, 1e-3 ) ), a * smoothstep( ${OUT.toFixed(1)}, ${(OUT - 12).toFixed(1)}, o ) );
 }`);
   };
   surf.customProgramCacheKey = () => 'surf';
