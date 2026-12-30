@@ -76,7 +76,7 @@ const FRONT = {
   lamp: ring12(0.668, 0.232, 0.112),
   mouth: outline([[-0.34, 0.000, 0.03], [0.34, 0.000, 0.03], [0.36, -0.155, 0.03], [-0.36, -0.155, 0.03]]),
   duct: outline([[0.43, -0.005, 0.03], [0.62, -0.010, 0.03], [0.62, -0.140, 0.03], [0.43, -0.150, 0.03]]),
-  marker: outline([[0.645, -0.015, 0.02], [0.755, -0.022, 0.02], [0.750, -0.082, 0.02], [0.645, -0.080, 0.02]]),
+  marker: outline([[0.640, -0.018, 0.012], [0.724, -0.018, 0.012], [0.720, -0.080, 0.012], [0.640, -0.080, 0.012]]),
 };
 const REAR = {
   band: outline([[-0.840, 0.225, 0.025], [0.840, 0.225, 0.025], [0.850, 0.125, 0.025], [-0.850, 0.125, 0.025]]),
@@ -88,7 +88,7 @@ const ABOVE = {
   bonnet: outline([[-0.220, 1.760, 0.03], [0.220, 1.760, 0.03], [0.260, 1.560, 0.03], [-0.260, 1.560, 0.03]]),
 };
 
-const MARKER = facing(FRONT.marker, base, [0.45, 0, 0.90]);
+const MARKER = facing(FRONT.marker, base, [0.36, -0.05, 0.93]);
 const solid = new Solid(base);
 hollow(solid, { floor: 0.04, front: 0.78, back: -1.26 });
 windowIn(solid, FRONT.screen, 'front', [-1, 1, 0.35, 1, 0, 1.1]);
@@ -136,8 +136,8 @@ export async function build(car = new Shell()) {
   for (let i = 0; i < 8; i++) { const z = -1.590 - i * 0.040, half = 0.285 + i * 0.004; kit.plate([[-half, -0.012], [half, -0.012], [half, 0.012], [-half, 0.012]], 0.004, (u, v, w) => [u, tray(z + v) - 0.010 - v * 0.5 + w, z + v], FINISH.slat); }
   kit.tube(Array.from({ length: 21 }, (_, i) => { const x = mix(-0.725, 0.725, i / 20), z = -(2.268 - 0.10 * (x / 0.75) ** 4); return [x, tray(z) + 0.012 * (x / 0.7) ** 4 - 0.004, z]; }), 0.014, FINISH.rubber, { sides: 8, steps: 40 });
   // Pipes, heat shield, side skirts, trims.
-  for (const x of [0.335, 0.440]) exhaust(kit, 0.046, 0.16, { at: [x, -0.190, -2.185] });
-  exhaust(kit, 0.046, 0.16, { at: [-0.335, -0.190, -2.185] }); exhaust(kit, 0.046, 0.16, { at: [-0.440, -0.190, -2.180] });
+  for (const x of [0.335, 0.440]) exhaust(kit, 0.046, 0.16, { at: [x, -0.190, -2.205] });
+  exhaust(kit, 0.046, 0.16, { at: [-0.335, -0.190, -2.205] }); exhaust(kit, 0.046, 0.16, { at: [-0.440, -0.190, -2.200] });
   kit.plate([[-0.62, -1.50], [0.62, -1.50], [0.58, -2.12], [-0.58, -2.12]], 0.01, (u, v, w) => [u, -0.250 + 0.10 * ease(-1.5, -2.1, v) + w, v], FINISH.satin);
   const wall = sideOf(base, 0.3);
   kit.tube(Array.from({ length: 18 }, (_, i) => { const z = mix(0.44, -1.02, i / 17), y = roof(z) - 0.066; return [wall(y, z) + 0.001, y, z]; }), 0.0055, FINISH.chrome, { sides: 6, both: true });

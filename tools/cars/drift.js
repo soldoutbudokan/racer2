@@ -20,13 +20,13 @@ const lid = panels((z) => {
   return [[0, b + 0.012 * f, 0.04], [mix(0.26, 0.38, ease(2.1, 0.9, z)), b + 0.014 * f, 0.022], [mix(0.36, 0.50, ease(2.1, 0.9, z)), b - 0.012 * f + 0.010 * h, 0.06], [0.76, b + 0.052 * h + 0.012 * r, 0.09], [1.12, b - 0.030 + 0.040 * h, 0.02]];
 }, () => [0.004, 0, 0.006, 0.010]);
 // Arches cut from flat sheet and riveted on: round, with a hard edge all the way.
-const FACE = 1.052;
-const arch = (y, z, hub, r) => ease(r + 0.012, r - 0.012, Math.hypot((z - hub) * (z < hub ? 0.93 : 1), y * 0.98));
+const HOOPS = [[AXLE, 0.468], [-AXLE, 0.488]], round = (y, z, hub) => Math.hypot((z - hub) * (z < hub ? 0.94 : 1), y);
+const arches = (ax, y, z) => { let f = 9; for (const [hub, r] of HOOPS) f = Math.min(f, cut(round(y, z, hub) - r, ax - 1.054 + 0.15 * clamp01((y - 0.10) / 0.4) ** 2 + 0.03 * clamp01(-y / 0.3), 0.055)); return Math.max(f, 0.70 - ax); };
+const flange = (ax, y, z) => { let f = 9; for (const [hub, r] of HOOPS) f = Math.min(f, Math.max(round(y, z, hub) - r - 0.036, ax - flank(y, z) - 0.007 + 0.05 * ease(-0.150, -0.060, y - lid(0.88, z)))); return Math.max(f, 0.70 - ax); };
 const flank = panels((z) => {
   const p = plan(z), door = ease(0.95, 0.7, z) * ease(-0.95, -0.65, z);
   return [[-0.32, p - 0.040 + 0.030 * door, 0.02], [-0.19, p - 0.012 + 0.020 * door, 0.02], [-0.13, p - 0.030 - 0.018 * door, 0.03], [0.10, p - 0.008 - 0.016 * door, 0.07], [0.33, p, 0.045], [0.50, p - 0.052, 0.05], [0.9, p - 0.24, 0.05]];
 }, () => [0, 0, -0.006, 0.004, 0.006]);
-const side = (y, z) => { const w = flank(y, z), out = Math.max(arch(y, z, AXLE, 0.520), arch(y, z, -AXLE, 0.540)), face = FACE - 0.10 * clamp01((y - 0.12) / 0.4) ** 2 - 0.03 * clamp01(-y / 0.3); return mix(w, Math.max(w, face), out); };
 const face = panels(() => [[-0.32, 2.130, 0.015], [-0.20, 2.215, 0.02], [0.00, 2.220, 0.04], [0.14, 2.170, 0.05], [0.40, 1.98, 0.05]], () => [0.003, 0, 0.006]);
 export const noseAt = (ax, y) => face(y, 0) - 0.105 * (ax / 0.85) ** 2 - 0.17 * clamp01(ax / 0.98) ** 6;
 const back = panels(() => [[-0.32, 2.120, 0.02], [-0.08, 2.230, 0.02], [0.13, 2.245, 0.014], [0.165, 2.210, 0.014], [0.42, 2.170, 0.02], [0.50, 2.200, 0.02], [0.62, 2.260, 0.02]], () => [0.004]);
@@ -41,7 +41,8 @@ export function cabin(x, y, z) {
 }
 const lower = (x, y, z) => {
   const ax = Math.abs(x);
-  let f = cut(y - lid(ax, z), ax - side(y, z), 0.060);
+  let f = cut(ax - flank(y, z), y - lid(ax, z), 0.060);
+  if (ax > 0.65) f = join(Math.min(f, cut(flange(ax, y, z), y - lid(ax, z) - 0.004, 0.02)), cut(arches(ax, y, z), y - lid(ax, z) - 0.004, 0.05), 0.014);
   f = cut(f, z - noseAt(ax, y), 0.050);
   f = cut(f, -tailAt(ax, y) - z, 0.024);
   return cut(f, floor(ax, z) - y, 0.03);
@@ -76,7 +77,7 @@ solid.open('mouth', shaft(FRONT.mouth, 'front', 1.98), { box: front, k: 0.022, l
 solid.open('duct', shaft(FRONT.duct, 'front', 1.88), { box: front, k: 0.016, lip: 0.009 });
 solid.open('bowl', LAMP.sunk(0.070), { box: front, k: 0.005, lip: -0.004 });
 solid.open('vent', sunk(ABOVE.vent, 'above', 0.075), { box: [-0.5, 0.5, 0.15, 0.55, 1.0, 1.6], k: 0.010, lip: 0.004 });
-solid.open('panel', (x, y, z) => Math.max(REAR.panel.distance(x, y), z + tailAt(Math.abs(x), y) - 0.030), { box: rear, k: 0.008, lip: -0.003 });
+solid.open('panel', (x, y, z) => Math.max(REAR.panel.distance(x, y), z + tailAt(Math.abs(x), y) - 0.036), { box: rear, k: 0.008, lip: -0.003 });
 solid.open('ventR', (x, y, z) => Math.max(REAR.vent.distance(x, y), z + tailAt(Math.abs(x), y) - 0.10), { box: rear, k: 0.012, lip: 0.006 });
 wells(solid, [AXLE, -AXLE], ARCH, lid, { inner: 0.62 });
 
@@ -96,7 +97,7 @@ export async function build(car = new Shell()) {
   car.shiner('head', [[0.495, 0.124], [0.62, 0.124], [0.75, 0.142], [0.832, 0.200], [0.822, 0.212], [0.742, 0.154], [0.62, 0.136], [0.500, 0.136]], reach, { sink: 0.020, steps: 20 });
   car.shines('head', [0.68, 0.18, 2.00], 0.07).shines('tail', [0.60, 0.31, -2.14], 0.09);
   for (const [x, r] of [[0.680, 0.078], [0.500, 0.064]]) {
-    const z = -rearAt(x, 0.31) + 0.018, turn = [0, Math.PI - 0.22 * x, 0];
+    const z = -rearAt(x, 0.31) + 0.006, turn = [0.12, Math.PI - 0.40 * x, 0];
     car.round('tail', [x, 0.310, z], r, { turn, bulb: 0.86, dome: 0.28, tint: 0.10, bezel: FINISH.steel });
   }
 
@@ -108,11 +109,10 @@ export async function build(car = new Shell()) {
   slats(kit, ABOVE.vent, height, [1.43, 1.355, 1.28, 1.205]);
 
   // Rivets round the arches.
-  for (const [hub, r] of [[AXLE, 0.482], [-AXLE, 0.502]]) for (let i = 0; i <= 16; i++) {
-    const a = mix(-0.10, 1.10, i / 16) * Math.PI, z = hub + Math.cos(a) * r / (Math.cos(a) < 0 ? 0.93 : 1), y = Math.sin(a) * r / 0.98;
-    if (y < -0.15) continue;
-    const x = sideOf(base, 0.6)(y, z); if (y > lid(0.95, z) - 0.05) continue;
-    kit.pebble([0.004, 0.0085, 0.0085], 0.8, FINISH.steel, { at: [x + 0.001, y, z], both: true }, 8);
+  for (const [hub, hoop] of HOOPS) for (let i = 0; i <= 18; i++) {
+    const r = hoop + 0.020, a = mix(-0.12, 1.12, i / 18) * Math.PI, z = hub + Math.cos(a) * r / (Math.cos(a) < 0 ? 0.94 : 1), y = Math.sin(a) * r;
+    if (y < -0.17 || y > lid(0.88, z) - 0.130) continue;
+    kit.pebble([0.004, 0.0075, 0.0075], 0.8, FINISH.steel, { at: [sideOf(base, 0.6)(y, z) + 0.001, y, z], both: true }, 8);
   }
 
   // Splitter, dive planes, skirts with fins, diffuser.

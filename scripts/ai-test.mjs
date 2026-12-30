@@ -21,6 +21,8 @@ const context = new Proxy({}, {
   set() { return true; },
 });
 globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => context }) };
+const { loadCars } = await import('../src/carModels/index.js');
+await loadCars();
 const { createCar } = await import('../src/car.js');
 const { createTrack } = await import('../src/track.js');
 const DT = 1 / 120;

@@ -16,14 +16,14 @@ const roof = curve([[1.02, 0.43], [0.86, 0.545], [0.66, 0.690], [0.50, 0.796], [
 const plan = curve([[2.3, 0.815], [1.9, 0.850], [1.33, 0.862], [0.5, 0.868], [-0.5, 0.868], [-1.33, 0.862], [-1.9, 0.848], [-2.34, 0.810]]);
 const lid = panels((z) => {
   const b = bonnet(z), f = ease(2.2, 1.9, z) * ease(0.6, 0.9, z), s = ease(-1.5, -1.8, z);
-  return [[0, b + 0.012 * f + 0.004 * s, 0.03], [mix(0.17, 0.29, ease(2.15, 0.8, z)), b + 0.012 * f + 0.003 * s, 0.014], [mix(0.21, 0.335, ease(2.15, 0.8, z)), b, 0.016], [0.66, b - 0.010, 0.05], [0.84, b - 0.028, 0.03], [1.12, b - 0.075, 0.02]];
+  return [[0, b + 0.012 * f + 0.004 * s, 0.03], [mix(0.17, 0.29, ease(2.15, 0.8, z)), b + 0.012 * f + 0.003 * s, 0.014], [mix(0.21, 0.335, ease(2.15, 0.8, z)), b, 0.016], [0.66, b - 0.010, 0.05], [0.84, b - 0.020, 0.03], [1.12, b - 0.040, 0.02]];
 }, () => [0.003, 0, 0.003]);
 
 // The arches: flat-topped, standing square off the flank and thinning towards the back of each wheel.
 const out = (z) => 0.150 * ease(2.02, 1.72, z) * ease(0.80, 0.90, z) + 0.152 * ease(-0.72, -0.96, z) * ease(-2.10, -1.74, z);
 const side = panels((z) => {
   const p = plan(z), w = out(z), skirt = 0.040 * ease(1.1, 0.9, z) * ease(-1.1, -0.9, z);
-  return [[-0.32, p - 0.012 + skirt + w * 0.94, 0.02], [-0.10, p + 0.002 + skirt + w, 0.02], [-0.045, p + 0.002 + skirt * 0.2 + w, 0.012], [0.20, p + 0.002 + w, 0.03], [0.345, p + 0.002 + w * 0.94, 0.014], [0.418, p - 0.004 + w * 0.12, 0.014], [0.50, p - 0.022, 0.03], [0.62, p - 0.062, 0.05], [0.95, p - 0.23, 0.05]];
+  return [[-0.32, p - 0.012 + skirt + w * 0.94, 0.02], [-0.10, p + 0.002 + skirt + w, 0.02], [-0.045, p + 0.002 + skirt * 0.2 + w, 0.012], [0.20, p + 0.002 + w, 0.03], [0.400, p + 0.002 + w * 0.93, 0.014], [0.452, p - 0.008 + w * 0.10, 0.014], [0.52, p - 0.028, 0.03], [0.62, p - 0.062, 0.05], [0.95, p - 0.23, 0.05]];
 }, () => [0, 0, -0.004, 0.003]);
 
 const face = panels(() => [[-0.32, 2.215, 0.015], [-0.18, 2.290, 0.02], [0.00, 2.300, 0.015], [0.055, 2.262, 0.012], [0.10, 2.232, 0.012], [0.345, 2.205, 0.02], [0.45, 2.12, 0.03]], () => [0.003]);
@@ -80,14 +80,14 @@ solid.open('amber', inset(FRONT.amber, 0.018), { box: front, k: 0.004, lip: 0 })
 solid.open('mouth', shaft(FRONT.mouth, 'front', 2.08), { box: front, k: 0.012, lip: 0.007 });
 solid.open('duct', shaft(FRONT.duct, 'front', 2.06), { box: front, k: 0.012, lip: 0.007 });
 solid.open('lampR', insetR(REAR.lamp, 0.030), { box: rear, k: 0.004, lip: -0.003 });
-solid.open('plate', insetR(REAR.plate, 0.016), { box: rear, k: 0.005, lip: 0.003 });
+solid.open('plate', insetR(REAR.plate, 0.010), { box: rear, k: 0.004, lip: -0.004 });
 wells(solid, [AXLE, -AXLE], ARCH, lid, { inner: 0.62 });
 
 export const forms = { body: solid };
 
 export async function build(car = new Shell()) {
   const { kit } = car, height = heightOf(base, 0), rearAt = (x, y) => tailAt(Math.abs(x), y), front2 = (x, y) => noseAt(Math.abs(x), y);
-  await bodywork(car, solid, [0, 1.08, -0.31, 0.99, -2.40, 2.36], { cabin: FINISH.cloth, frame: FINISH.black, grille: FINISH.black, lamp: FINISH.alloy, amber: { color: [0.62, 0.20, 0.02], surface: [0.35, 0] }, mouth: FINISH.satin, duct: FINISH.satin, lampR: FINISH.black, plate: 'paint', well: FINISH.hole });
+  await bodywork(car, solid, [0, 1.08, -0.31, 0.99, -2.40, 2.36], { cabin: FINISH.cloth, frame: FINISH.black, grille: FINISH.black, lamp: FINISH.alloy, amber: { color: [0.62, 0.20, 0.02], surface: [0.35, 0] }, mouth: FINISH.satin, duct: FINISH.satin, lampR: FINISH.black, plate: FINISH.black, well: FINISH.hole });
   const screen = await glaze(car, base, (x, y, z) => (z > 0 ? FRONT.screen.distance(x, y) : 1), [0, 0.8, 0.45, 1.0, 0, 1.1], 0.30);
   for (const n of ['door', 'back']) await glaze(car, base, (x, y, z) => (x > 0.4 ? SIDE[n].distance(z, y) : 1), [0, 0.95, 0.45, 1.0, -1.35, 0.65], 0.42);
   await glaze(car, base, (x, y, z) => (y > 0.5 ? ABOVE.rearScreen.distance(x, z) : 1), [0, 0.7, 0.5, 1.0, -1.75, -0.9], 0.36);
@@ -126,7 +126,7 @@ export async function build(car = new Shell()) {
   const wall = sideOf(base, 0.3);
   kit.tube(Array.from({ length: 14 }, (_, i) => { const z = mix(0.40, -1.00, i / 13), y = roof(z) - 0.060; return [wall(y, z) + 0.001, y, z]; }), 0.005, FINISH.black, { sides: 5, both: true });
   for (const z of [-0.22, -0.98]) kit.pebble([0.012, 0.014, 0.062], 0.35, FINISH.black, { at: [side(0.455, z) + 0.008, 0.455, z], both: true }, 14);
-  exhaust(kit, 0.044, 0.14, { at: [0.52, -0.175, -2.31] }); exhaust(kit, 0.044, 0.14, { at: [0.42, -0.175, -2.315] });
+  exhaust(kit, 0.044, 0.14, { at: [0.52, -0.180, -2.345] }); exhaust(kit, 0.044, 0.14, { at: [0.42, -0.180, -2.350] });
   kit.plate([[-0.70, -1.65], [0.70, -1.65], [0.68, -2.30], [-0.68, -2.30]], 0.01, (u, v, w) => [u, -0.262 + 0.07 * ease(-1.65, -2.3, v) + w, v], FINISH.satin);
   for (const x of [0.15, 0.32, 0.62]) kit.plate([[-1.80, -0.255], [-2.32, -0.195], [-2.34, -0.275], [-1.90, -0.285]], 0.008, (u, v, w) => [x + w, v, u], FINISH.carbon, { both: true });
   car.mirrors([0.940, 0.625, 0.475], [0.78, 0.545, 0.50], { solid: base, size: [0.082, 0.058, 0.055], square: 0.35 });

@@ -223,15 +223,15 @@ kbd {
   position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap;
 }
-.car-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1.5px solid var(--ink); }
+.car-options { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1.5px solid var(--ink); }
 .car-option { position: relative; min-width: 0; cursor: pointer; border-bottom: 1px solid var(--rule); }
-.car-option:not(:nth-child(3n)) { border-right: 1px solid var(--rule); }
+.car-option:not(:nth-child(5n)) { border-right: 1px solid var(--rule); }
 /* The radio covers its entry: native keyboard and screen-reader behaviour,
    with the printed entry drawn underneath. */
 .car-option input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .car-option-content {
-  display: grid; grid-template-columns: 30px minmax(0, 1fr) 8px; column-gap: 10px; align-items: center;
-  padding: 8px 10px 8px 6px;
+  position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: 8px; align-items: center;
+  padding: 8px 6px 12px 5px;
   transition: background 0.14s;
 }
 .car-option:hover .car-option-content { background: rgba(27, 24, 19, 0.05); }
@@ -240,17 +240,18 @@ kbd {
 .car-option-number {
   grid-row: 1 / 3;
   display: grid; place-items: center;
-  width: 30px; height: 30px; padding-top: 1px;
+  width: 24px; height: 24px; padding-top: 1px;
   border: 1.5px solid var(--ink); border-radius: 50%;
-  font-family: var(--display); font-size: 14px;
+  font-family: var(--display); font-size: 11.5px;
 }
 .car-option input:checked + .car-option-content .car-option-number { background: var(--spot); border-color: var(--spot); color: var(--paper); }
 .car-option-name {
   display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-family: var(--display); font-size: 18px; line-height: 1.05; text-transform: uppercase; letter-spacing: 0.01em;
+  font-family: var(--display); font-size: 14.5px; line-height: 1.1; text-transform: uppercase; letter-spacing: 0.01em;
 }
-.car-option-color { grid-column: 2; display: block; font-style: italic; font-size: 13.5px; line-height: 1.2; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.car-swatch { grid-column: 3; grid-row: 1 / 3; width: 8px; height: 28px; border-radius: 1px; }
+.car-option-color { grid-column: 2; display: block; font-style: italic; font-size: 12.5px; line-height: 1.2; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Its paint, as a brush of colour along the foot of the entry. */
+.car-swatch { position: absolute; left: 5px; right: 6px; bottom: 5px; height: 4px; border-radius: 1px; }
 
 /* Ratings print as ten-cell bars. The ::after lays the cell gaps over the
    meter, so a 9/10 stops exactly on a gap. */
@@ -675,7 +676,7 @@ button:disabled { opacity: 0.45; cursor: wait; }
   .menu-layout { padding: 20px 0 12px; }
   .garage-stage { height: clamp(200px, 34vh, 260px); }
   .garage-caption b { font-size: 52px; }
-  .car-option-content { padding-top: 6px; padding-bottom: 6px; }
+  .car-option-content { padding-top: 6px; padding-bottom: 11px; }
   .car-performance { margin: 10px 0 7px; }
   .track-card { padding: 8px 11px 9px; }
   .track-card svg { height: 62px; margin: 4px 0 5px; }
@@ -695,7 +696,7 @@ button:disabled { opacity: 0.45; cursor: wait; }
   .menu-layout { align-content: center; padding-bottom: 32px; }
   .wordmark { font-size: 66px; }
   .garage-stage { height: clamp(330px, 38vh, 460px); }
-  .car-option-content { padding-top: 11px; padding-bottom: 11px; }
+  .car-option-content { padding-top: 10px; padding-bottom: 14px; }
   .track-card { padding: 12px 14px 14px; }
   .track-card svg { height: 104px; margin: 10px 0 12px; }
   .track-card.selected::after { top: 28px; height: 128px; }
@@ -713,8 +714,10 @@ button:disabled { opacity: 0.45; cursor: wait; }
   .masthead-keys { display: none; }
   .garage-panel { padding-right: 22px; }
   .race-setup { padding-left: 22px; }
-  .car-option-name { font-size: 15px; }
-  .car-option-color { font-size: 12.5px; }
+  .car-option-name { font-size: 12.5px; }
+  .car-option-color { font-size: 11px; }
+  .car-option-content { grid-template-columns: 0 minmax(0, 1fr); column-gap: 0; }
+  .car-option-number { display: none; }
   .car-rating { grid-template-columns: 80px minmax(24px, 1fr) 34px; gap: 6px; font-size: 9.5px; }
   .track-name { font-size: 15px; }
   .track-place { display: none; }
@@ -722,7 +725,7 @@ button:disabled { opacity: 0.45; cursor: wait; }
 }
 @media (max-width: 900px) {
   .car-options, .track-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .car-option:not(:nth-child(3n)), .track-card:not(:nth-child(3n)) { border-right: 0; }
+  .car-option:not(:nth-child(5n)), .track-card:not(:nth-child(3n)) { border-right: 0; }
   .car-option:nth-child(odd), .track-card:nth-child(odd) { border-right: 1px solid var(--rule); }
   .car-performance { grid-template-columns: 1fr; gap: 7px; }
   .track-place { display: block; }
@@ -754,6 +757,9 @@ button:disabled { opacity: 0.45; cursor: wait; }
   .garage-caption { font-size: 18px; }
   .garage-caption b { font-size: 46px; }
   .car-option-name { font-size: 16px; }
+  .car-option-color { font-size: 13px; }
+  .car-option-content { grid-template-columns: 24px minmax(0, 1fr); column-gap: 8px; }
+  .car-option-number { display: grid; }
   .car-rating { grid-template-columns: 96px minmax(30px, 1fr) 38px; font-size: 10px; }
   .car-specs { gap: 20px; }
   .car-specs strong { font-size: 20px; }

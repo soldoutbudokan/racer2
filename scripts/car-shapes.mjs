@@ -21,7 +21,7 @@ try {
   await page.waitForFunction(() => window.__ctx?.selectedCar, null, { timeout: 120000 });
   const reviewedCars = await page.evaluate(async () => {
     const THREE = window.__THREE;
-    const { buildVisualCar, ARCHETYPE_KEYS, showroomStance } = await import('/src/carModels/index.js');
+    const { buildVisualCar, ARCHETYPE_KEYS, showroomStance, loadCars } = await import('/src/carModels/index.js'); await loadCars?.();
     const { CAR_CHOICES } = await import('/src/carSelection.js');
     const { WHEEL_RADIUS } = await import('/src/stance.js');
     const { renderer, scene: gameScene } = window.__ctx;

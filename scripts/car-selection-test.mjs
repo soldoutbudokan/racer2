@@ -12,6 +12,10 @@ const expectedChoices = [
   { id: 'muscle', color: 0xd86632 },
   { id: 'roadster', color: 0x248b76 },
   { id: 'supercar', color: 0x7462d9 },
+  { id: 'touring', color: 0x23262e },
+  { id: 'prototype', color: 0x14306e },
+  { id: 'flatsix', color: 0xece7da },
+  { id: 'drift', color: 0xd02670 },
 ];
 assert.deepEqual(CAR_CHOICES.map(({ id, color }) => ({ id, color })), expectedChoices);
 const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -53,7 +57,7 @@ try {
   if (storageDescriptor) Object.defineProperty(globalThis, 'localStorage', storageDescriptor);
   else delete globalThis.localStorage;
 }
-console.log('PASS: six car choices, invalid preferences, persistence and unavailable storage');
+console.log('PASS: ten car choices, invalid preferences, persistence and unavailable storage');
 
 if (!process.argv.includes('--unit')) await checkBrowser();
 
@@ -306,8 +310,8 @@ async function checkBrowser() {
         await checkSelection(choice.id);
       }
     }
-    assert.equal(physicsSignatures.size, 6, 'all six physics packages were exercised in the actual race');
-    assert.equal(new Set(physicsSignatures.values()).size, 6, 'all six cars have different physical values');
+    assert.equal(physicsSignatures.size, CAR_CHOICES.length, 'every physics package was exercised in the actual race');
+    assert.equal(new Set(physicsSignatures.values()).size, CAR_CHOICES.length, 'all cars have different physical values');
 
     // Force known grid and roster draws through the real menu, finish button,
     // and R-key reset. Fresh races draw three grid values then three roster
@@ -404,9 +408,9 @@ async function checkBrowser() {
     const roster = run => run.cars.slice(1).map(entry => entry.archetype);
     assert.deepEqual(roster(gridRuns.started), ['hatch', 'open-wheel', 'muscle'], 'the first roster follows its own random draw');
     assert.deepEqual(roster(gridRuns.countdown), roster(gridRuns.started), 'countdown preserves the drawn roster');
-    assert.deepEqual(roster(gridRuns.restarted), ['supercar', 'hatch', 'open-wheel'], 'finish restart draws fresh opponents');
+    assert.deepEqual(roster(gridRuns.restarted), ['drift', 'hatch', 'open-wheel'], 'finish restart draws fresh opponents');
     assert.deepEqual(roster(gridRuns.reset), roster(gridRuns.restarted), 'R preserves the participants while shuffling their grid');
-    assert.deepEqual(roster(gridRuns.fresh), ['muscle', 'hatch', 'roadster'], 'a new race from the menu draws fresh opponents');
+    assert.deepEqual(roster(gridRuns.fresh), ['roadster', 'supercar', 'open-wheel'], 'a new race from the menu draws fresh opponents');
     assert.notDeepEqual([...roster(gridRuns.started)].sort(), [...roster(gridRuns.restarted)].sort(),
       'controlled restart draws change the opponent types, not just their order');
     assert.notDeepEqual([...roster(gridRuns.restarted)].sort(), [...roster(gridRuns.fresh)].sort(),

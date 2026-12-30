@@ -17,6 +17,8 @@ const canvasContext = new Proxy({}, {
   set() { return true; },
 });
 globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => canvasContext }) };
+const { loadCars } = await import('../src/carModels/index.js');
+await loadCars();
 const { createCar } = await import('../src/car.js');
 const DT = 1 / 120;
 const ROAD = ['road', 'road', 'road', 'road'];
@@ -24,7 +26,7 @@ const GRASS = ['grass', 'grass', 'grass', 'grass'];
 const COAST = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 const POWER = { ...COAST, throttle: 1 };
 const BRAKE = { ...COAST, brake: 1 };
-const ids = ['gt', 'hatch', 'open-wheel', 'muscle', 'roadster', 'supercar'];
+const ids = ['gt', 'hatch', 'open-wheel', 'muscle', 'roadster', 'supercar', 'touring', 'prototype', 'flatsix', 'drift'];
 assert.deepEqual(Object.keys(CAR_SPECS), ids);
 assert.equal(getCarSpec('__proto__'), CAR_SPECS.gt);
 assert.equal(getCarSpec('unknown'), CAR_SPECS.gt);
@@ -174,6 +176,7 @@ const pull = r => r.zero100 + r.zero160;
 // in the field, so quick steering, slow-corner grip and aero grip all count.
 const best = key => Math.max(...results.map(r => r[key]));
 const handling = r => r.response / best('response') + r.slowGrip / best('slowGrip') + r.fastGrip / best('fastGrip');
+console.table(results.map(r => ({ id: r.id, pull: +pull(r).toFixed(2), speed: +r.topSpeed.toFixed(0), handling: +handling(r).toFixed(3), stopping: +r.stopping.toFixed(1), rated: Object.values(ratings[r.id]).join(' ') })));
 for (const a of results) for (const b of results) {
   if (handling(a) > handling(b) + 0.05) assert.ok(ratings[a.id].handling >= ratings[b.id].handling,
     `${a.id}/${b.id}: handling ratings agree with the cornering measures`);
@@ -202,11 +205,14 @@ assert.ok(others('muscle', r => byId.muscle.response < r.response && byId.muscle
 assert.ok(byId.hatch.grassSpeed > byId['open-wheel'].grassSpeed + 40, 'rough surfaces reward the rally car');
 assert.ok(others('muscle', r => r === byId.hatch || byId.muscle.grassSpeed > r.grassSpeed),
   'the V8 rides rough ground better than everything but the rally car');
-assert.ok(others('muscle', r => r.fastSlip < 6),
-  'every car but the V8 stays planted when it lifts or trail-brakes in a fast bend');
+assert.ok(others('muscle', r => r === byId.drift || r.fastSlip < 6),
+  'every car but the V8 and the drift coupe stays planted when it lifts or trail-brakes in a fast bend');
+assert.ok(byId.drift.fastSlip > byId.muscle.fastSlip && byId.drift.fastSlip < 35, 'the drift coupe slides furthest, and can still be caught');
+assert.ok(byId.prototype.fastGrip > byId.gt.fastGrip * 1.08, 'fast corners reward the prototype over the GT3');
+assert.ok(byId.flatsix.stopping < byId.gt.stopping, 'weight over the back wheels helps the flat-six stop');
 assert.ok(byId.muscle.fastSlip < 15, 'the V8 slides in a fast bend but does not spin');
 assert.ok(byId.muscle.zero100 > byId.gt.zero100 + 0.8, 'the big block spins its tyres off the line');
-console.log('PASS: six physical driving profiles, meaningful strengths and weaknesses, and no universal winner');
+console.log('PASS: ten physical driving profiles, meaningful strengths and weaknesses, and no universal winner');
 
 // A real circuit confirms the packages remain driveable by the same driver;
 // its planner must read each instance's tyres, brakes and steering map.
@@ -262,7 +268,7 @@ for (const circuitId of circuitIds) {
     car.dispose();
   }
   const times = laps.map(lap => lap.lapTime);
-  // Six genuinely different cars cannot lap within a few percent everywhere:
+  // Ten genuinely different cars cannot lap within a few percent everywhere:
   // the oval is all fast corners and rewards wing alone. The bound is what
   // keeps a race winnable from any seat, not what makes the cars alike.
   const bound = circuitId === 'sprint' ? 1.26 : 1.14;

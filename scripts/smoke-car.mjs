@@ -31,7 +31,8 @@ globalThis.document = {
   },
 };
 
-const { buildVisualCar, ARCHETYPE_KEYS } = await import('../src/carModels/index.js');
+const { buildVisualCar, ARCHETYPE_KEYS, loadCars } = await import('../src/carModels/index.js');
+await loadCars();
 
 function checkGeom(label, geo) {
   const pos = geo.getAttribute('position');
@@ -58,27 +59,16 @@ function countMeshes(obj) {
     if (o.isMesh) {
       n++;
       const g = o.geometry;
-      if (g && g.index) tris += g.index.count / 3;
+      if (g && g.index) tris += Math.min(g.index.count, g.drawRange.count) / 3;
       else if (g && g.getAttribute('position')) tris += g.getAttribute('position').count / 3;
     }
   });
   return { n, tris: Math.round(tris) };
 }
 
-// the hull is the mesh with the most vertices
-// The painted lofted shell, not just "the biggest mesh": index.js tags it
-// `userData.noMerge` and leaves it un-baked, while mergeByMaterial() fuses all
-// the bolt-on detail into merged, NON-INDEXED meshes that can be larger. The
-// winding check below needs the indexed hull specifically.
-function findHull(root) {
-  let best = null, bestN = 0;
-  root.traverse((o) => {
-    if (!o.isMesh || !o.geometry?.getAttribute('position') || !o.geometry.index) return;
-    const n = o.geometry.getAttribute('position').count;
-    if (n > bestN) { bestN = n; best = o; }
-  });
-  return best;
-}
+// The painted bodywork. What else a body has, such as the linings of its
+// openings, may face inward.
+const findHull = (root) => root.getObjectByName('car-paint');
 
 let ok = true;
 for (const key of ARCHETYPE_KEYS) {
@@ -102,7 +92,8 @@ for (const key of ARCHETYPE_KEYS) {
 
 // --- winding check via signed volume (positive => outward CCW) ---
 {
-  const v = buildVisualCar('gt', 0xc8161d);
+  for (const key of ARCHETYPE_KEYS) {
+  const v = buildVisualCar(key, 0xc8161d);
   const hull = findHull(v.root);
   if (!hull) { console.log('\n!! no indexed hull mesh found — cannot check winding'); ok = false; }
   const pos = hull && hull.geometry.getAttribute('position');
@@ -110,14 +101,15 @@ for (const key of ARCHETYPE_KEYS) {
   if (idx) {
   let vol = 0;
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-  for (let i = 0; i < idx.count; i += 3) {
+  for (let i = 0; i < Math.min(idx.count, hull.geometry.drawRange.count); i += 3) {
     a.fromBufferAttribute(pos, idx.getX(i));
     b.fromBufferAttribute(pos, idx.getX(i + 1));
     c.fromBufferAttribute(pos, idx.getX(i + 2));
     vol += a.dot(b.clone().cross(c)) / 6;
   }
-  console.log(`\nHULL signed volume = ${vol.toFixed(3)} (${vol > 0 ? 'OUTWARD ok' : 'INSIDE-OUT — flip winding'})`);
+  console.log(`${key}: HULL signed volume = ${vol.toFixed(3)} (${vol > 0 ? 'OUTWARD ok' : 'INSIDE-OUT — flip winding'})`);
   if (vol <= 0) ok = false;
+  }
   }
 }
 

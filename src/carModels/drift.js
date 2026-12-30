@@ -11,7 +11,7 @@ export function livery(ink, { base, second, third, dark }, { height }) {
     pen.fill([[0.92, -0.200], [0.80, 0.060], [0.60, -0.020], [0.40, 0.120], [0.10, 0.010], [-0.25, 0.090], [-0.55, -0.050], [-0.86, 0.040], [-0.86, -0.200]], second);
     pen.line([[0.80, 0.092], [0.60, 0.012], [0.40, 0.152], [0.10, 0.042], [-0.25, 0.122], [-0.55, -0.018], [-0.80, 0.060]], 0.012, third);
     pen.text('86', [0.46, 0.310], 0.215, second, { italic: true }).text('NITRO', [-0.20, 0.265], 0.135, second, { italic: true });
-    pen.text('VORTEX', [0.10, -0.105], 0.075, dark, { italic: true }).text('FLUX', [1.90, 0.065], 0.040, second, { italic: true }).text('APEX', [-1.98, 0.120], 0.055, second, { italic: true });
+    pen.text('VORTEX', [0.10, -0.105], 0.075, dark, { italic: true }).text('FLUX', [1.86, 0.105], 0.040, second, { italic: true }).text('APEX', [-1.98, 0.120], 0.055, second, { italic: true });
     pen.gap([[0.665, 0.50], [0.68, 0.30], [0.64, -0.110], [-0.40, -0.110], [-0.50, 0.12], [-0.445, 0.54]]);
     pen.fill([[-0.26, 0.425], [-0.40, 0.432], [-0.40, 0.402], [-0.26, 0.396]], dark);
   });
@@ -25,8 +25,13 @@ export function livery(ink, { base, second, third, dark }, { height }) {
     pen.fill([[-0.62, 0.44], [0.62, 0.44], [0.58, 0.16], [-0.58, 0.16]], second).text('NITRO', [0, 0.275], 0.105, base, { angle: -90, italic: true });
     pen.text('86', [0, -0.32], 0.34, second, { angle: 90, italic: true });
   });
-  ink.front((pen) => { pen.text('VORTEX', [0, 0.090], 0.050, second, { italic: true }).fill([[-1.1, -0.205], [1.1, -0.205], [1.1, -0.42], [-1.1, -0.42]], dark); });
-  ink.rear((pen) => { pen.text('NITRO', [0, 0.310], 0.095, second, { italic: true }).text('VORTEX', [0, 0.070], 0.070, second, { italic: true }).fill([[-1.1, -0.070], [1.1, -0.070], [1.1, -0.42], [-1.1, -0.42]], dark); });
+  ink.front((pen) => {
+    pen.fill([[-0.42, 0.62], [0.42, 0.62], [0.42, 0.345], [-0.42, 0.345]], '#1b1c21');
+    pen.text('VORTEX', [0, 0.090], 0.050, second, { italic: true }).fill([[-1.1, -0.205], [1.1, -0.205], [1.1, -0.42], [-1.1, -0.42]], dark); });
+  ink.rear((pen) => {
+    // The back of each arch is black like its side.
+    mirrored((m) => pen.fill(m([[0.835, 0.7], [1.2, 0.7], [1.2, -0.5], [0.835, -0.5]]), dark));
+    pen.text('NITRO', [0, 0.310], 0.095, second, { italic: true }).text('VORTEX', [0, 0.070], 0.070, second, { italic: true }).fill([[-1.1, -0.070], [1.1, -0.070], [1.1, -0.42], [-1.1, -0.42]], dark); });
   const words = (g, text, size) => { g.font = `italic 900 ${size}px "Arial Narrow", Arial, "Liberation Sans Narrow", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 0, 4); };
   ink.patch('wing', (g, w, h) => { g.fillStyle = dark; g.fillRect(0, 0, w, h); g.translate(w / 2, h / 2); g.rotate(-Math.PI / 2); g.fillStyle = second; words(g, 'S I D E W A Y S', 66); });
   for (const name of ['plateL', 'plateR']) ink.patch(name, (g, w, h) => { g.fillStyle = second; g.fillRect(0, 0, w, h); g.fillStyle = third; g.fillRect(0, h * 0.80, w, 10); g.fillStyle = base; g.translate(w * 0.5, h * 0.42); words(g, '86', 88); });

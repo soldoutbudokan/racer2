@@ -169,12 +169,12 @@ export class Shell {
 export const pipe = (r, l) => new CylinderGeometry(r, r, l, 14, 1, true);
 export const ring = (r, t) => new TorusGeometry(r, t, 6, 16);
 /** An exhaust `l` metres long with its mouth `at` a spot, to the rear unless turned: a thin wall, and soot inside. */
-export function exhaust(kit, r, l, where, { look = FINISH.steel, deep = Math.min(l, 3 * r) } = {}) {
+export function exhaust(kit, r, l, where, { look = FINISH.steel, deep = Math.min(l, 1.15 * r) } = {}) {
   const bore = r * 0.86, soot = { color: [0.030, 0.027, 0.025], surface: [0.8, 0.3] };
   // From the bottom of the bore out, over a rolled lip, and back along the
   // wall, which the heat has browned near the mouth.
   const browned = { color: look.color.map((c, k) => c * [0.62, 0.50, 0.42][k]), surface: look.surface };
-  const line = [[0, deep], [bore, deep], [bore, r * 0.9], [bore, r * 0.25], [mix(bore, r, 0.25), 0.002], [mix(bore, r, 0.7), -0.001], [r * 1.015, r * 0.12], [r, r * 0.3], [r, Math.min(l, r * 1.2)], [r, Math.max(l, r * 1.21)]];
+  const line = [[0, deep], [bore, deep], [bore, Math.min(deep * 0.95, r * 0.9)], [bore, r * 0.25], [mix(bore, r, 0.25), 0.002], [mix(bore, r, 0.7), -0.001], [r * 1.015, r * 0.12], [r, r * 0.3], [r, Math.min(l, r * 1.2)], [r, Math.max(l, r * 1.21)]];
   const looks = [FINISH.hole, FINISH.hole, FINISH.hole, soot, look, look, look, browned, look, look];
   kit.lathe(line, (j) => looks[j], where);
 }
