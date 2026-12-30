@@ -13,7 +13,7 @@ export function livery(ink, { base, second, third, dark }, { height, paths }) {
     pen.line([[0.78, -0.180], [-0.10, -0.160], [-0.80, -0.015]], 0.010, third);
     pen.fill([[0.52, -0.105], [0.08, -0.105], [0.02, 0.215], [0.46, 0.215]], '#f4f3ee').text('17', [0.27, 0.055], 0.225, '#101014', { squeeze: 0.86, italic: true });
     pen.text('VELOCE', [-0.33, 0.055], 0.075, second, { italic: true }).text('NITRO', [0.25, 0.285], 0.042, second, { italic: true });
-    pen.text('APEX', [1.98, 0.105], 0.058, second, { italic: true }).text('TORQUE', [-1.98, 0.27], 0.055, second, { italic: true }).text('VORTEX', [-0.40, -0.115], 0.036, '#c9c8c2', { italic: true });
+    pen.text('VORTEX', [-0.40, -0.115], 0.036, '#c9c8c2', { italic: true });
     pen.text('AERO', [1.36, 0.425], 0.036, second, { italic: true });
     pen.fill([[-0.38, 0.49], [-0.38, 0.79], [-0.47, 0.79], [-0.47, 0.49]], dark);
     // Door, sill and bumper shut lines, the handle, the fuel filler, the jack.
@@ -30,7 +30,7 @@ export function livery(ink, { base, second, third, dark }, { height, paths }) {
       pen.disc([0.50 * s, 1.95], 0.016, '#b9bcc0').disc([0.62 * s, 0.86], 0.016, '#b9bcc0');
     });
     // Scuttle, and the strip across the top of the screen.
-    pen.fill([[-0.76, 0.60], [-0.74, 0.76], [-0.58, 0.90], [-0.30, 0.985], [0, 1.005], [0.30, 0.985], [0.58, 0.90], [0.74, 0.76], [0.76, 0.60]], dark);
+    pen.fill([[-0.76, 0.60], ...Array.from({ length: 33 }, (_, i) => { const x = -0.76 + i * 0.0475; return [x, 1.005 - 0.44 * x * x - 0.08 * x ** 6]; }), [0.76, 0.60]], dark);
     pen.fill([[-0.60, 0.30], [0.60, 0.30], [0.58, 0.06], [-0.58, 0.06]], dark).text('VORTEX', [0, 0.155], 0.062, '#f4f3ee', { angle: -90, italic: true });
     pen.text('17', [0, -0.36], 0.34, second, { angle: 90, squeeze: 0.9, italic: true });
     pen.text('17', [0.60, 1.62], 0.15, second, { angle: -90, squeeze: 0.9, italic: true }).text('VELOCE', [0, -1.92], 0.10, '#f4f3ee', { angle: 90, italic: true });

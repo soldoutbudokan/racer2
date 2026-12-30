@@ -155,13 +155,40 @@ export function mesh(solid, box, h, { half = true, steep = 2.6, blocks = null } 
       if (Math.abs(m) < h * 1.6) {
         const s = 0.0006, dm = [solid.zone(p[0] + s, p[1], p[2])[1] - solid.zone(p[0] - s, p[1], p[2])[1], solid.zone(p[0], p[1] + s, p[2])[1] - solid.zone(p[0], p[1] - s, p[2])[1], solid.zone(p[0], p[1], p[2] + s)[1] - solid.zone(p[0], p[1], p[2] - s)[1]].map((q) => q / 2 / s);
         const k = grad(...p), along = dm[0] * k[0] + dm[1] * k[1] + dm[2] * k[2], t = dm.map((q, a) => q - along * k[a]), l2 = t[0] ** 2 + t[1] ** 2 + t[2] ** 2;
-        if (l2 > 0.02) { const step = t.map((q) => -q * m / l2); if (Math.hypot(...step) < h * 0.55) p = p.map((q, a) => q + step[a]); }
+        if (l2 > 0.02) { const step = t.map((q) => -q * m / l2); if (Math.hypot(...step) < h * 0.3) p = p.map((q, a) => q + step[a]); }
       }
     }
     if (half && P[i * 3] === 0) p[0] = 0;
     P[i * 3] = p[0]; P[i * 3 + 1] = p[1]; P[i * 3 + 2] = p[2];
   }
+  if (zoned) index = part(P, index, solid, f, grad, e);
   return finish(P, index, solid, grad, { half, h });
+}
+
+/** Cut the triangles that lie across the line between skin and lining along that line. */
+function part(P, index, solid, f, grad, e) {
+  const far = [], spot = (i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], on = new Map(), out = [];
+  const at = (i) => far[i] ??= (() => { const m = solid.zone(...spot(i))[1]; return Math.abs(m) < 2e-4 ? 0 : m; })();
+  // Always worked out from the same end, so that two workers get the same spot to the last digit.
+  const split = (i, j) => {
+    const a = spot(i), b = spot(j); if (a[0] - b[0] || a[1] - b[1] ? (a[0] - b[0] || a[1] - b[1]) > 0 : a[2] > b[2]) return split(j, i);
+    const key = i * 4194304 + j; if (on.has(key)) return on.get(key);
+    let s = 0, t = 1; const low = at(i) < 0;
+    for (let q = 0; q < 14; q++) { const u = (s + t) / 2; if (solid.zone(...a.map((v, c) => mix(v, b[c], u)))[1] < 0 === low) s = u; else t = u; }
+    let p = a.map((v, c) => mix(v, b[c], (s + t) / 2));
+    const g = grad(...p), d = f(...p), l = (f(...p.map((v, c) => v + g[c] * e)) - f(...p.map((v, c) => v - g[c] * e))) / 2 / e;
+    if (l > 0.3 && Math.abs(d / l) < 0.0015) p = p.map((v, c) => v - g[c] * d / l);
+    if (a[0] === 0 && b[0] === 0) p[0] = 0;
+    const n = P.length / 3; P.push(...p); far[n] = 0; on.set(key, n); return n;
+  };
+  for (let t = 0; t < index.length; t += 3) {
+    const v = [index[t], index[t + 1], index[t + 2]], m = v.map(at), up = m.filter((q) => q > 0).length, down = m.filter((q) => q < 0).length;
+    if (!up || !down) { out.push(...v); continue; }
+    if (up + down === 2) { const k = m.indexOf(0), a = v[k], b = v[(k + 1) % 3], c = v[(k + 2) % 3], s = split(b, c); out.push(a, b, s, a, s, c); continue; }
+    const k = m.findIndex((q) => (q > 0) === (up === 1)), a = v[k], b = v[(k + 1) % 3], c = v[(k + 2) % 3], r = split(a, b), s = split(a, c);
+    out.push(a, r, s, r, b, c, r, c, s);
+  }
+  return out;
 }
 
 /** How many blocks of cells deep mesh() would go: what there is to share out between workers. */
