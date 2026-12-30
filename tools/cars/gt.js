@@ -37,7 +37,7 @@ const belt = curve([[1.1, 0.70], [0.7, 0.755], [0.3, 0.792], [-0.1, 0.806], [-0.
 const glassSide = panels((z) => { const b = belt(z); return [[0.40, b + 0.012, 0.02], [0.50, b - 0.004, 0.03], [0.80, b - 0.178, 0.05], [0.95, b - 0.32, 0.04]]; }, () => [0, 0.016, 0]);
 export function cabin(x, y, z) {
   const ax = Math.abs(x), wrap = 0.34 * ease(0.0, 0.6, z) - 0.16 * ease(-0.7, -1.4, z);
-  return Math.max(cut((y - roof(z + wrap * ax * ax) + 0.045 * ax * ax) * 0.86, (ax - glassSide(y, z)) * 0.94, 0.07), 0.30 - y);
+  return Math.max(cut((y - roof(z + wrap * ax * ax) + 0.045 * ax * ax) * 0.86, (ax - glassSide(y, z)) * 0.94, 0.07), 0.30 - y, -2.12 - z);
 }
 const lower = (x, y, z) => {
   const ax = Math.abs(x);
@@ -73,17 +73,18 @@ const solid = new Solid(base);
 const within = (o, u, v, deep) => (x, y, z, b) => Math.max(-(b + deep), o.distance(u(x, y, z), v(x, y, z)));
 const X = (x) => x, Y = (x, y) => y, Zc = (x, y, z) => z;
 solid.open('cabin', (x, y, z, b) => cut(b + 0.042, cut(0.02 - y, cut(z - 0.86, -1.62 - z, 0.05), 0.05), 0.03), { box: [-1, 1, -0.1, 1, -1.8, 1] });
-solid.open('frame', within(FRONT.screen, X, Y, 0.09), { k: 0.004, box: [-1, 1, 0.3, 1, -0.1, 1.2] });
-for (const n of ['door', 'quarter']) solid.open('frame', within(SIDE[n], Zc, Y, 0.09), { k: 0.004, box: [0.3, 1, 0.4, 1, -1.3, 0.7] });
-solid.open('frame', within(ABOVE.rearScreen, X, Zc, 0.09), { k: 0.004, box: [-1, 1, 0.45, 1, -1.8, -0.6] });
+solid.open('frame', within(FRONT.screen, X, Y, 0.047), { k: 0.004, lip: -0.012, box: [-1, 1, 0.3, 1, -0.1, 1.2] });
+for (const n of ['door', 'quarter']) solid.open('frame', within(SIDE[n], Zc, Y, 0.047), { k: 0.004, lip: -0.012, box: [0.3, 1, 0.4, 1, -1.3, 0.7] });
+solid.open('frame', within(ABOVE.rearScreen, X, Zc, 0.047), { k: 0.004, lip: -0.012, box: [-1, 1, 0.45, 1, -1.8, -0.6] });
+// The lining of a hole goes in square to the car, not to the skin.
 const front = [-1.2, 1.2, -0.4, 0.45, 1.5, 2.6], rear = [-1.2, 1.2, -0.4, 0.7, -2.6, -1.8];
-solid.open('mouth', (x, y, z) => Math.max(FRONT.mouth.distance(x, y), 2.10 - z), { box: front, k: 0.022 });
-solid.open('duct', (x, y, z) => Math.max(FRONT.duct.distance(x, y), 1.98 - z), { box: front, k: 0.018 });
-solid.open('bowl', within(FRONT.lamp, X, Y, 0.085), { box: front, k: 0.005 });
+solid.open('mouth', (x, y, z) => Math.max(FRONT.mouth.distance(x, y), 2.10 - z), { box: front, k: 0.022, lip: 0.012 });
+solid.open('duct', (x, y, z) => Math.max(FRONT.duct.distance(x, y), 1.98 - z), { box: front, k: 0.018, lip: 0.012 });
+solid.open('bowl', within(FRONT.lamp, X, Y, 0.085), { box: front, k: 0.005, lip: -0.004 });
 solid.open('vent', within(ABOVE.vent, X, Zc, 0.10), { box: [0, 0.7, 0.2, 0.6, 1, 1.8], k: 0.012 });
-solid.open('lampR', (x, y, z) => Math.max(REAR.lamp.distance(x, y), z + tailAt(x, y) - 0.045), { box: rear, k: 0.005 });
+solid.open('lampR', (x, y, z) => Math.max(REAR.lamp.distance(x, y), z + tailAt(x, y) - 0.045), { box: rear, k: 0.005, lip: -0.004 });
 solid.open('mesh', (x, y, z) => Math.max(REAR.mesh.distance(x, y), z + tailAt(x, y) - 0.06), { box: rear, k: 0.010 });
-for (const hub of [AXLE, -AXLE]) solid.open('well', (x, y, z) => cut(Math.hypot(z - hub, y > 0 ? y : y * 0.75) - ARCH, 0.60 - x, 0.03), { k: 0.010, lip: 0.010, box: [0.5, 1.3, -0.5, 0.6, hub - 0.6, hub + 0.6] });
+for (const hub of [AXLE, -AXLE]) solid.open('well', (x, y, z) => Math.max(cut(Math.hypot(z - hub, y > 0 ? y : y * 0.75) - ARCH, 0.62 - x, 0.03), y - top(x, z) + 0.025), { k: 0.010, lip: 0.010, box: [0.5, 1.3, -0.5, 0.6, hub - 0.6, hub + 0.6] });
 // Air let out behind the front wheels, and taken in ahead of the rear ones.
 solid.open('gill', (x, y, z) => Math.max(block(x - 1.0, y - 0.05, z - 0.855, 0.14, 0.20 - 0.12 * (z - 0.855), 0.075, 0.02), 0.885 - x), { k: 0.014, box: [0.8, 1.2, -0.3, 0.45, 0.6, 1.05] });
 
@@ -111,7 +112,9 @@ export async function build(car = new Shell()) {
   kit.add(ring(0.032, 0.008), FINISH.red, { at: [0.52, -0.06, -2.29] });
   kit.add(ring(0.032, 0.008), FINISH.red, { at: [-0.60, -0.17, 2.30] });
   kit.plate(REAR.mesh.path, 0.002, (u, v, w) => [u, v, 0.030 - rearAt(u, v) + w], mesh(FINISH.dark, 17));
-  kit.plate(FRONT.mouth.path, 0.002, (u, v, w) => [u, v, noseAt(Math.abs(u), v) - 0.055 + w], mesh(FINISH.dark, 20));
+  kit.plate(FRONT.mouth.path, 0.002, (u, v, w) => [u, v, noseAt(Math.abs(u), v) - 0.085 + w], mesh(FINISH.alloy, 24));
+  for (const [y, half] of [[0.040, 0.42], [-0.035, 0.48], [-0.110, 0.55], [-0.180, 0.52]]) kit.foil([-1, -0.5, 0, 0.5, 1].map((s) => ({ at: [s * half, y, noseAt(Math.abs(s * half), y) - 0.022], chord: 0.055, pitch: 8, thick: 0.2, camber: 0 })), FINISH.satin, { points: 5 });
+  for (const s of [1, -1]) kit.plate(FRONT.duct.path.map(([u, v]) => [u * s, v]), 0.002, (u, v, w) => [u, v, noseAt(Math.abs(u), v) - 0.12 + w], mesh(FINISH.dark, 24));
   car.shiner('tail', [[0.44, 0.372], [0.68, 0.372], [0.935, 0.362], [0.915, 0.392], [0.68, 0.398], [0.44, 0.395]], rearAt, { sink: 0.018 });
   car.shiner('head', [[0.545, 0.128], [0.72, 0.124], [0.915, 0.196], [0.935, 0.256], [0.915, 0.258], [0.895, 0.212], [0.72, 0.146], [0.56, 0.146]], frontOf(base), { sink: 0.030, steps: 20 });
   for (const x of [0.70, 0.80]) car.round('head', [x, 0.193 + (x - 0.70) * 0.35, 2.02 - (x - 0.70) * 0.6], 0.036, { turn: [-0.15, 0.25, 0], bulb: 0.42, dome: 0.5 });

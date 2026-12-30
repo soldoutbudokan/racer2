@@ -191,7 +191,7 @@ export function glassMaterial(place, wiper = null) {
  */
 export function kitMaterial(block = null) {
   const uBlock = { value: new THREE.Vector4(...(block ?? [0, 0, 0, -1])) };
-  const kit = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, side: THREE.DoubleSide, envMapIntensity: 0.30 });
+  const kit = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, side: THREE.DoubleSide, envMapIntensity: 0.42 });
   kit.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uWet: wet.uWet, uPixel: thin.uPixel, uSunWorld: forest.uSunWorld, uBlock });
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\nattribute vec2 surface; attribute float shade; varying float vShade; varying vec3 vSurface, vMesh, vCarAt, vSunAt; uniform float uPixel; uniform vec3 uSunWorld;${SWELL_GLSL}`)
@@ -220,7 +220,7 @@ export function kitMaterial(block = null) {
 	}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix( 1.0, vSurface.x, web ) * ( 1.0 - 0.45 * uWet );').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSurface.y * web;')
       .replace('#include <aomap_fragment>', /* glsl */`#include <aomap_fragment>
-	float open = smoothstep( 0.0, 0.82, vShade ) * 0.98 + 0.02;
+	float open = mix( 0.10, 1.0, smoothstep( 0.0, 0.70, vShade ) );
 	reflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open; reflectedLight.directSpecular *= 1.0 - 0.8 * uWet;
 	vec3 low = vec3( - uBlock.x, - 0.02, uBlock.y ), high = vec3( uBlock.x, uBlock.w, uBlock.z );
 	if ( uBlock.w > 0.0 && ( vCarAt.z < low.z || vCarAt.z > high.z || vCarAt.y < low.y ) ) {
