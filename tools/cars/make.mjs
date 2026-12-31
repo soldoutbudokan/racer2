@@ -11,7 +11,7 @@ car.crew = new Crew(url);
 await module.build(car);
 car.crew.leave();
 // What the livery is painted by: outlines, and the height of the body.
-const { paths, base } = module, rows = [24, 126], wide = 1.12, long = 2.5, height = heightOf(base, -0.2), front = frontOf(base, 0.6);
+const { paths, base } = module, rows = [57, 126], wide = 1.12, long = 2.5, height = heightOf(base, -0.2), front = frontOf(base, 0.6);
 const shape = paths && { paths: Object.fromEntries(Object.entries(paths).map(([k, o]) => [k, o.path.map((p) => p.map((v) => Math.round(v * 1e4) / 1e4))])), rows, wide, long, fronts: Array.from({ length: 24 * 27 }, (_, i) => Math.round(1000 * front((i % 24) / 23 * wide, -0.42 + Math.floor(i / 24) * 0.04))), heights: Array.from({ length: rows[0] * rows[1] }, (_, i) => Math.round(1000 * height((i % rows[0]) / (rows[0] - 1) * wide, (Math.floor(i / rows[0]) / (rows[1] - 1) * 2 - 1) * long))) };
 const spec = getCarSpec(key), groups = {}, blobs = []; let at = 0;
 const push = (typed) => { const b = Buffer.from(typed.buffer, typed.byteOffset, typed.byteLength); const o = at; blobs.push(b); at += b.length; return o; };

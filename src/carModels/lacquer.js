@@ -146,7 +146,7 @@ export function paintMaterial(map, place, flake = 0) {
 
 /** Windows and lamp covers: dark or clear, mirroring the world by Fresnel's law. The wipers are drawn with them. */
 export function glassMaterial(place, wiper = null) {
-  const m = new THREE.MeshPhysicalMaterial({ color: 0x04060a, roughness: 0.08, transparent: true, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false, envMapIntensity: 0.5 });
+  const m = new THREE.MeshPhysicalMaterial({ color: 0x04060a, roughness: 0.035, transparent: true, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false, envMapIntensity: 0.5 });
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, shares(place), wiperUniforms(wiper));
     shader.vertexShader = VERTEX(shader.vertexShader, `\nattribute float tint; varying float vTint;${WIPER_VERTEX.pars}`, ` vTint = tint; ${WIPER_VERTEX.position}`)
@@ -168,6 +168,10 @@ export function glassMaterial(place, wiper = null) {
 			#else
 				vec3 seen = carSees( dir, 0.09 );
 			#endif
+			// The sun in a window is a spark a finger wide, not the lamp-sized glare
+			// that a highlight worked out for rougher stuff makes of it.
+			float off = sqrt( max( 0.0, 2.0 - 2.0 * dot( dir, normalize( uSunDir ) ) ) ), blur = 0.7 * length( fwidth( dir ) );
+			vec3 glare = min( reflectedLight.directSpecular, vec3( 9.0 ) ) * ( smoothstep( 0.016 + blur, 0.006, off ) * 0.016 / ( 0.016 + blur ) ) + min( reflectedLight.directSpecular, vec3( 1.0 ) ) * 0.10;
 			vec3 pale = vec3( 0.0 );
 			if ( uWet > 0.0 ) {
 				// Both faces of the glass and the water on it send light back.
@@ -175,7 +179,7 @@ export function glassMaterial(place, wiper = null) {
 				pale = mix( uStormHigh, uStormLow, 0.75 ) * rained.w * 0.14;
 			}
 			diffuseColor.a = 1.0 - ( 1.0 - hides ) * ( 1.0 - share );
-			outgoingLight = ( seen * share + pale + reflectedLight.directSpecular + diffuse * hides * 0.2 ) / diffuseColor.a;
+			outgoingLight = ( seen * share + pale + glare + diffuse * hides * 0.2 ) / diffuseColor.a;
 		}
 		#include <opaque_fragment>`);
   };

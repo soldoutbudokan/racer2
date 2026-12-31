@@ -1,7 +1,7 @@
 import { bell, clamp01, curve, cut, ease, heightOf, hump, join, mix, sideOf } from '../../src/carModels/clay.js';
 import { fine, FINISH, mesh } from '../../src/carModels/kit.js';
 import { ON_SHEET } from '../../src/carModels/livery.js';
-import { cockpit, exhaust, LENS, ring, Shell, slats } from '../../src/carModels/shell.js';
+import { cockpit, exhaust, LENS, Shell, slats, towEye } from '../../src/carModels/shell.js';
 import { fitWiper } from '../../src/carModels/wetSkin.js';
 import { asSkin, bodywork, glaze, lump } from './body.js';
 import { facing, hollow, shaft, sunk, wells, windowIn } from './common.js';
@@ -95,7 +95,7 @@ windowIn(solid, FRONT.screen, 'front', [-1, 1, 0.35, 1, 0, 1.1]);
 for (const n of ['door', 'quarter']) windowIn(solid, SIDE[n], 'side', [0.35, 1, 0.45, 1, -1.25, 0.65]);
 windowIn(solid, ABOVE.rearScreen, 'above', [-0.8, 0.8, 0.5, 1, -1.4, -0.6]);
 const front = [-1.2, 1.2, -0.4, 0.5, 1.5, 2.3], rear = [-1.2, 1.2, -0.2, 0.4, -2.4, -1.7];
-solid.open('bowl', (x, y, z) => { const [r, t] = barrel(x, y, z, 0.110); return Math.max(r, -0.09 - t); }, { box: front, k: 0.006, lip: 0 });
+solid.open('bowl', (x, y, z) => { const [r, t] = barrel(x, y, z, 0.106); return Math.max(r, -0.09 - t); }, { box: front, k: 0.006, lip: 0 });
 solid.open('mouth', shaft(FRONT.mouth, 'front', 1.88), { box: front, k: 0.016, lip: 0.010 });
 solid.open('duct', shaft(FRONT.duct, 'front', 1.88), { box: front, k: 0.014, lip: 0.008 });
 solid.open('marker', MARKER.sunk(0.014), { box: front, k: 0.005, lip: 0.002 });
@@ -130,7 +130,7 @@ export async function build(car = new Shell()) {
   for (const s of [1, -1]) kit.plate(REAR.vent.path.map(([u, v]) => [u * s, v]), 0.002, (u, v, w) => [u, v, 0.03 - rearAt(u, v) + w], mesh(FINISH.dark, 16));
   kit.plate([...Array.from({ length: 21 }, (_, i) => { const x = mix(-0.93, 0.93, i / 20); return [x, front2(Math.min(Math.abs(x), 0.88), -0.2) + 0.045 - 0.05 * Math.abs(x) ** 8]; }), [0.93, 1.60], [-0.93, 1.60]], 0.012, (u, v, w) => [u, -0.258 + w, v], FINISH.satin);
   kit.plate([[0.72, 0.80], [0.930, 0.76], [0.860, 0.4], [0.860, -0.35], [0.965, -0.76], [0.72, -0.80]], 0.014, (u, v, w) => [u, -0.262 + w, v], FINISH.satin, { both: true });
-  kit.add(ring(0.030, 0.007), FINISH.red, { at: [-0.40, 0.105, 2.055], turn: [0, Math.PI / 2, 0] });
+  towEye(kit, [-0.28, 0.026, front2(0.28, 0.026)], 1);
 
   // Slats in the engine lid, black rubber along the lip of the tray.
   for (let i = 0; i < 8; i++) { const z = -1.590 - i * 0.040, half = 0.285 + i * 0.004; kit.plate([[-half, -0.012], [half, -0.012], [half, 0.012], [-half, 0.012]], 0.004, (u, v, w) => [u, tray(z + v) - 0.010 - v * 0.5 + w, z + v], FINISH.slat); }

@@ -3,7 +3,7 @@ import { fine, FINISH } from '../../src/carModels/kit.js';
 import { cockpit, exhaust, gills, LENS, Shell } from '../../src/carModels/shell.js';
 import { fitWiper } from '../../src/carModels/wetSkin.js';
 import { asSkin, bodywork, glaze, lump } from './body.js';
-import { hollow, shaft, sunk, wells, windowIn } from './common.js';
+import { hollow, mark, shaft, sunk, wells, windowIn } from './common.js';
 import { outline, panels, Solid } from './kernel.js';
 
 // A big-engined coupe of the late sixties, prepared for the track: long flat
@@ -18,7 +18,7 @@ const plan = curve([[2.5, 0.885], [2.2, 0.925], [1.475, 0.950], [0.8, 0.945], [0
 const hip = (z) => hump(z + 1.45, 1.05);
 
 const lid = panels((z) => {
-  const b = bonnet(z), scoop = 0.040 * ease(1.98, 1.90, z) * ease(0.70, 0.95, z), f = ease(2.45, 2.1, z);
+  const b = bonnet(z), scoop = 0.040 * ease(1.98, 1.90, z) * ease(0.86, 1.08, z), f = ease(2.45, 2.1, z);
   return [[0, b + scoop, 0.03], [mix(0.236, 0.250, ease(1.9, 0.9, z)), b + scoop * 0.92, 0.010], [mix(0.285, 0.305, ease(1.9, 0.9, z)), b, 0.012], [0.60, b - 0.004, 0.04], [0.86, b + 0.012 * f + 0.022 * hip(z), 0.05], [1.12, b - 0.040 + 0.010 * hip(z), 0.02]];
 }, (z) => [0.002, 0, 0.003, 0, 0.003]);
 
@@ -66,6 +66,7 @@ const FRONT = {
 const REAR = { panel: outline([[-0.80, 0.345, 0.02], [0.80, 0.345, 0.02], [0.78, 0.135, 0.02], [-0.78, 0.135, 0.02]]) };
 const ABOVE = {
   rearScreen: outline([[-0.545, -0.98, 0.07], [0.545, -0.98, 0.07], [0.485, -1.74, 0.08], [-0.485, -1.74, 0.08]]),
+  cowl: outline([[-0.755, 0.62, 0.02], ...[-0.72, -0.60, -0.45, -0.30, -0.15, 0, 0.15, 0.30, 0.45, 0.60, 0.72].map((x) => [x, 0.800 - 0.20 * x * x - 0.10 * x ** 6, 0.03]), [0.755, 0.62, 0.02], [0.60, 0.45, 0.02], [-0.60, 0.45, 0.02]]),
   scoop: outline([[-0.125, 1.905, 0.01], [0.125, 1.905, 0.01], [0.125, 1.935, 0.01], [-0.125, 1.935, 0.01]]),
 };
 
@@ -80,19 +81,20 @@ solid.open('slot', shaft(FRONT.slot, 'front', 2.24), { box: front, k: 0.012, lip
 solid.open('marker', sunk(FRONT.marker, 'front', 0.022), { box: front, k: 0.006, lip: 0.003 });
 solid.open('panel', (x, y, z) => Math.max(REAR.panel.distance(x, y), z + tailAt(Math.abs(x), y) - 0.028), { box: rear, k: 0.006, lip: 0.012 });
 for (const o of SIDE.scoop) solid.open('gill', sunk(o, 'side', 0.035), { box: [0.6, 1.2, 0.2, 0.45, -1.0, -0.6], k: 0.006, lip: 0.002 });
+mark(solid, 'cowl', ABOVE.cowl, 'above', [-0.8, 0.8, 0.40, 0.56, 0.4, 0.95]);
 wells(solid, [AXLE, -AXLE], ARCH, lid, { inner: 0.64 });
 
 export const forms = { body: solid };
 
 export async function build(car = new Shell()) {
   const { kit } = car;
-  await bodywork(car, solid, [0, 1.12, -0.31, 0.93, -2.56, 2.52], { cabin: FINISH.cloth, frame: FINISH.black, grille: FINISH.satin, slot: FINISH.satin, marker: FINISH.yellow, panel: FINISH.black, gill: FINISH.hole, well: FINISH.hole });
+  await bodywork(car, solid, [0, 1.12, -0.31, 0.93, -2.56, 2.52], { cabin: FINISH.cloth, frame: FINISH.black, cowl: FINISH.satin, grille: FINISH.satin, slot: FINISH.satin, marker: FINISH.yellow, panel: FINISH.black, gill: FINISH.hole, well: FINISH.hole });
   const screen = await glaze(car, base, (x, y, z) => (z > -0.2 ? FRONT.screen.distance(x, y) : 1), [0, 0.8, 0.4, 0.95, -0.2, 1], 0.26);
   for (const n of ['door', 'quarter']) await glaze(car, base, (x, y, z) => (x > 0.35 ? SIDE[n].distance(z, y) : 1), [0, 0.95, 0.4, 0.95, -1.2, 0.6], 0.36);
   await glaze(car, base, (x, y, z) => (y > 0.45 ? ABOVE.rearScreen.distance(x, z) : 1), [0, 0.7, 0.45, 0.95, -1.9, -0.8], 0.32);
 
   // Chrome blades front and rear, wrapped round the corners, on black irons.
-  const blade = (at, y0, half, r) => (x, y, z) => { const ax = Math.abs(x), e = at(Math.min(ax, 1.0), y0); return cut(cut(Math.abs(y - y0) - half + 0.35 * (z - e) ** 2, cut(z - e - 0.052, e - 0.012 - z, 0.012), 0.014), ax - r, 0.03); };
+  const blade = (at, y0, half, r) => (x, y, z) => { const ax = Math.abs(x), e = at(Math.min(ax, 1.0), y0), v = (y - y0) / half; return cut(cut(Math.abs(y - y0) - half, cut(z - e - 0.054 + 0.020 * v * v, e - 0.012 - z, 0.012), 0.010), ax - r, 0.03); };
   await lump(kit, blade(noseAt, 0.022, 0.046, 0.955), [0, 1.0, -0.06, 0.10, 2.10, 2.54], FINISH.chrome, { h: 0.005 });
   const rearBlade = blade(tailAt, 0.045, 0.044, 0.955);
   await lump(kit, (x, y, z) => rearBlade(x, y, -z), [0, 1.0, -0.03, 0.12, -2.54, -2.10], FINISH.chrome, { h: 0.005 });

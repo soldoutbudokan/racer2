@@ -22,7 +22,7 @@ export function livery(ink, { base, second, third, dark }, { height }) {
       pen.gap(m([[0.0, -1.50], [0.56, -1.47], [0.66, -1.60], [0.68, -2.10]]));
     });
     pen.fill([[-0.74, 0.60], ...Array.from({ length: 25 }, (_, i) => { const x = -0.72 + i * 0.06; return [x, 0.965 - 0.38 * x * x - 0.12 * x ** 6]; }), [0.74, 0.60]], dark);
-    pen.fill([[-0.62, 0.44], [0.62, 0.44], [0.58, 0.16], [-0.58, 0.16]], second).text('NITRO', [0, 0.275], 0.105, base, { angle: -90, italic: true });
+    pen.fill([[-0.62, 0.44], [0.62, 0.44], [0.58, 0.16], [-0.58, 0.16]], second).text('NITRO', [0, 0.235], 0.080, base, { angle: -90, italic: true });
     // The lip of the tail, and the ledge above its bumper.
     const tail = Array.from({ length: 23 }, (_, i) => { const x = -1.1 + i * 0.1, a = Math.min(Math.abs(x), 1); return [x, -2.200 + 0.085 * (x / 0.85) ** 2 + 0.14 * a ** 6]; });
     pen.fill([...tail.filter(([x]) => Math.abs(x) < 0.84), [0.8, -2.5], [-0.8, -2.5]], base);

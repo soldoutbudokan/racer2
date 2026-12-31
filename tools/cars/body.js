@@ -6,6 +6,9 @@ import { mirrored, simplify } from './simplify.js';
 
 export const quality = { h: Number(process.env.CELL ?? 0.006), error: Number(process.env.ERROR ?? 0.0009) };
 
+/** Linings that show from outside, made as fine as the skin. */
+const SEEN = ['skin', 'frame', 'cowl', 'under', 'bowl', 'lamp', 'lampR'];
+
 /** Add a mesh to a mould, `dress(zone)` giving what its corners carry, or null to leave that zone out. */
 export function pour(mould, m, dress) {
   const known = new Map();
@@ -24,7 +27,7 @@ export function pour(mould, m, dress) {
  * `linings[its name]`, a finish, 'paint', or null for nothing at all.
  */
 export async function bodywork(car, solid, box, linings, { h = quality.h, error = quality.error, ...more } = {}) {
-  const t = Date.now(), dense = car.crew ? await car.crew.mesh('body', box, h) : mesh(solid, box, h), less = await simplify(dense, { error, ...more }), m = mirrored(refine(less, solid));
+  const t = Date.now(), dense = car.crew ? await car.crew.mesh('body', box, h) : mesh(solid, box, h), seen = solid.names.flatMap((name, i) => (SEEN.includes(name) ? [i] : [])), less = await simplify(dense, { error, seen, ...more }), m = mirrored(refine(less, solid, { seen }));
   const look = solid.names.map((name, i) => (i === 0 ? 'paint' : name in linings ? linings[name] : FINISH.hole));
   pour(car.paint, m, (z) => (look[z] === 'paint' ? ON_SHEET : null));
   pour(car.kit, m, (z) => (look[z] === 'paint' ? null : look[z]));

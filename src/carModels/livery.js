@@ -133,9 +133,9 @@ export function paintLivery(colours, paint, { size = SHEET, seed = 1 } = {}) {
      * body's front, `reach(x, y)`, to carry it over the nose as well.
      */
     slash(from, to, colour, { lean = 1, height, reach = null } = {}) {
-      const at = (z, y) => z - lean * (y + 0.36), edge = (z0) => Array.from({ length: 25 }, (_, i) => {
-        const x = 1.1 * (1 - i / 24); let z = at(z0, 0.6);
-        for (let k = 0; k < 6; k++) z = mix(z, at(z0, height(x, z)), 0.7);
+      const at = (z, y) => z - lean * (y + 0.36), edge = (z0) => Array.from({ length: 57 }, (_, i) => {
+        const x = 1.1 * (1 - i / 56); let z = at(z0, 0.6);
+        for (let k = 0; k < 10; k++) z = mix(z, at(z0, height(x, z)), 0.7);
         return [x, z];
       });
       this.sides((pen) => pen.fill([[at(from, -0.42), -0.42], [at(from, 0.97), 0.97], [at(to, 0.97), 0.97], [at(to, -0.42), -0.42]], colour));

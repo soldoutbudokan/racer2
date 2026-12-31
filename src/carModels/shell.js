@@ -168,6 +168,12 @@ export class Shell {
 /** Open pipe and ring, for bezels and tow eyes. */
 export const pipe = (r, l) => new CylinderGeometry(r, r, l, 14, 1, true);
 export const ring = (r, t) => new TorusGeometry(r, t, 6, 20);
+/** A tow eye on a stub that comes out of the bodywork at [x, y, z], `s` being 1 at the nose and -1 at the tail. */
+export function towEye(kit, [x, y, z], s, look = FINISH.red) {
+  kit.rod(0.008, 0.070, FINISH.steel, { at: [x, y, z - s * 0.020], turn: [Math.PI / 2, 0, 0] }, 8);
+  kit.rod(0.015, 0.012, look, { at: [x, y, z + s * 0.014], turn: [Math.PI / 2, 0, 0] }, 12);
+  kit.add(ring(0.027, 0.0075), look, { at: [x, y, z + s * 0.046], turn: [0, Math.PI / 2, 0] });
+}
 /** An exhaust `l` metres long with its mouth `at` a spot, to the rear unless turned: a thin wall, and soot inside. */
 export function exhaust(kit, r, l, where, { look = FINISH.steel, deep = Math.min(l, 1.15 * r) } = {}) {
   const bore = r * 0.86, soot = { color: [0.030, 0.027, 0.025], surface: [0.8, 0.3] };
@@ -202,18 +208,18 @@ export function diffuser(kit, { half, from, to, ramp, low, strakes = 5, splay = 
 const inShade = (look, light) => (light ? (_, p) => { const k = light(p.y); return { ...look, color: look.color.map((c) => c * k) }; } : look);
 
 /**
- * Slats across a vent in the bonnet, `at` metres along the car, each as wide as
- * the vent is where it lies, with its rear edge up. They stay just under the
+ * Slats across a vent in the bonnet, `at` metres along the car, cut to follow
+ * the sides of the vent, with its rear edge up. They stay just under the
  * skin: standing proud, they cut steps into whatever is painted beside the vent
  * for anyone who sees the car from the side.
  */
 export function slats(kit, vent, height, at) {
   const half = 0.025, lift = 0.012, under = 0.004;
   for (const z of at) {
-    const fits = Array.from({ length: 200 }, (_, i) => i * 0.005).filter((x) => [-half, 0, half].every((v) => vent.distance(x, z + v) < -0.006));
-    if (!fits.length) continue;
-    const a = fits[0], b = fits[fits.length - 1];
-    kit.plate([[a, -half], [b, -half], [b, half], [a, half]], 0.005, (u, v, w) => [u, height(u, z + v) - under - lift * (1 + v / half) + w, z + v], FINISH.slat, { both: true });
+    const ends = [-half, 0, half].map((v) => Array.from({ length: 500 }, (_, i) => i * 0.002).filter((x) => vent.distance(x, z + v) < -0.004)).map((fits) => [fits[0], fits[fits.length - 1]]);
+    if (ends.some(([a]) => a === undefined)) continue;
+    const [[a, b], [c, d], [e, f]] = ends;
+    kit.plate([[a, -half], [b, -half], [d, 0], [f, half], [e, half], [c, 0]], 0.005, (u, v, w) => [u, height(u, z + v) - under - lift * (1 + v / half) + w, z + v], FINISH.slat, { both: true });
   }
 }
 

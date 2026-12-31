@@ -54,21 +54,22 @@ export async function build(car = new Shell()) {
 
   // ---------- Front wing: a main plane and three flaps ----------
   const span = (list, chord, pitch, camber = 0.07) => list.map(([x, y, z]) => ({ at: [x, y, z], chord, pitch, thick: 0.10, camber }));
-  const plane = [[0, -0.268, 2.355], [0.20, -0.268, 2.350], [0.34, -0.272, 2.335], [0.62, -0.262, 2.285], [0.885, -0.244, 2.215]];
+  const plane = [[0, -0.268, 2.355], [0.20, -0.268, 2.350], [0.34, -0.272, 2.335], [0.62, -0.262, 2.285], [0.860, -0.244, 2.215]];
   kit.foil(span(plane, 0.25, 4), FINISH.carbon, { both: true });
-  const flap = (dy, dz) => plane.slice(1).map(([x, y, z], i) => [i ? x : 0.115, y + dy - 0.012 * i, z - dz + 0.010 * i]);
+  const flap = (dy, dz) => plane.slice(1).map(([x, y, z], i) => [i === 3 ? x + 0.036 : i ? x : 0.115, y + dy - 0.012 * i, z - dz + 0.010 * i]);
   paint.foil(span(flap(0.040, 0.205), 0.115, 15), black, { both: true, points: 7 });
   paint.foil(span(flap(0.082, 0.300), 0.105, 22), skin, { both: true, points: 7 });
   paint.foil(span(flap(0.130, 0.385), 0.095, 29), skin, { both: true, points: 7 });
   paint.plate([[2.30, -0.305], [2.28, -0.225], [2.06, -0.072], [1.870, -0.030], [1.825, -0.045], [1.815, -0.262], [1.88, -0.305]], 0.011, (u, v, w) => [0.878 + w + (2.15 - u) * 0.13, v, u], accent, { both: true });
   kit.plate([[2.20, -0.318], [2.20, -0.306], [1.86, -0.306], [1.86, -0.318]], 0.06, (u, v, w) => [0.90 + w + (2.15 - u) * 0.13, v, u], FINISH.carbon, { both: true });
   for (const [z0, z1] of [[2.26, 2.08]]) kit.plate([[z0, -0.262], [z0 - 0.02, -0.200], [z1, -0.195], [z1, -0.255]], 0.010, (u, v, w) => [0.070 + w, v, u], FINISH.carbon, { both: true });
-  // Two small lamps on the wing: they are what the leader sees in the spray.
-  for (const x of [0.27]) { kit.pebble([0.050, 0.020, 0.040], 0.4, FINISH.black, { at: [x, -0.226, 2.265], both: true }, 12); car.panel('head', [0.076, 0.024, 0.006], { at: [x, -0.225, 2.305], both: true }); }
-  car.shines('head', [0.27, -0.225, 2.32], 0.045);
 
   // ---------- Suspension ----------
-  const arm = (a, b, chord = 0.052) => kit.strut(a, b, chord, 0.015, FINISH.carbon, { both: true });
+  // Each reaches on until it is inside the bodywork.
+  const arm = (a, b, chord = 0.052) => {
+    const to = [...b]; for (let i = 0; i < 60 && base(...to) > -0.014; i++) { if (to[0] > 0.01) to[0] -= 0.005; to[1] += to[1] > (spine(to[2]) + keel(to[2])) / 2 ? -0.002 : 0.002; }
+    kit.strut(a, to, chord, 0.015, FINISH.carbon, { both: true });
+  };
   arm([0.72, 0.125, 1.44], [0.16, 0.030, 1.66]); arm([0.72, 0.125, 1.43], [0.225, 0.150, 1.16]);
   arm([0.72, -0.145, 1.47], [0.14, -0.150, 1.74]); arm([0.72, -0.145, 1.45], [0.235, -0.155, 1.12]);
   arm([0.69, -0.115, 1.45], [0.185, 0.090, 1.40], 0.036); arm([0.72, 0.030, 1.325], [0.205, 0.045, 1.335], 0.036);
@@ -108,9 +109,9 @@ export async function build(car = new Shell()) {
   kit.pebble([0.085, 0.016, 0.050], 0.5, FINISH.yellow, { at: [0, 0.660, -0.43] }, 12); kit.pebble([0.020, 0.030, 0.045], 0.5, FINISH.black, { at: [0, 0.632, -0.44] }, 10);
   kit.pebble([0.060, 0.010, 0.032], 0.6, FINISH.carbon, { at: [0.175, 0.020, 1.66], both: true }, 10);
   car.mirrors([0.515, 0.345, 0.47], [0.325, 0.262, 0.50], { solid: base, size: [0.085, 0.036, 0.040], square: 0.5 });
-  const ringOf = [[0, 0.462, 0.470], [0.115, 0.470, 0.425], [0.205, 0.478, 0.270], [0.243, 0.470, 0.02], [0.246, 0.420, -0.20], [0.225, 0.330, -0.34]];
+  const ringOf = [[0, 0.462, 0.470], [0.115, 0.470, 0.425], [0.205, 0.478, 0.270], [0.243, 0.470, 0.02], [0.246, 0.420, -0.20], [0.215, 0.310, -0.36], [0.150, 0.235, -0.46]];
   paint.tube(ringOf, 0.026, black, { both: true, sides: 8 });
-  paint.tube([[0, 0.255, 0.640], [0, 0.375, 0.545], [0, 0.465, 0.460]], 0.021, black, { sides: 8 });
+  paint.tube([[0, 0.215, 0.680], [0, 0.375, 0.545], [0, 0.465, 0.460]], 0.021, black, { sides: 8 });
   kit.tube([[0.185, 0.285, 0.10], [0.200, 0.315, -0.04], [0.165, 0.330, -0.17], [0, 0.335, -0.21], [-0.165, 0.330, -0.17], [-0.200, 0.315, -0.04], [-0.185, 0.285, 0.10]], 0.038, FINISH.cloth, { sides: 7 });
   car.inside();
   driver(kit, [0, -0.330, 0.115], { helmet: FINISH.red, lean: 0.6 });

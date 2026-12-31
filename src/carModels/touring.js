@@ -10,7 +10,7 @@ export function livery(ink, { base, second, third, dark }, { height }) {
   ink.sides((pen) => {
     pen.fill([[2.6, -0.42], [-2.6, -0.42], [-2.6, -0.215], [2.6, -0.215]], dark);
     pen.fill([[0.60, 0.385], [0.16, 0.385], [0.16, 0.030], [0.60, 0.030]], '#f3f2ee').text('5', [0.38, 0.205], 0.290, '#101014', { squeeze: 0.95 });
-    pen.text('TORQUE', [-0.555, 0.265], 0.068, dark, { italic: true }).text('NITRO', [-0.555, 0.180], 0.040, third, { italic: true });
+    pen.text('TORQUE', [-0.515, 0.265], 0.054, dark, { italic: true }).text('NITRO', [-0.515, 0.190], 0.034, third, { italic: true });
     pen.text('AERO', [1.94, 0.245], 0.036, second, { italic: true }).text('APEX', [-2.06, 0.245], 0.042, dark, { italic: true });
     // Four doors.
     pen.gap([[0.58, 0.555], [0.62, 0.40], [0.62, -0.040], [-0.345, -0.040], [-0.345, 0.560]]).gap([[-0.345, -0.040], [-0.68, -0.040], [-0.705, 0.02], [-0.715, 0.30], [-0.86, 0.47], [-1.09, 0.545]]);

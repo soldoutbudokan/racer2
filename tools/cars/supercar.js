@@ -5,7 +5,7 @@ import { cockpit, diffuser, exhaust, ring, Shell, slats } from '../../src/carMod
 import { fitWiper } from '../../src/carModels/wetSkin.js';
 import { tucked } from '../../src/carModels/clay.js';
 import { asSkin, bodywork, glaze } from './body.js';
-import { facing, hollow, shaft, sunk, wells, windowIn } from './common.js';
+import { facing, hollow, mark, shaft, sunk, wells, windowIn } from './common.js';
 import { outline, Solid } from './kernel.js';
 
 // A mid-engined hypercar: the cabin a bubble pushed far forward, tall front
@@ -56,6 +56,7 @@ const REAR = {
   mesh: outline([[-0.80, 0.318, 0.03], [0.80, 0.318, 0.03], [0.70, 0.085, 0.05], [-0.70, 0.085, 0.05]]),
 };
 const ABOVE = {
+  cowl: outline([[-0.640, 0.92, 0.03], [-0.600, 1.050, 0.06], [-0.480, 1.165, 0.10], [-0.24, 1.240, 0.2], [0.24, 1.240, 0.2], [0.480, 1.165, 0.10], [0.600, 1.050, 0.06], [0.640, 0.92, 0.03], [0.52, 0.80, 0.03], [-0.52, 0.80, 0.03]]),
   deck: outline([[-0.285, -0.80, 0.06], [0.285, -0.80, 0.06], [0.215, -1.62, 0.06], [-0.215, -1.62, 0.06]]),
   vent: outline([[0.13, 1.62, 0.04], [0.42, 1.56, 0.05], [0.36, 1.34, 0.05], [0.15, 1.36, 0.04]]),
 };
@@ -69,18 +70,19 @@ const front = [-1.2, 1.2, -0.4, 0.45, 1.3, 2.6], rear = [-1.2, 1.2, -0.4, 0.7, -
 solid.open('mouth', shaft(FRONT.mouth, 'front', 2.02), { box: front, k: 0.016, lip: 0.010 });
 solid.open('duct', shaft(FRONT.duct, 'front', 1.95), { box: front, k: 0.018, lip: 0.010 });
 solid.open('bowl', LAMP.sunk(0.085), { box: front, k: 0.005, lip: -0.004 });
-solid.open('intake', shaft(SIDE.intake, 'side', 0.70), { box: [0.6, 1.2, -0.2, 0.45, -1, -0.3], k: 0.016, lip: 0.008 });
+solid.open('intake', shaft(SIDE.intake, 'side', 0.76), { box: [0.6, 1.2, -0.2, 0.45, -1, -0.3], k: 0.016, lip: 0.008 });
 solid.open('vent', sunk(ABOVE.vent, 'above', 0.09), { box: [0, 0.7, 0, 0.6, 1.1, 1.8], k: 0.012 });
 solid.open('deck', sunk(ABOVE.deck, 'above', 0.07), { box: [-0.5, 0.5, 0.3, 0.9, -1.8, -0.6], k: 0.010, lip: -0.004 });
 solid.open('tailLed', sunk(REAR.led, 'front', 0.03), { box: rear, k: 0.003, lip: -0.003 });
 solid.open('mesh', sunk(REAR.mesh, 'front', 0.08), { box: rear, k: 0.012, lip: -0.004 });
+mark(solid, 'cowl', ABOVE.cowl, 'above', [-0.8, 0.8, 0.15, 0.50, 0.7, 1.35]);
 wells(solid, [AXLE, -AXLE], ARCH, lid, { inner: 0.66 });
 
 export const forms = { body: solid };
 
 export async function build(car = new Shell()) {
   const { kit, paint } = car, dark = () => ({ uv: patchUv('second') });
-  await bodywork(car, solid, [0, 1.16, -0.33, 0.80, -2.45, 2.45], { cabin: FINISH.cloth, frame: FINISH.black, mouth: FINISH.satin, duct: FINISH.satin, bowl: FINISH.black, intake: FINISH.satin, vent: FINISH.satin, deck: FINISH.black, tailLed: FINISH.black, mesh: FINISH.black, well: FINISH.hole });
+  await bodywork(car, solid, [0, 1.16, -0.33, 0.80, -2.45, 2.45], { cabin: FINISH.cloth, frame: FINISH.black, cowl: FINISH.satin, mouth: FINISH.satin, duct: FINISH.satin, bowl: FINISH.black, intake: FINISH.satin, vent: FINISH.satin, deck: FINISH.black, tailLed: FINISH.black, mesh: FINISH.black, well: FINISH.hole });
   const screen = await glaze(car, base, (x, y, z) => (z > 0 ? FRONT.screen.distance(x, y) : 1), [0, 0.8, 0.2, 0.85, 0, 1.5], 0.48);
   await glaze(car, base, (x, y, z) => (x > 0.35 ? SIDE.door.distance(z, y) : 1), [0, 1, 0.35, 0.85, -0.7, 1], 0.58);
   await glaze(car, base, (x, y, z) => (z > 1.2 ? LAMP.distance(x, y, z) : 1), [0, 1.1, 0, 0.45, 1.3, 2.5], 0.12);
@@ -98,6 +100,8 @@ export async function build(car = new Shell()) {
   // Slats: engine cover, bonnet vents, tail mesh, and a blade in each intake.
   const height = heightOf(base, 0);
   for (let i = 0; i < 7; i++) { const z = -0.87 - i * 0.108, half = 0.262 - i * 0.0085; paint.box([half * 2, 0.012, 0.072], dark, { at: [0, height(0, z) - 0.024, z], turn: [-0.34, 0, 0] }); }
+  // A radiator at the bottom of each intake.
+  kit.plate(SIDE.intake.path, 0.002, (u, v, w) => [0.785 + w, v, u], mesh(FINISH.dark, 18), { both: true });
   slats(kit, ABOVE.vent, height, [1.55, 1.485, 1.42]);
   kit.plate(REAR.mesh.path, 0.002, (u, v, w) => [u, v, 0.024 - back(Math.abs(u), v) + w], mesh(FINISH.dark, 21));
   kit.plate([[-0.56, 0.23], [-0.60, 0.235], [-0.70, -0.045], [-0.665, -0.055]], 0.10, (u, v, w) => [0.845 + w, v, u], FINISH.carbon, { both: true });

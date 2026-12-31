@@ -1,6 +1,6 @@
 import { block, bell, clamp01, curve, cut, ease, frontOf, heightOf, hump, join, mix, sideOf } from '../../src/carModels/clay.js';
 import { FINISH, mesh } from '../../src/carModels/kit.js';
-import { cockpit, diffuser, exhaust, ring, Shell, slats } from '../../src/carModels/shell.js';
+import { towEye, cockpit, diffuser, exhaust, Shell, slats } from '../../src/carModels/shell.js';
 import { fitWiper } from '../../src/carModels/wetSkin.js';
 import { outline, panels, Solid } from './kernel.js';
 import { facing } from './common.js';
@@ -75,9 +75,9 @@ const solid = new Solid(base);
 const within = (o, u, v, deep) => (x, y, z, b) => Math.max(-(b + deep), o.distance(u(x, y, z), v(x, y, z)));
 const X = (x) => x, Y = (x, y) => y, Zc = (x, y, z) => z;
 solid.open('cabin', (x, y, z, b) => cut(b + 0.042, cut(0.02 - y, cut(z - 0.86, -1.62 - z, 0.05), 0.05), 0.03), { box: [-1, 1, -0.1, 1, -1.8, 1] });
-solid.open('frame', within(FRONT.screen, X, Y, 0.047), { k: 0.004, lip: -0.012, box: [-1, 1, 0.3, 1, -0.1, 1.2] });
-for (const n of ['door', 'quarter']) solid.open('frame', within(SIDE[n], Zc, Y, 0.047), { k: 0.004, lip: -0.012, box: [0.3, 1, 0.4, 1, -1.3, 0.7] });
-solid.open('frame', within(ABOVE.rearScreen, X, Zc, 0.047), { k: 0.004, lip: -0.012, box: [-1, 1, 0.45, 1, -1.8, -0.6] });
+solid.open('frame', within(FRONT.screen, X, Y, 0.047), { k: 0.008, lip: -0.012, box: [-1, 1, 0.3, 1, -0.1, 1.2] });
+for (const n of ['door', 'quarter']) solid.open('frame', within(SIDE[n], Zc, Y, 0.047), { k: 0.008, lip: -0.012, box: [0.3, 1, 0.4, 1, -1.3, 0.7] });
+solid.open('frame', within(ABOVE.rearScreen, X, Zc, 0.047), { k: 0.008, lip: -0.012, box: [-1, 1, 0.45, 1, -1.8, -0.6] });
 // The lining of a hole goes in square to the car, not to the skin.
 const front = [-1.2, 1.2, -0.4, 0.45, 1.5, 2.6], rear = [-1.2, 1.2, -0.4, 0.7, -2.6, -1.8];
 solid.open('mouth', (x, y, z) => Math.max(FRONT.mouth.distance(x, y), 2.10 - z), { box: front, k: 0.022, lip: 0.012 });
@@ -85,6 +85,8 @@ solid.open('duct', (x, y, z) => Math.max(FRONT.duct.distance(x, y), 1.98 - z), {
 solid.open('bowl', LAMP.sunk(0.085), { box: front, k: 0.005, lip: -0.004 });
 solid.open('vent', within(ABOVE.vent, X, Zc, 0.10), { box: [0, 0.7, 0.2, 0.6, 1, 1.8], k: 0.012 });
 solid.open('lampR', (x, y, z) => Math.max(REAR.lamp.distance(x, y), z + tailAt(x, y) - 0.045), { box: rear, k: 0.005, lip: -0.004 });
+// The hollow over the diffuser is bare all round.
+solid.open('under', (x, y, z) => Math.max(y - 0.150, z + 1.5, Math.abs(x) - 0.80) + 0.5, { box: [-0.9, 0.9, -0.35, 0.17, -2.6, -1.45], k: 0.001, lip: -0.5 });
 solid.open('mesh', (x, y, z) => Math.max(REAR.mesh.distance(x, y), z + tailAt(x, y) - 0.06), { box: rear, k: 0.010, lip: -0.004 });
 for (const hub of [AXLE, -AXLE]) solid.open('well', (x, y, z) => Math.max(cut(Math.hypot(z - hub, y > 0 ? y : y * 0.75) - ARCH, 0.62 - x, 0.03), y - top(x, z) + 0.025), { k: 0.010, lip: 0.010, box: [0.5, 1.3, -0.5, 0.6, hub - 0.6, hub + 0.6] });
 // Air let out behind the front wheels, and taken in ahead of the rear ones.
@@ -94,7 +96,7 @@ export const forms = { body: solid };
 
 export async function build(car = new Shell()) {
   const { kit } = car;
-  await bodywork(car, solid, [0, 1.16, -0.33, 0.92, -2.45, 2.45], { cabin: FINISH.cloth, frame: FINISH.black, mouth: FINISH.satin, duct: FINISH.satin, bowl: FINISH.black, lampR: FINISH.black, mesh: FINISH.black, vent: FINISH.satin, well: FINISH.hole, gill: FINISH.satin });
+  await bodywork(car, solid, [0, 1.16, -0.33, 0.92, -2.45, 2.45], { cabin: FINISH.cloth, frame: FINISH.black, mouth: FINISH.satin, duct: FINISH.satin, bowl: FINISH.black, lampR: FINISH.black, mesh: FINISH.black, under: FINISH.satin, vent: FINISH.satin, well: FINISH.hole, gill: FINISH.satin });
   const screen = await glaze(car, base, (x, y, z) => (z > -0.1 ? FRONT.screen.distance(x, y) : 1), [0, 0.8, 0.4, 0.95, -0.1, 1.2], 0.42);
   for (const n of ['door', 'quarter']) await glaze(car, base, (x, y, z) => (x > 0.3 ? SIDE[n].distance(z, y) : 1), [0, 0.95, 0.4, 0.95, -1.3, 0.7], 0.5);
   await glaze(car, base, (x, y, z) => (y > 0.4 ? ABOVE.rearScreen.distance(x, z) : 1), [0, 0.7, 0.45, 0.95, -1.8, -0.6], 0.4);
@@ -104,15 +106,14 @@ export async function build(car = new Shell()) {
   // Splitter, dive planes, skirts.
   const lead = Array.from({ length: 21 }, (_, i) => { const x = mix(-1.07, 1.07, i / 20); return [x, noseAt(Math.min(Math.abs(x), 1.02), -0.2) + 0.060 - 0.04 * six(Math.abs(x))]; });
   kit.plate([...lead, [1.07, 1.80], [-1.07, 1.80]], 0.014, (u, v, w) => [u, -0.285 + w, v], FINISH.satin);
-  for (const [y, z, l] of [[-0.13, 2.02, 1], [0.03, 1.93, 0.8]]) kit.plate([[0, 0.02], [0.085, -0.05], [0.09, -0.26 * l], [0, -0.27 * l]], 0.006, (u, v, w) => [sideOf(base)(y, z + v) - 0.01 + u, y + w - v * 0.30, z + v], FINISH.carbon, { both: true });
+  for (const [y, z, l] of [[-0.13, 2.02, 0.74], [0.03, 1.96, 0.56]]) kit.plate([[0, 0.02], [0.085, -0.05], [0.09, -0.26 * l], [0, -0.27 * l]], 0.006, (u, v, w) => [sideOf(base)(y, z + v) - 0.01 + u, y + w - v * 0.30, z + v], FINISH.carbon, { both: true });
   kit.plate([[0.80, 0.92], [1.045, 0.86], [1.00, 0.4], [1.00, -0.5], [1.05, -0.96], [0.80, -0.98]], 0.014, (u, v, w) => [u, -0.278 + w, v], FINISH.satin, { both: true });
   slats(kit, ABOVE.vent, heightOf(base), [1.52, 1.45, 1.38, 1.31, 1.24]);
   for (const z of [0.56, 0.45]) exhaust(kit, 0.038, 0.12, { at: [1.0, -0.215, z], turn: [0, -Math.PI / 2, 0], both: true });
 
   const ramp = (z) => -0.268 + 0.190 * ease(-1.58, -2.36, z), rearAt = (x, y) => tailAt(Math.abs(x), y);
   diffuser(kit, { half: 0.70, from: -1.62, to: -2.31, ramp, low: -0.270, strakes: 6 });
-  kit.add(ring(0.032, 0.008), FINISH.red, { at: [0.52, -0.06, -2.29] });
-  kit.add(ring(0.032, 0.008), FINISH.red, { at: [-0.60, -0.17, 2.30] });
+  towEye(kit, [0.52, 0.190, 0.002 - rearAt(0.52, 0.19)], -1); towEye(kit, [-0.66, -0.170, noseAt(0.66, -0.17)], 1);
   kit.plate(REAR.mesh.path, 0.002, (u, v, w) => [u, v, 0.030 - rearAt(u, v) + w], mesh(FINISH.dark, 17));
   kit.plate(FRONT.mouth.path, 0.002, (u, v, w) => [u, v, noseAt(Math.abs(u), v) - 0.085 + w], mesh(FINISH.alloy, 24));
   for (const [y, half] of [[0.040, 0.42], [-0.035, 0.48], [-0.110, 0.55], [-0.180, 0.52]]) kit.foil([-1, -0.5, 0, 0.5, 1].map((s) => ({ at: [s * half, y, noseAt(Math.abs(s * half), y) - 0.022], chord: 0.055, pitch: 8, thick: 0.2, camber: 0 })), FINISH.satin, { points: 5 });

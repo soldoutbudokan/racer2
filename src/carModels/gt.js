@@ -9,7 +9,7 @@ export function livery(ink, { base, second, third, dark }, { height, paths }) {
   ink.slash(-0.62, -1.02, second, { height, lean: 0.9 }); ink.slash(-1.08, -1.13, second, { height, lean: 0.9 }); ink.slash(-0.54, -0.575, third, { height, lean: 0.9 });
   ink.sides((pen) => {
     // Bare carbon along the bottom, rising to the rear wheel.
-    pen.fill([[2.6, -0.42], [-2.6, -0.42], [-2.6, -0.02], [-1.85, -0.02], [-1.75, -0.10], [-0.80, -0.02], [-0.10, -0.165], [0.78, -0.185], [2.6, -0.185]], dark);
+    pen.fill([[2.6, -0.42], [-2.6, -0.42], [-2.6, -0.02], [-1.85, -0.02], [-1.75, -0.10], [-0.80, -0.02], [-0.10, -0.165], [0.78, -0.185], [2.6, -0.185]], dark).fill([[-2.19, -0.04], [-2.19, 0.13], [-2.6, 0.13], [-2.6, -0.04]], dark);
     pen.line([[0.78, -0.180], [-0.10, -0.160], [-0.80, -0.015]], 0.010, third);
     pen.fill([[0.52, -0.105], [0.08, -0.105], [0.02, 0.215], [0.46, 0.215]], '#f4f3ee').text('17', [0.27, 0.055], 0.225, '#101014', { squeeze: 0.86, italic: true });
     pen.text('VELOCE', [-0.33, 0.055], 0.075, second, { italic: true }).text('NITRO', [0.25, 0.285], 0.042, second, { italic: true });
@@ -30,7 +30,7 @@ export function livery(ink, { base, second, third, dark }, { height, paths }) {
       pen.disc([0.50 * s, 1.95], 0.016, '#b9bcc0').disc([0.62 * s, 0.86], 0.016, '#b9bcc0');
     });
     // Scuttle, and the strip across the top of the screen.
-    pen.fill([[-0.76, 0.60], ...Array.from({ length: 33 }, (_, i) => { const x = -0.76 + i * 0.0475; return [x, 1.005 - 0.44 * x * x - 0.08 * x ** 6]; }), [0.76, 0.60]], dark);
+    pen.fill([[-0.76, 0.60], ...Array.from({ length: 33 }, (_, i) => { const x = -0.76 + i * 0.0475; return [x, 1.005 - 0.44 * x * x - 0.17 * (x / 0.76) ** 10]; }), [0.76, 0.60]], dark);
     pen.fill([[-0.60, 0.30], [0.60, 0.30], [0.58, 0.06], [-0.58, 0.06]], dark).text('VORTEX', [0, 0.155], 0.062, '#f4f3ee', { angle: -90, italic: true });
     pen.text('17', [0, -0.36], 0.34, second, { angle: 90, squeeze: 0.9, italic: true });
     pen.text('17', [0.60, 1.62], 0.15, second, { angle: -90, squeeze: 0.9, italic: true });

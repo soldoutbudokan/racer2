@@ -19,7 +19,7 @@ export function livery(ink, { second, third, dark }) {
       pen.gap(m([[0.0, -1.335], [0.47, -1.335]]));
     });
     // The bands again, off the middle, from the nose over the roof.
-    for (const [a, b, c] of [[-0.30, -0.18, second], [-0.165, -0.095, SKY], [-0.080, -0.010, third]]) pen.fill([[a, 2.04], [b, 2.04], [b, -2.6], [a, -2.6]], c);
+    for (const [a, b, c] of [[-0.30, -0.18, second], [-0.165, -0.095, SKY], [-0.080, -0.010, third]]) pen.fill([[a, 2.06], [b, 2.06], [b, -2.6], [a, -2.6]], c);
     pen.fill([[-0.73, 0.66], ...Array.from({ length: 25 }, (_, i) => { const x = -0.72 + i * 0.06; return [x, 0.930 - 0.34 * x * x - 0.10 * x ** 6]; }), [0.73, 0.66]], dark);
     pen.disc([0, -0.30], 0.235, '#fbfaf6').disc([0, -0.30], 0.235, 'rgba(0,0,0,0)', dark).text('59', [0, -0.30], 0.250, '#101014', { angle: 90, squeeze: 0.88 });
   });

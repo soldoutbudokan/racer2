@@ -1,6 +1,6 @@
 import { bell, clamp01, curve, cut, ease, frontOf, heightOf, join, mix, sideOf } from '../../src/carModels/clay.js';
 import { fine, FINISH, mesh } from '../../src/carModels/kit.js';
-import { cockpit, exhaust, LENS, ring, Shell } from '../../src/carModels/shell.js';
+import { cockpit, exhaust, LENS, Shell, towEye } from '../../src/carModels/shell.js';
 import { fitWiper } from '../../src/carModels/wetSkin.js';
 import { asSkin, bodywork, glaze, lump } from './body.js';
 import { hollow, shaft, windowIn, wells } from './common.js';
@@ -112,7 +112,9 @@ export async function build(car = new Shell()) {
   kit.plate([...Array.from({ length: 21 }, (_, i) => { const x = mix(-0.985, 0.985, i / 20); return [x, front2(Math.min(Math.abs(x), 0.93), -0.2) + 0.075 - 0.03 * Math.abs(x) ** 8]; }), [0.985, 1.76], [-0.985, 1.76]], 0.014, (u, v, w) => [u, -0.272 + w, v], FINISH.satin);
   for (const x of [0.46]) kit.rod(0.005, 0.15, FINISH.steel, { at: [x, -0.205, front2(x, -0.2) + 0.035], turn: [0.35, 0, 0], both: true }, 8);
   kit.plate([[0.80, 0.94], [0.955, 0.90], [0.940, 0.4], [0.940, -0.5], [0.960, -0.95], [0.80, -0.98]], 0.012, (u, v, w) => [u, -0.272 + w, v], FINISH.satin, { both: true });
-  for (const at of [[0.62, 0.100, -2.31], [-0.50, 0.050, 2.260]]) kit.add(ring(0.032, 0.007), FINISH.red, { at, turn: [0, Math.PI / 2, 0] });
+  towEye(kit, [0.60, 0.090, 0.002 - rearAt(0.60, 0.09)], -1); towEye(kit, [-0.50, 0.010, front2(0.50, 0.01)], 1);
+
+  car.paint.plate([[-0.255, 0.385], [0.255, 0.385], [0.255, 0.245], [-0.255, 0.245]], 0.004, (u, v, w) => [u, v, 0.006 - rearAt(u, v) + w], () => ({ uv: [-1, 0] }));
 
   // The wing: a deep plane between tall end posts that curl in from the boot, a
   // flap above its tail, and a small spoiler along the top of the rear window.
@@ -120,6 +122,8 @@ export async function build(car = new Shell()) {
   car.wing(span(0.30, 0.905, -2.030, 5, 0.790), 'wing', { points: 14 });
   car.paint.foil(span(0.105, 0.958, -2.300, 24, 0.790), () => ({ uv: [-1, 0] }), { points: 8 });
   car.endPlates([[-1.86, 0.520], [-1.95, 0.75], [-2.00, 0.925], [-2.08, 0.955], [-2.38, 1.000], [-2.42, 0.94], [-2.34, 0.72], [-2.28, 0.520]], 0.800, 0.022);
+  // Two struts from the boot lid carry its middle.
+  for (const x of [0.36]) { kit.plate([[-1.88, 0.56], [-1.96, 0.76], [-1.985, 0.893], [-2.085, 0.885], [-2.075, 0.74], [-2.02, 0.56]], 0.012, (u, v, w) => [x + w, v, u], FINISH.black, { both: true }); kit.box([0.065, 0.012, 0.19], FINISH.dark, { at: [x, height(x, -1.95) + 0.004, -1.95], both: true }); }
   await lump(kit, (x, y, z) => cut(cut(Math.abs(y - (roof(-1.00) - 0.040 * x * x + 0.030 + (z + 1.00) * -0.02)) - 0.010, Math.abs(z + 1.055) - 0.085, 0.01), Math.abs(x) - 0.56 + 0.2 * (z + 1.0), 0.02), [0, 0.62, 0.86, 1.0, -1.18, -0.94], FINISH.black, { h: 0.005 });
 
   // Trim: gutters, door handles, a rub strip, a filler, wipers, one aerial.
@@ -127,7 +131,7 @@ export async function build(car = new Shell()) {
   kit.tube(Array.from({ length: 14 }, (_, i) => { const z = mix(0.40, -1.00, i / 13), y = roof(z) - 0.060; return [wall(y, z) + 0.001, y, z]; }), 0.005, FINISH.black, { sides: 5, both: true });
   for (const z of [-0.22, -0.98]) kit.pebble([0.012, 0.014, 0.062], 0.35, FINISH.black, { at: [side(0.455, z) + 0.008, 0.455, z], both: true }, 14);
   exhaust(kit, 0.044, 0.14, { at: [0.52, -0.180, -2.345] }); exhaust(kit, 0.044, 0.14, { at: [0.42, -0.180, -2.350] });
-  kit.plate([[-0.70, -1.65], [0.70, -1.65], [0.68, -2.30], [-0.68, -2.30]], 0.01, (u, v, w) => [u, -0.262 + 0.07 * ease(-1.65, -2.3, v) + w, v], FINISH.satin);
+  kit.plate([[-0.70, -1.65], [0.70, -1.65], [0.68, -2.17], [-0.68, -2.17]], 0.01, (u, v, w) => [u, -0.262 + 0.07 * ease(-1.65, -2.3, v) + w, v], FINISH.satin);
   for (const x of [0.15, 0.32, 0.62]) kit.plate([[-1.80, -0.255], [-2.32, -0.195], [-2.34, -0.275], [-1.90, -0.285]], 0.008, (u, v, w) => [x + w, v, u], FINISH.carbon, { both: true });
   car.mirrors([0.940, 0.625, 0.475], [0.78, 0.545, 0.50], { solid: base, size: [0.082, 0.058, 0.055], square: 0.35 });
   fitWiper(car, asSkin(screen, 'screen'), 'screen', { feet: [0.0], y: 0.540, reach: 0.56, inner: 0.10, from: 14, to: 166 });

@@ -1,7 +1,7 @@
 import { bell, block, clamp01, curve, cut, ease, frontOf, heightOf, hump, join, mix, sideOf } from '../../src/carModels/clay.js';
 import { FINISH, mesh } from '../../src/carModels/kit.js';
 import { ON_SHEET, patchUv } from '../../src/carModels/livery.js';
-import { cockpit, diffuser, exhaust, ring, Shell } from '../../src/carModels/shell.js';
+import { cockpit, diffuser, exhaust, Shell, towEye } from '../../src/carModels/shell.js';
 import { fitWiper } from '../../src/carModels/wetSkin.js';
 import { asSkin, bodywork, glaze } from './body.js';
 import { facing, hollow, shaft, sunk, wells, windowIn } from './common.js';
@@ -99,7 +99,7 @@ export async function build(car = new Shell()) {
   // Nose: a blade right across, held on two pylons over the splitter; dive planes.
   const lead = Array.from({ length: 25 }, (_, i) => { const x = mix(-1.03, 1.03, i / 24); return [x, noseAt(Math.min(Math.abs(x), 1.0), -0.26) + 0.035 - 0.05 * Math.abs(x) ** 10]; });
   kit.plate([...lead, [1.03, 1.98], [-1.03, 1.98]], 0.014, (u, v, w) => [u, -0.292 + w, v], FINISH.satin);
-  for (const [y, z, l] of [[-0.115, 2.22, 1], [0.020, 2.13, 0.8]]) kit.plate([[0, 0.02], [0.060, -0.03], [0.070, -0.24 * l], [0, -0.25 * l]], 0.006, (u, v, w) => [sideOf(base)(y, z + v) - 0.012 + u, y + w - v * 0.36, z + v], FINISH.carbon, { both: true });
+  for (const [y, z, l] of [[-0.115, 2.22, 0.82], [0.020, 2.15, 0.62]]) kit.plate([[0, 0.02], [0.060, -0.03], [0.070, -0.24 * l], [0, -0.25 * l]], 0.006, (u, v, w) => [sideOf(base)(y, z + v) - 0.012 + u, y + w - v * 0.36, z + v], FINISH.carbon, { both: true });
   // Vanes that stand in the channels behind the front wheels.
   for (const [x, z0, z1, h] of [[0.90, 1.17, 0.94, -0.11], [0.955, 1.14, 0.95, -0.17]]) kit.plate([[z0, -0.270], [z0 - 0.04, h], [z1 - 0.02, h - 0.05], [z1, -0.270]], 0.008, (u, v, w) => [x + w + (z0 - u) * 0.18, v, u], FINISH.carbon, { both: true });
   kit.plate([[0.70, 1.10], [1.005, 1.08], [1.000, 0.55], [1.000, -0.90], [1.030, -1.12], [0.70, -1.14]], 0.012, (u, v, w) => [u, -0.290 + w, v], FINISH.satin, { both: true });
@@ -110,7 +110,7 @@ export async function build(car = new Shell()) {
   exhaust(kit, 0.044, 0.12, { at: [0.20, 0.225, -2.425], both: true });
   const ramp = (z) => -0.280 + 0.265 * ease(-1.70, -2.56, z);
   diffuser(kit, { half: 0.70, from: -1.78, to: -2.44, ramp, low: -0.285, strakes: 6 });
-  kit.add(ring(0.030, 0.007), FINISH.red, { at: [0.42, 0.06, -2.43] });
+  towEye(kit, [0.42, 0.075, 0.002 - rearAt(0.42, 0.075)], -1);
 
   // The fin, from the back of the roof to the wing.
   paint.plate([[-0.62, roof(-0.62) - 0.03], [-0.80, 0.640], [-1.10, 0.668], [-1.60, 0.690], [-2.28, 0.694], [-2.30, 0.640], [-2.22, 0.420], [-2.10, 0.300], [-1.6, roof(-1.6) - 0.05], [-1.0, roof(-1.0) - 0.05]], 0.013, (u, v, w) => [w, v, u], () => ON_SHEET);

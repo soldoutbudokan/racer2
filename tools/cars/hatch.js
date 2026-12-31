@@ -1,10 +1,10 @@
 import { clamp01, curve, cut, ease, frontOf, heightOf, hump, join, mix, outline as exact } from '../../src/carModels/clay.js';
 import { FINISH, mesh } from '../../src/carModels/kit.js';
 import { patchUv } from '../../src/carModels/livery.js';
-import { cockpit, exhaust, LENS, pipe, ring, Shell, slats } from '../../src/carModels/shell.js';
+import { cockpit, exhaust, LENS, pipe, Shell, towEye, slats } from '../../src/carModels/shell.js';
 import { fitWiper } from '../../src/carModels/wetSkin.js';
-import { asSkin, bodywork, glaze } from './body.js';
-import { facing, hollow, shaft, sunk, wells, windowIn } from './common.js';
+import { asSkin, bodywork, glaze, lump } from './body.js';
+import { facing, hollow, mark, shaft, sunk, wells, windowIn } from './common.js';
 import { outline, panels, Solid } from './kernel.js';
 
 // A rally hatchback: short, tall and square, the wheels in great flat boxes
@@ -65,9 +65,9 @@ const REAR = {
   glass: outline([[-0.575, 0.640, 0.05], [0.575, 0.640, 0.05], [0.515, 0.890, 0.05], [-0.515, 0.890, 0.05]]),
   lamp: outline([[0.560, 0.360, 0.02], [0.800, 0.350, 0.03], [0.815, 0.520, 0.03], [0.720, 0.530, 0.02], [0.690, 0.430, 0.03], [0.560, 0.420, 0.02]]),
   mesh: outline([[-0.46, 0.075, 0.02], [0.46, 0.075, 0.02], [0.52, -0.045, 0.03], [-0.52, -0.045, 0.03]]),
-  vent: outline([[0.62, 0.110, 0.02], [0.86, 0.120, 0.02], [0.86, -0.030, 0.03], [0.68, -0.050, 0.03]]),
+  vent: outline([[0.62, 0.112, 0.015], [0.83, 0.120, 0.015], [0.83, 0.048, 0.015], [0.66, 0.036, 0.015]]),
 };
-const ABOVE = { vent: outline([[0.13, 1.50, 0.025], [0.32, 1.46, 0.025], [0.36, 1.12, 0.025], [0.14, 1.14, 0.025]]) };
+const ABOVE = { cowl: outline([[-0.755, 0.66, 0.02], [-0.74, 0.80, 0.03], [-0.58, 0.930, 0.10], [-0.30, 0.985, 0.2], [0.30, 0.985, 0.2], [0.58, 0.930, 0.10], [0.74, 0.80, 0.03], [0.755, 0.66, 0.02], [0.60, 0.55, 0.02], [-0.60, 0.55, 0.02]]), vent: outline([[0.13, 1.50, 0.025], [0.32, 1.46, 0.025], [0.36, 1.12, 0.025], [0.14, 1.14, 0.025]]) };
 
 const LAMP = facing(FRONT.lamp, base, [0.45, 0.45, 0.90]), LED = facing(REAR.lamp, base, [0.45, 0.10, -0.90], { rear: true });
 const solid = new Solid(base);
@@ -86,13 +86,14 @@ solid.open('ventR', (x, y, z) => Math.max(REAR.vent.distance(x, y), z + tailAt(M
 solid.open('vent', sunk(ABOVE.vent, 'above', 0.07), { box: [0, 0.6, 0.2, 0.6, 1, 1.6], k: 0.010, lip: 0.004 });
 // The boxes are hollow behind the front wheels, and scoop air in ahead of the rear ones.
 solid.open('gill', (x, y, z) => Math.max(Math.abs(y - 0.110) - 0.290, 0.890 - x, z - 0.86), { k: 0.012, lip: 0.006, box: [0.8, 1.2, -0.25, 0.48, 0.60, 0.95] });
+mark(solid, 'cowl', ABOVE.cowl, 'above', [-0.8, 0.8, 0.45, 0.64, 0.5, 1.05]);
 wells(solid, [AXLE, -AXLE], ARCH, lid, { inner: 0.62 });
 
 export const forms = { body: solid };
 
 export async function build(car = new Shell()) {
   const { kit } = car, height = heightOf(base, 0);
-  await bodywork(car, solid, [0, 1.10, -0.28, 1.04, -2.06, 2.10], { cabin: FINISH.cloth, frame: FINISH.black, grille: FINISH.black, mouth: FINISH.satin, duct: FINISH.satin, bowl: FINISH.black, lampR: FINISH.black, mesh: FINISH.black, ventR: FINISH.satin, vent: FINISH.satin, gill: FINISH.satin, well: FINISH.hole });
+  await bodywork(car, solid, [0, 1.10, -0.28, 1.04, -2.06, 2.10], { cabin: FINISH.cloth, frame: FINISH.black, cowl: FINISH.satin, grille: FINISH.black, mouth: FINISH.satin, duct: FINISH.satin, bowl: FINISH.black, lampR: FINISH.black, mesh: FINISH.black, ventR: FINISH.satin, vent: FINISH.satin, gill: FINISH.satin, well: FINISH.hole });
   const screen = await glaze(car, base, (x, y, z) => (z > 0 ? FRONT.screen.distance(x, y) : 1), [0, 0.8, 0.5, 1.05, 0, 1.2], 0.30);
   for (const n of ['door', 'quarter']) await glaze(car, base, (x, y, z) => (x > 0.4 ? SIDE[n].distance(z, y) : 1), [0, 0.95, 0.5, 1.05, -1.45, 0.75], 0.46);
   await glaze(car, base, (x, y, z) => (z < -1.5 ? REAR.glass.distance(x, y) : 1), [0, 0.7, 0.55, 1.0, -2.0, -1.5], 0.42);
@@ -119,10 +120,19 @@ export async function build(car = new Shell()) {
   for (const x of [0.112, 0.338]) {
     const z = 2.075 - x * 0.09, turn = [-0.03, x * 0.22, 0];
     car.round('head', [x, 0.398, z], 0.094, { turn, bulb: 0.34, dome: 0.26, tint: 0.08, bowl: FINISH.alloy, bezel: FINISH.dark });
-    kit.add(pipe(0.100, 0.10).rotateX(Math.PI / 2), FINISH.black, { at: [x, 0.398, z - 0.050], turn, both: true });
-    kit.ball(0.099, FINISH.black, { at: [x, 0.398, z - 0.095], scale: [1, 1, 0.55], both: true }, 18);
-    kit.strut([x, 0.300, 1.965], [x, 0.330, z - 0.07], 0.05, 0.012, FINISH.dark, { both: true });
   }
+
+  // The cover: four teardrops run together, that come down onto the bonnet.
+  const pod = (x, y, z) => {
+    const ax = Math.abs(x); let d = 1;
+    for (const at of [0.112, 0.338]) { const front = 2.068 - at * 0.09, back = Math.max(0, front - z) / 0.30, u = ax - at, v = y - 0.398 + 0.10 * back * back; d = join(d, Math.hypot(u, v < 0 ? v * 0.72 : v) - 0.106 * Math.sqrt(Math.max(0.02, 1 - back * back)), 0.035); }
+    d = cut(d, z - (2.066 - ax * 0.09), 0.006);
+    // Hollow in front, for the lamps to sit in.
+    for (const at of [0.112, 0.338]) d = cut(d, Math.min(0.093 - Math.hypot(ax - at, y - 0.398), z - 1.985 + at * 0.09), 0.003);
+    return d;
+  };
+  await lump(car.paint, pod, [0, 0.50, 0.20, 0.53, 1.74, 2.10], () => ({ uv: patchUv('second') }), { h: 0.006 });
+  kit.box([0.004, 0.10, 0.004], FINISH.dark, { at: [0, 0.36, 2.066] });
 
   // Splitter, dive planes, sump guard, sills, side fins, flaps, roof scoop.
   kit.plate([...Array.from({ length: 17 }, (_, i) => { const x = mix(-0.95, 0.95, i / 16); return [x, noseAt(Math.min(Math.abs(x), 0.9), -0.2) + 0.040]; }), [0.95, 1.70], [-0.95, 1.70]], 0.013, (u, v, w) => [u, -0.198 + w, v], FINISH.satin);
@@ -134,6 +144,7 @@ export async function build(car = new Shell()) {
     const y0 = -0.160, flap = exact([[0.740, y0], [1.015, y0], [1.020, y0 - h, 0.045], [0.735, y0 - h, 0.045]]).path;
     car.paint.plate(flap, 0.006, (u, v, w) => [u, v, z + (v - y0) * 0.14 + w], () => ({ uv: patchUv('third') }), { both: true });
     kit.box([0.28, 0.022, 0.014], FINISH.dark, { at: [0.878, y0 - 0.006, z], both: true });
+    for (const x of [0.765, 0.86]) kit.strut([x, y0 + 0.004, z], [x - 0.12, z > 0 ? -0.09 : 0.035, z + 0.06], 0.020, 0.010, FINISH.steel, { both: true });
   }
   car.paint.pebble([0.165, 0.050, 0.200], 0.42, () => ({ uv: patchUv('dark') }), { at: [0, 0.998, -0.10], turn: [0.06, 0, 0] }, 24);
   kit.pebble([0.140, 0.032, 0.012], 0.35, FINISH.hole, { at: [0, 1.012, 0.098], turn: [0.06, 0, 0] }, 16);
@@ -150,7 +161,7 @@ export async function build(car = new Shell()) {
   car.mirrors([0.945, 0.655, 0.56], [0.79, 0.580, 0.60], { solid: base, size: [0.085, 0.062, 0.055], square: 0.42 });
   fitWiper(car, asSkin(screen, 'screen'), 'screen', { feet: [0.48, -0.04], y: 0.566, reach: 0.52, inner: 0.12, from: 173, to: 84 });
   kit.rod(0.004, 0.32, FINISH.black, { at: [0.0, 1.10, -1.05], turn: [-0.6, 0, 0] }, 5);
-  for (const at of [[0.40, 0.125, -1.985], [-0.60, 0.115, 1.985]]) kit.add(ring(0.030, 0.007), FINISH.red, { at, turn: [0, Math.PI / 2, 0] });
+  towEye(kit, [0.34, 0.155, 0.002 - rearAt(0.34, 0.155)], -1); towEye(kit, [-0.60, 0.115, noseAt(0.60, 0.115)], 1);
   exhaust(kit, 0.050, 0.16, { at: [0.0, -0.090, -2.01] });
   kit.plate([[-0.58, -1.45], [0.58, -1.45], [0.56, -2.0], [-0.56, -2.0]], 0.01, (u, v, w) => [u, -0.225 + 0.085 * ease(-1.45, -2.0, v) + w, v], FINISH.satin);
   for (const x of [0.18, 0.38, 0.56]) kit.plate([[-1.50, -0.225], [-1.62, -0.205], [-2.0, -0.135], [-2.03, -0.235], [-1.75, -0.245]], 0.009, (u, v, w) => [x + w, v, u], FINISH.carbon, { both: true });

@@ -145,7 +145,7 @@ export function fitWiper(shell, skin, zone, { feet, y, reach, inner = 0.32, from
       for (const [r, half, low, high] of stations) for (const [w, h] of [[-1, low], [-1, high], [1, high], [1, low]]) glass.corner([r, w * half, h], [0, 0, 1], { tint });
       for (let s = 0; s < stations.length - 1; s++) for (let k = 0; k < 3; k++) { const a = start + s * 4 + k, b = a + 1, c = a + 4, d = c + 1; glass.index.push(a, c, b, b, c, d); }
     };
-    bar(Array.from({ length: 5 }, (__, s) => [reach * 0.66 * s / 4, 0.011 - 0.005 * s / 4, 0.022, 0.034]));
-    bar(Array.from({ length: 8 }, (__, s) => [inner + (reach - inner) * s / 7, 0.0055, 0.002, LIFT + 0.012]));
+    bar(Array.from({ length: 5 }, (__, s) => [reach * 0.66 * s / 4, 0.0065 - 0.0025 * s / 4, 0.014, 0.021]));
+    bar(Array.from({ length: 8 }, (__, s) => [inner + (reach - inner) * s / 7, 0.0042, 0.002, LIFT + 0.004]));
   });
 }

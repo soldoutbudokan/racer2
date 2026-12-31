@@ -8,7 +8,7 @@ import { MeshoptSimplifier } from 'meshoptimizer';
  * triangles to stop at. Corners that stay are untouched, so they keep the exact
  * normals of the solid.
  */
-export async function simplify({ position, normal, index, zone, half }, { error = 0.0012, keep = 0, bend = 0.006, hidden = 0.004 } = {}) {
+export async function simplify({ position, normal, index, zone, half }, { error = 0.0012, keep = 0, bend = 0.006, hidden = 0.004, seen = [0] } = {}) {
   await MeshoptSimplifier.ready;
   const tag = new Float32Array(position.length / 3);
   for (let t = 0; t < zone.length; t++) for (let k = 0; k < 3; k++) tag[index[t * 3 + k]] = zone[t];
@@ -18,8 +18,8 @@ export async function simplify({ position, normal, index, zone, half }, { error 
   let idx = Uint32Array.from(index);
   const run = (target, err) => { [idx] = MeshoptSimplifier.simplifyWithAttributes(idx, pos, 3, attr, 4, [bend, bend, bend, 1], null, target, err / scale, []); };
   run(keep * 3, error);
-  // The linings of openings are hardly seen: coarser, with the skin held still.
-  if (hidden) { const lock = new Uint8Array(tag.length); for (let i = 0; i < tag.length; i++) lock[i] = tag[i] === 0 ? 1 : 0; [idx] = MeshoptSimplifier.simplifyWithAttributes(idx, pos, 3, attr, 4, [bend / 3, bend / 3, bend / 3, 1], lock, keep * 3, hidden / scale, []); }
+  // The linings of openings are hardly seen: coarser, with the skin and what else is `seen` held still.
+  if (hidden) { const lock = new Uint8Array(tag.length); for (let i = 0; i < tag.length; i++) lock[i] = seen.includes(tag[i]) ? 1 : 0; [idx] = MeshoptSimplifier.simplifyWithAttributes(idx, pos, 3, attr, 4, [bend / 3, bend / 3, bend / 3, 1], lock, keep * 3, hidden / scale, []); }
   // Zones and corners as they now are.
   const used = new Map(), out = { position: [], normal: [], index: [], zone: [], half };
   for (let i = 0; i < idx.length; i++) {

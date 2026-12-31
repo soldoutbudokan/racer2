@@ -31,7 +31,7 @@ const WIDE = 1024, TALL = 640, BAND = 160, PAD = 5;
 const at = (x, y) => [x / WIDE, 1 - y / TALL], WHITE = at(900, 560);
 const ROW = { side: 0, slick: BAND, wet: BAND * 2 }, MEAN = { side: 128, slick: 384 };
 
-function drawRubber(words, ink, stripe) {
+function drawRubber(words, ink, stripe, size) {
   const canvas = document.createElement('canvas'); canvas.width = WIDE; canvas.height = TALL;
   const g = canvas.getContext('2d');
   let s = 91; const rand = () => { s = (s * 48271) % 2147483647; return s / 2147483647; };
@@ -43,7 +43,7 @@ function drawRubber(words, ink, stripe) {
   if (stripe) { g.fillStyle = stripe; g.fillRect(0, 110, WIDE, 9); }
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = '900 62px "Arial Narrow", Arial, "Liberation Sans Narrow", sans-serif'; g.fillStyle = ink; g.fillText(words, 270, 77);
-  g.font = '700 23px Arial, "Liberation Sans", sans-serif'; g.fillStyle = '#8b8b88'; g.fillText('310 / 710 R18', 660, 66); g.fillText('COMPETITION', 660, 94);
+  g.font = '700 23px Arial, "Liberation Sans", sans-serif'; g.fillStyle = '#8b8b88'; g.fillText(size, 660, 66); g.fillText('COMPETITION', 660, 94);
   g.beginPath(); g.moveTo(860, 60); g.lineTo(890, 77); g.lineTo(860, 94); g.fill();
   // Slick tread: scrubbed, streaked along the way it rolls.
   g.fillStyle = '#343231'; g.fillRect(0, ROW.slick, WIDE, BAND);
@@ -177,16 +177,16 @@ function wheelMaterial(map, style) {
 const M = FINISH;
 const paintOf = (hex, rough, metal) => ({ color: new THREE.Color(hex).toArray(), surface: [rough, metal] });
 const STYLES = {
-  gt: { rim: paintOf(0xd9dbdd, 0.34, 0.55), lip: M.alloy, spokes: 5, fork: 0.105, width: [0.040, 0.030], hub: 0.020, caliper: M.yellow, lock: M.red, ink: '#e9e7de' },
-  rally: { rim: paintOf(0xe9e9e6, 0.45, 0.05), lip: paintOf(0xe9e9e6, 0.4, 0.05), spokes: 8, width: [0.046, 0.058], hub: 0.052, caliper: M.red, ink: '#e8c21e' },
-  muscle: { rim: paintOf(0x5b5e62, 0.38, 0.85), lip: M.chrome, spokes: 5, width: [0.070, 0.112], hub: 0.050, bow: 1.2, caliper: M.dark, ink: '#efece2' },
-  speedster: { rim: paintOf(0xb9b7b0, 0.34, 0.8), lip: M.alloy, spokes: 8, width: [0.050, 0.042], hub: 0.050, bow: 1.2, caliper: M.dark, lock: M.steel, ink: '#d9d6cb' },
-  supercar: { rim: paintOf(0x34363a, 0.32, 0.9), lip: paintOf(0x7d8186, 0.25, 1), spokes: 10, sweep: 0.20, width: [0.026, 0.030], hub: 0.018, caliper: M.gold, lock: M.gold, ink: '#c9c9c6' },
-  openWheel: { rim: paintOf(0x2a2c30, 0.38, 0.8), lip: paintOf(0x55585d, 0.3, 0.9), spokes: 7, fork: 0.07, width: [0.026, 0.020], hub: 0.030, caliper: M.dark, lock: M.red, ink: '#f0c419', stripe: '#d8ae1c' },
-  touring: { rim: paintOf(0xc4c7cb, 0.32, 0.75), lip: M.alloy, spokes: 6, width: [0.058, 0.090], hub: 0.034, bow: 1.3, caliper: M.dark, lock: M.steel, ink: '#e9e7de' },
+  gt: { rim: paintOf(0xd9dbdd, 0.34, 0.55), lip: M.alloy, spokes: 5, fork: 0.105, width: [0.040, 0.030], hub: 0.020, caliper: M.yellow, lock: M.red, ink: '#e9e7de', size: '300 / 680 R18' },
+  rally: { rim: paintOf(0xe9e9e6, 0.45, 0.05), lip: paintOf(0xe9e9e6, 0.4, 0.05), spokes: 8, width: [0.046, 0.058], hub: 0.052, caliper: M.red, ink: '#e8c21e', size: '205 / 65 R15' },
+  muscle: { rim: paintOf(0x5b5e62, 0.38, 0.85), lip: M.chrome, spokes: 5, width: [0.070, 0.112], hub: 0.050, bow: 1.2, caliper: M.dark, ink: '#efece2', size: 'G70 - 15' },
+  speedster: { rim: paintOf(0xb9b7b0, 0.34, 0.8), lip: M.alloy, spokes: 8, width: [0.050, 0.042], hub: 0.050, bow: 1.2, caliper: M.dark, lock: M.steel, ink: '#d9d6cb', size: '6.00 - 16' },
+  supercar: { rim: paintOf(0x34363a, 0.32, 0.9), lip: paintOf(0x7d8186, 0.25, 1), spokes: 10, sweep: 0.20, width: [0.026, 0.030], hub: 0.018, caliper: M.gold, lock: M.gold, ink: '#c9c9c6', size: '325 / 30 R21' },
+  openWheel: { rim: paintOf(0x2a2c30, 0.38, 0.8), lip: paintOf(0x55585d, 0.3, 0.9), spokes: 7, fork: 0.07, width: [0.026, 0.020], hub: 0.030, caliper: M.dark, lock: M.red, ink: '#f0c419', stripe: '#d8ae1c', size: '305 / 720 - 18' },
+  touring: { rim: paintOf(0xc4c7cb, 0.32, 0.75), lip: M.alloy, spokes: 6, width: [0.058, 0.090], hub: 0.034, bow: 1.3, caliper: M.dark, lock: M.steel, ink: '#e9e7de', size: '235 / 610 - 17' },
   prototype: { rim: paintOf(0x1d1f23, 0.36, 0.7), lip: paintOf(0x2fb9d8, 0.35, 0.3), spokes: 6, fork: 0.085, width: [0.030, 0.022], hub: 0.022, caliper: M.dark, lock: M.red, ink: '#e9e7de' },
-  flatsix: { rim: paintOf(0xb4b2ab, 0.30, 0.85), lip: M.chrome, spokes: 5, width: [0.082, 0.100], hub: 0.060, bow: 1.15, caliper: M.dark, ink: '#efece2' },
-  drift: { rim: paintOf(0xe8e8ea, 0.36, 0.1), lip: M.alloy, spokes: 6, width: [0.040, 0.050], hub: 0.016, bow: 1.9, caliper: M.yellow, ink: '#ff5fa8' },
+  flatsix: { rim: paintOf(0xb4b2ab, 0.30, 0.85), lip: M.chrome, spokes: 5, width: [0.082, 0.100], hub: 0.060, bow: 1.15, caliper: M.dark, ink: '#efece2', size: '245 / 575 - 15' },
+  drift: { rim: paintOf(0xe8e8ea, 0.36, 0.1), lip: M.alloy, spokes: 6, width: [0.040, 0.050], hub: 0.016, bow: 1.9, caliper: M.yellow, ink: '#ff5fa8', size: '265 / 35 R18' },
 };
 
 class WheelKit extends Kit {
@@ -284,7 +284,7 @@ const made = new Map();
 export function buildWheel(key = 'gt', side = 1) {
   const id = `${key}${side}`, style = STYLES[key] ?? STYLES.gt;
   if (!made.has(id)) {
-    if (!made.has(key)) made.set(key, drawRubber('VELOCE', style.ink, style.stripe));
+    if (!made.has(key)) made.set(key, drawRubber('VELOCE', style.ink, style.stripe, style.size ?? '310 / 710 R18'));
     made.set(id, { slow: build(style, side, false), fast: build(style, side, true) });
   }
   const { slow, fast } = made.get(id), material = wheelMaterial(made.get(key), style), wheel = new THREE.Group();

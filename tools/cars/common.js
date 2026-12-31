@@ -9,12 +9,15 @@ export const sunk = (o, view, deep) => { const [u, v] = along[view]; return (...
 export const shaft = (o, view, to, s = Math.sign(to)) => { const [u, v] = along[view], w = 3 - u - v; return (...p) => Math.max(o.distance(p[u], p[v]), (to - p[w]) * s); };
 
 /** Glass let into the skin, with a black band `band` metres wide printed round it. */
-export function windowIn(solid, o, view, box, { deep = 0.047, band = 0.012 } = {}) { return solid.open('frame', sunk(o, view, deep), { k: 0.004, lip: -band, box }); }
+export function windowIn(solid, o, view, box, { deep = 0.047, band = 0.012 } = {}) { return solid.open('frame', sunk(o, view, deep), { k: 0.008, lip: -band, box }); }
 
 /** The space inside: walls `shell` thick, from `floor` up and between `back` and `front`. */
 export function hollow(solid, { floor = 0.02, front, back, shell = 0.042, wide = 1 }) {
   return solid.open('cabin', (x, y, z, b) => cut(b + shell, cut(floor - y, cut(z - front, back - z, 0.05), 0.05), 0.03), { box: [-wide, wide, floor - 0.12, 1.2, back - 0.18, front + 0.14] });
 }
+
+/** The skin inside an outline as a stuff of its own, cut along the line but not into: the black below a windscreen. */
+export function mark(solid, zone, o, view, box) { const [u, v] = along[view]; return solid.open(zone, (...p) => o.distance(p[u], p[v]) + 0.5, { k: 0.001, lip: -0.5, box }); }
 
 /** Wheel wells, kept under the bodywork, whose upper side is at `top(ax, z)`. */
 export function wells(solid, hubs, arch, top, { inner = 0.62, k = 0.010, squash = 0.75, under = 0.025 } = {}) {

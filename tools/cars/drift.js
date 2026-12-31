@@ -1,7 +1,7 @@
 import { clamp01, curve, cut, ease, frontOf, heightOf, hump, join, mix, sideOf } from '../../src/carModels/clay.js';
 import { fine, FINISH, mesh } from '../../src/carModels/kit.js';
 import { patchUv } from '../../src/carModels/livery.js';
-import { cockpit, diffuser, exhaust, ring, Shell, slats } from '../../src/carModels/shell.js';
+import { cockpit, diffuser, exhaust, Shell, slats, towEye } from '../../src/carModels/shell.js';
 import { fitWiper } from '../../src/carModels/wetSkin.js';
 import { asSkin, bodywork, glaze } from './body.js';
 import { facing, hollow, shaft, sunk, wells, windowIn } from './common.js';
@@ -103,7 +103,7 @@ export async function build(car = new Shell()) {
 
   // The intercooler: a core of fins between two tanks, right in the mouth.
   kit.plate([[-0.46, 0.010], [0.46, 0.010], [0.50, -0.150], [-0.50, -0.150]], 0.02, (u, v, w) => [u, v, front2(u, v) - 0.085 + w], FINISH.dark);
-  for (let i = 0; i < 7; i++) { const y = 0.000 - i * 0.0245; kit.tube([-0.47, -0.24, 0, 0.24, 0.47].map((x) => [x, y, front2(x, y) - 0.070]), 0.0065, fine(FINISH.alloy, 13), { sides: 5 }); }
+  for (let i = 0; i < 7; i++) { const y = 0.000 - i * 0.0245; kit.tube([-0.53, -0.27, 0, 0.27, 0.53].map((x) => [x, y, front2(x, y) - 0.070]), 0.0065, fine(FINISH.alloy, 13), { sides: 5 }); }
   for (const s of [1, -1]) kit.plate(FRONT.duct.path.map(([u, v]) => [u * s, v]), 0.002, (u, v, w) => [u, v, front2(u, v) - 0.07 + w], mesh(FINISH.dark, 18));
   for (const s of [1, -1]) kit.plate(REAR.vent.path.map(([u, v]) => [u * s, v]), 0.002, (u, v, w) => [u, v, 0.05 - rearAt(u, v) + w], mesh(FINISH.dark, 18));
   slats(kit, ABOVE.vent, height, [1.43, 1.355, 1.28, 1.205]);
@@ -117,12 +117,12 @@ export async function build(car = new Shell()) {
 
   // Splitter, dive planes, skirts with fins, diffuser.
   kit.plate([...Array.from({ length: 21 }, (_, i) => { const x = mix(-1.02, 1.02, i / 20); return [x, front2(Math.min(Math.abs(x), 0.93), -0.2) + 0.070 - 0.03 * Math.abs(x) ** 8]; }), [1.02, 1.68], [-1.02, 1.68]], 0.013, (u, v, w) => [u, -0.270 + w, v], FINISH.carbon);
-  for (const [y, z, l] of [[-0.100, 1.98, 1], [0.040, 1.92, 0.8]]) kit.plate([[0, 0.02], [0.080, -0.04], [0.090, -0.23 * l], [0, -0.24 * l]], 0.006, (u, v, w) => [sideOf(base)(y, z + v) - 0.012 + u, y + w - v * 0.34, z + v], FINISH.carbon, { both: true });
+  for (const [y, z, l] of [[-0.100, 1.99, 0.78], [0.040, 1.95, 0.62]]) kit.plate([[0, 0.02], [0.080, -0.04], [0.090, -0.23 * l], [0, -0.24 * l]], 0.006, (u, v, w) => [sideOf(base)(y, z + v) - 0.012 + u, y + w - v * 0.34, z + v], FINISH.carbon, { both: true });
   kit.plate([[0.78, 0.88], [1.040, 0.84], [0.985, 0.5], [0.985, -0.5], [1.040, -0.84], [0.78, -0.88]], 0.013, (u, v, w) => [u, -0.268 + w, v], FINISH.carbon, { both: true });
   kit.plate([[-0.52, -0.262], [-0.60, -0.150], [-0.78, -0.105], [-0.82, -0.262]], 0.007, (u, v, w) => [1.000 + w, v, u], FINISH.carbon, { both: true });
   diffuser(kit, { half: 0.47, from: -1.62, to: -2.25, ramp: (z) => -0.258 + 0.150 * ease(-1.58, -2.36, z), low: -0.275, strakes: 4 });
   exhaust(kit, 0.060, 0.22, { at: [0.60, -0.110, -2.27], turn: [0.14, -0.10, 0] }, { look: { color: [0.36, 0.33, 0.40], surface: [0.25, 1] } });
-  for (const at of [[-0.52, 0.090, -2.215], [0.42, 0.090, 2.165]]) kit.add(ring(0.032, 0.007), FINISH.yellow, { at, turn: [0, Math.PI / 2, 0] });
+  towEye(kit, [-0.52, 0.130, 0.002 - rearAt(0.52, 0.13)], -1, FINISH.yellow); towEye(kit, [0.43, 0.075, front2(0.43, 0.075)], 1, FINISH.yellow);
 
   // The wing, on two tall uprights from the boot.
   const span = (chord, y, z, pitch) => [-1, -0.62, -0.30, 0, 0.30, 0.62, 1].map((s) => ({ at: [s * 0.860, y - 0.020 * Math.max(0, Math.abs(s) - 0.3), z], chord: chord * (1 - 0.18 * Math.max(0, Math.abs(s) - 0.3)), pitch, thick: 0.12, camber: 0.08 }));

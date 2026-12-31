@@ -98,7 +98,7 @@ export async function build(car = new Shell()) {
   for (const a of [Math.PI / 2 * 3, Math.PI * 0.12, Math.PI * 0.88]) kit.tube([[0.29, 0.11, 0.140], [0.29 + Math.cos(a) * 0.16, 0.115 + Math.sin(a) * 0.145, 0.135 - Math.sin(a) * 0.058]], 0.008, FINISH.alloy, { sides: 5, straight: true });
   // Hoop behind the driver.
   kit.tube([[0.115, 0.36, -0.455], [0.125, 0.60, -0.470], [0.175, 0.655, -0.475], [0.405, 0.655, -0.475], [0.455, 0.60, -0.470], [0.465, 0.36, -0.455]], 0.018, FINISH.steel, { sides: 8 });
-  kit.tube([[0.29, 0.652, -0.475], [0.29, height(0.29, -0.86), -0.86]], 0.015, FINISH.steel, { sides: 6, straight: true });
+  kit.tube([[0.29, 0.652, -0.475], [0.29, height(0.29, -0.86) - 0.01, -0.86]], 0.015, FINISH.steel, { sides: 8, straight: true }); kit.rod(0.034, 0.010, FINISH.steel, { at: [0.29, height(0.29, -0.86) + 0.003, -0.86], turn: [-0.30, 0, 0] }, 16);
   return car;
 }
 
