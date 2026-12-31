@@ -461,6 +461,41 @@ typeface on."
   average (CPU anti-aliasing). The asphalt chip maps and the kerb paint draw
   from the circuit's stream and are still painted per build.
 
+## Owner-requested: three new circuits, one of them in Toronto (2026-12-30)
+
+Branch `claude/project-thread-kuz46k`, not on `main` when written. The brief:
+"new racing tracks - including a toronto one based on an actual location in
+Toronto, ON", at "the level of quality where someone who does this for a
+living would be impressed".
+
+- **Exhibition Place, Toronto** (`toronto`, `src/scenery/toronto/`). The road
+  follows the real streets of the Toronto street race, and the halls, streets,
+  car parks and shore come from OpenStreetMap (`scripts/toronto-map.mjs` turns
+  a saved extract into the game's data; ODbL, credited in the README and on the
+  menu). Turn 1 is wider than the real one (27 m radius) because the field
+  jammed there. The street's yellow centre lines and lane dashes stay on.
+- **Beechwood** (`brands`) and **Noordzee** (`zee`) take the lines of Brands
+  Hatch and Zandvoort from the TUMFTM database: October woods with leaves on
+  the grass, and dunes with the sea beside them (`coast/`).
+- **Rivals and a spun car** (`src/ai.js`): when a car sits across the road and
+  the queue behind it has not moved for 4 s, the last in the queue backs off.
+  Over 27 seeded Toronto races the longest stop fell from 21 s to 6 s.
+- **Direct3D check** (`scripts/direct3d/`): replays the game's shaders through
+  ANGLE and Microsoft's compiler under Wine. Do not edit `src/` while
+  `capture.mjs` runs; the dev server reloads the page under it.
+- **Traps met.** Meshes made with `mark(...)` in `track.js` get no height, and
+  the asphalt is 1 cm up: a line at nought shows far away and vanishes near the
+  car. Foam that belongs to a passing wave, not to a fixed place, pops at the
+  crest unless each wave keeps its own seed. Leaves wound the wrong way are lit
+  from beneath.
+- **Known weak points.** The ground is flat, as on every circuit, so Paddock
+  Hill and Zandvoort's banking are missing. Distant trees read as clumps.
+  Reflections in the long glass hall are streaky, some façades are plain,
+  distant crowds are confetti, and the armco's joints step slightly.
+- **Rivals in `physics-test.mjs`** are drawn at random; the open-wheel and
+  muscle cars fail its two recovery checks on `main` as well, so that test
+  passes or fails by the draw.
+
 ## Changelog (accepted to `main`)
 
 - **2026-12-23** (after the owner's "stuck for a couple mins" on "Booting

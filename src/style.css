@@ -696,9 +696,6 @@ button:disabled { opacity: 0.45; cursor: wait; }
   .wordmark { font-size: 66px; }
   .garage-stage { height: clamp(330px, 38vh, 460px); }
   .car-option-content { padding-top: 11px; padding-bottom: 11px; }
-  .track-card { padding: 12px 14px 14px; }
-  .track-card svg { height: 104px; margin: 10px 0 12px; }
-  .track-card.selected::after { top: 28px; height: 128px; }
   .selected-circuit { padding-top: 12px; min-height: 44px; }
   .mode-heading { margin-top: 20px; }
   .featured .mode-main { padding: 20px 22px 21px; }
@@ -706,6 +703,22 @@ button:disabled { opacity: 0.45; cursor: wait; }
   .mode-main { padding: 15px 18px 16px; }
   .mode-name { font-size: 26px; }
   .graphics-settings { margin-top: 20px; padding-top: 14px; }
+}
+/* Three rows of circuits: maps over the names where the height allows it,
+   and in the tile's top corner, a size down, where it does not. */
+@media (min-width: 1101px) and (min-height: 1060px) {
+  .track-card { padding: 11px 14px 12px; }
+  .track-card svg { height: 66px; margin: 7px 0 8px; }
+  .track-card.selected::after { top: 20px; height: 90px; }
+}
+@media (min-width: 901px) and (max-height: 1059px) {
+  .track-card { padding: 8px 11px 9px; }
+  .track-place { justify-self: start; }
+  .track-card svg { position: absolute; right: 8px; top: 6px; width: 64px; height: 41px; margin: 0; }
+  .track-card svg path { stroke-width: 2.8; }
+  .track-card.selected svg path:not(.under) { stroke-width: 3.2; }
+  .track-card.selected::after { left: auto; right: 2px; top: 1px; width: 76px; height: 51px; }
+  .track-name { margin-top: 22px; }
 }
 @media (max-width: 1100px) {
   .race-menu { padding: 0 24px; }
