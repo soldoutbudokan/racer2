@@ -222,8 +222,9 @@ const { createAIDriver } = await import('../src/ai.js');
 const { createRacingLine } = await import('../src/racingLine.js');
 const { TRACKS } = await import('../src/tracks.js');
 const { wheelSurfaces, nearestFrameIndex } = await import('../src/surfaces.js');
-const circuitIds = process.argv.includes('--all-tracks')
-  ? TRACKS.map(track => track.id) : ['gp', 'sprint'];
+const named = process.argv.find((a) => a.startsWith('--tracks='))?.slice(9).split(',');
+const circuitIds = named ?? (process.argv.includes('--all-tracks')
+  ? TRACKS.map(track => track.id) : ['gp', 'sprint']);
 for (const circuitId of circuitIds) {
   const { world, materials } = createPhysicsWorld();
   const scene = new THREE.Scene();

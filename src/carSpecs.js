@@ -271,13 +271,13 @@ export const CAR_SPECS = Object.freeze({
       [7400, 348], [8200, 300]],
     gears: [3.18, 2.20, 1.68, 1.34, 1.10], finalDrive: 3.90,
     engineInertia: 0.12, engineBrakeNm: 40,
-    cdA: 0.88, clA: 1.05, downforcePos: -0.28,
+    cdA: 0.88, clA: 1.12, downforcePos: -0.28,
     mu: { road: 1.52, kerb: 1.32, grass: 0.55, gravel: 0.50 },
     surfaceDrag: { road: 0, kerb: 0, grass: 0.09, gravel: 0.16 },
     scrubCoef: 0.35, loadSensitivity: 0.12, slipGripFloor: 0.84,
     brakeFront: 46, brakeRear: 24, handbrake: 58,
     maxSteer: 0.64, steerRate: 5.0, steerSlipMargin: 2.3,
-    gripBalance: 0.985, yawInertia: 0.95, angularDamping: 0.21,
+    gripBalance: 1.005, yawInertia: 0.95, angularDamping: 0.21,
   }),
 
   // Built to go sideways: lock to spare, quick steering, a turbo six, and rear
