@@ -85,6 +85,8 @@ async function checkBrowser() {
   async function select(id) {
     await page.locator(`input[name="car"][value="${id}"]`).check();
     await page.waitForFunction(id => window.__ctx.selectedCar.id === id, id);
+    // The preview keeps the last car until this one's file has arrived.
+    await page.waitForFunction(async id => (await import('/src/carModels/index.js')).carsLoaded([id]), id);
   }
 
   async function checkSelection(id) {
@@ -215,6 +217,8 @@ async function checkBrowser() {
           return ((h / 6) + 1) % 1;
         }
         const targetHue = hue((paint >> 16) & 255, (paint >> 8) & 255, paint & 255);
+        // Black tyres and shadows do not count as paint, but a paint can be nearly as dark.
+        const floor = Math.min(40, Math.max((paint >> 16) & 255, (paint >> 8) & 255, paint & 255) * 0.5);
         let hash = 2166136261, paintPixels = 0;
         for (let i = 0; i < data.length; i += 4) {
           const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
@@ -223,7 +227,7 @@ async function checkBrowser() {
           hash = Math.imul(hash ^ b, 16777619);
           const max = Math.max(r, g, b), min = Math.min(r, g, b);
           const hueDistance = Math.abs(hue(r, g, b) - targetHue);
-          if (max > 40 && (max - min) / max > 0.3 && Math.min(hueDistance, 1 - hueDistance) < 0.08) paintPixels++;
+          if (max > floor && (max - min) / max > 0.3 && Math.min(hueDistance, 1 - hueDistance) < 0.08) paintPixels++;
         }
         return { hash, paintPixels };
       }, choice.color);
