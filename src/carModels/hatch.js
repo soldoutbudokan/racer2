@@ -34,7 +34,7 @@ export function livery(ink, { base, second, third, dark }, { height }) {
     pen.text('TORQUE', [0, 0.150], 0.048, base, { italic: true });
   });
   ink.rear((pen) => {
-    pen.fill([[-0.83, 0.62], [0.83, 0.62], [0.83, 0.24], [-0.83, 0.24]], second).fill([[-0.83, 0.235], [0.83, 0.235], [0.83, 0.195], [-0.83, 0.195]], third).fill([[-1.1, 0.04], [1.1, 0.04], [1.1, -0.42], [-1.1, -0.42]], dark);
+    pen.fill([[-0.80, 0.500], [-0.77, 0.535], [0.77, 0.535], [0.80, 0.500], [0.80, 0.24], [-0.80, 0.24]], second).fill([[-0.83, 0.235], [0.83, 0.235], [0.83, 0.195], [-0.83, 0.195]], third).fill([[-1.1, 0.04], [1.1, 0.04], [1.1, -0.42], [-1.1, -0.42]], dark);
     pen.text('VELOCE', [0, 0.46], 0.080, base, { italic: true }).text('9', [0.0, 0.30], 0.09, second);
   });
   ink.patch('wing', (g, w, h) => { g.fillStyle = second; g.fillRect(0, 0, w, h); g.translate(w / 2, h / 2); g.rotate(-Math.PI / 2); g.fillStyle = base; g.font = 'italic 900 70px "Arial Narrow", Arial, "Liberation Sans Narrow", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('V O R T E X', 0, 4); });

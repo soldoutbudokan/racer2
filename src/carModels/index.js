@@ -57,13 +57,13 @@ function shapeOf({ paths, rows, wide, long, heights, fronts }) {
   return { paths, height, reach };
 }
 
-/** Far off a car is drawn with fewer triangles: as few as stray less than two thirds of a pixel. */
+/** Far off a car is drawn with fewer triangles: each version takes over where a pixel covers `lods` metres of it, and strays less than half a pixel there. */
 function coarsen(meshes, { levels, lods }) {
   for (const [name, mesh] of Object.entries(meshes)) {
     const ranges = levels[name], { geometry } = mesh, caster = name === 'paint' ? ranges.at(-1) : null;
     mesh.onBeforeRender = (renderer, scene, camera) => {
       const e = mesh.matrixWorld.elements, c = camera.matrixWorld.elements, pixel = Math.hypot(e[12] - c[12], e[13] - c[13], e[14] - c[14]) * thin.uPixel.value;
-      let i = 0; while (i < lods.length && pixel * 0.67 > lods[i]) i++;
+      let i = 0; while (i < lods.length && pixel > lods[i]) i++;
       geometry.setDrawRange(...ranges[i]);
     };
     if (!caster) continue;

@@ -10,7 +10,7 @@ const [key, dir = '/tmp/cars'] = process.argv.slice(2);
 await Promise.all([MeshoptEncoder.ready, MeshoptSimplifier.ready]); MeshoptSimplifier.useExperimentalFeatures = true;
 const meta = JSON.parse(readFileSync(`${dir}/${key}.json`)), raw = readFileSync(`${dir}/${key}.raw`), shadeFile = `${dir}/${key}.shade`;
 const bytes = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length), baked = existsSync(shadeFile) ? readFileSync(shadeFile) : null, spec = getCarSpec(key);
-const SPAN = 2.6, LODS = [[0.007, 2.2], [0.022, 4]];     // m a coarser model may stray, and how much less it minds how the skin turns
+const SPAN = 2.6, LODS = [[0.0025, 0.6, 0.0065], [0.0055, 1, 0.024]];     // m a coarser model may stray, how much less it minds how the skin turns, and the metres a pixel covers where it takes over
 
 if (baked && baked.length !== 4 * Object.values(meta.groups).reduce((n, g) => n + g.count, 0)) throw new Error(`${shadeFile} is of another model: bake again`);
 
@@ -23,14 +23,14 @@ for (const [name, g] of Object.entries(meta.groups)) {
   from += g.count;
 }
 
-/** Coarser versions over the same corners. */
-function coarser(g, index) {
+/** Coarser versions over the same corners, the last without what is inside the car. */
+function coarser(g, outer) {
   const attr = new Float32Array(g.count * 5), lock = new Uint8Array(g.count), scale = MeshoptSimplifier.getScale(g.position, 3);
   for (let i = 0; i < g.count; i++) {
     attr.set(g.normal.subarray(i * 3, i * 3 + 3), i * 5); attr[i * 5 + 3] = g.color ? g.color[i * 3] + g.color[i * 3 + 1] * 1.7 : g.uv ? g.uv[i * 2] : 0; attr[i * 5 + 4] = g.shade[i];
     lock[i] = g.swell && g.swell[i * 4 + 3] !== 0 ? 1 : 0;
   }
-  return LODS.map(([error, lax]) => MeshoptSimplifier.simplifyWithAttributes(Uint32Array.from(index), g.position, 3, attr, 5, [0.006 / lax, 0.006 / lax, 0.006 / lax, 0.05, 0.004 / lax], lock, 0, error / scale, [])[0]);
+  return LODS.map(([error, lax], i) => MeshoptSimplifier.simplifyWithAttributes(Uint32Array.from(i ? outer : g.index), g.position, 3, attr, 5, [0.006 / lax, 0.006 / lax, 0.006 / lax, 0.05, 0.004 / lax], lock, 0, error / scale, [])[0]);
 }
 
 const glazedTo = meta.glazedTo ?? groups.glass?.index.length;
@@ -47,7 +47,7 @@ let half = [0, 0], middle = 0, block = null, caster = null;
   const geometry = new BufferGeometry(); geometry.setAttribute('position', new BufferAttribute(paint.position, 3)); geometry.setAttribute('normal', new BufferAttribute(paint.normal, 3)); geometry.setIndex(new BufferAttribute(paint.levels[0], 1));
   geometry.computeBoundingBox(); const box = geometry.boundingBox.clone(), wide = Math.min(box.max.x, -box.min.x, x + 0.10) - 0.06;
   const core = meta.open ? null : [[-wide, -0.25 - lift, box.min.z + 0.07], [wide, 0.10, box.max.z - 0.12]];
-  const kitOut = kit.levels[1];
+  const kitOut = kit.levels[2];
   appendShadowCaster(geometry, [{ position: paint.position, index: paint.levels[1] }, ...(glass ? [{ position: glass.position, index: glass.index, until: glazedTo }] : []), { position: kit.position, index: kitOut }], [[x, -lift, z], [-x, -lift, z], [x, -lift, -z], [-x, -lift, -z]], core);
   const n = geometry.getAttribute('position').count, grow = (a, k, fill = 0) => { const b = new Float32Array(n * k).fill(fill); b.set(a); return b; };
   caster = geometry.index.array.slice(paint.levels[0].length);
@@ -55,7 +55,7 @@ let half = [0, 0], middle = 0, block = null, caster = null;
   half = [Math.max(box.max.x, -box.min.x), (box.max.z - box.min.z) / 2]; middle = (box.max.z + box.min.z) / 2; block = core && [wide, box.min.z + 0.04, box.max.z - 0.14, 0.34];
 }
 
-const chunks = [], header = { key, span: SPAN, groups: {}, half, middle, block, lamps: meta.lamps, wiper: meta.wiper, axles: [z - middle, z + middle], track: x, shape: meta.shape ?? null, lods: LODS.map(([e]) => e) };
+const chunks = [], header = { key, span: SPAN, groups: {}, half, middle, block, lamps: meta.lamps, wiper: meta.wiper, axles: [z - middle, z + middle], track: x, shape: meta.shape ?? null, lods: LODS.map(([, , from]) => from) };
 const put = (b) => { chunks.push(Buffer.from(b)); return b.length; };
 for (const [name, g] of Object.entries(groups)) {
   const list = [...g.levels, ...(name === 'paint' ? [caster] : [])], all = new Uint32Array(list.reduce((n, l) => n + l.length, 0)), ranges = []; let at = 0;
