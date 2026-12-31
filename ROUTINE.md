@@ -513,6 +513,8 @@ living would be impressed".
   normals stretched over long triangles, not shading; a failed bake used to pass
   unseen, so `pack.mjs` now refuses a shade file that is of another model; what
   a livery view does not reach must repeat its last row, not read the next view.
+  Look at the coarser versions too (`thin.uPixel` decides): Performance
+  graphics shows the first of them for the player's own car.
 - **2026-12-23** (after the owner's "stuck for a couple mins" on "Booting
   renderer") — **The game says so when it cannot be drawn** (`src/trouble.js`).
   After a few crashes of its graphics process Chrome refuses WebGL until it is
