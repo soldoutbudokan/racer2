@@ -109,8 +109,8 @@ export async function build(car = new Shell()) {
   slats(kit, ABOVE.vent, heightOf(base), [1.52, 1.45, 1.38, 1.31, 1.24]);
   for (const z of [0.56, 0.45]) exhaust(kit, 0.038, 0.12, { at: [1.0, -0.215, z], turn: [0, -Math.PI / 2, 0], both: true });
 
-  const ramp = (z) => -0.268 + 0.175 * ease(-1.58, -2.50, z), rearAt = (x, y) => tailAt(Math.abs(x), y);
-  diffuser(kit, { half: 0.70, from: -1.62, to: -2.42, ramp, low: -0.285, strakes: 6 });
+  const ramp = (z) => -0.268 + 0.190 * ease(-1.58, -2.36, z), rearAt = (x, y) => tailAt(Math.abs(x), y);
+  diffuser(kit, { half: 0.70, from: -1.62, to: -2.31, ramp, low: -0.270, strakes: 6 });
   kit.add(ring(0.032, 0.008), FINISH.red, { at: [0.52, -0.06, -2.29] });
   kit.add(ring(0.032, 0.008), FINISH.red, { at: [-0.60, -0.17, 2.30] });
   kit.plate(REAR.mesh.path, 0.002, (u, v, w) => [u, v, 0.030 - rearAt(u, v) + w], mesh(FINISH.dark, 17));

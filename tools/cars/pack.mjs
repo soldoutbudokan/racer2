@@ -12,6 +12,8 @@ const meta = JSON.parse(readFileSync(`${dir}/${key}.json`)), raw = readFileSync(
 const bytes = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length), baked = existsSync(shadeFile) ? readFileSync(shadeFile) : null, spec = getCarSpec(key);
 const SPAN = 2.6, LODS = [[0.007, 2.2], [0.022, 4]];     // m a coarser model may stray, and how much less it minds how the skin turns
 
+if (baked && baked.length !== 4 * Object.values(meta.groups).reduce((n, g) => n + g.count, 0)) throw new Error(`${shadeFile} is of another model: bake again`);
+
 const groups = {}; let from = 0;
 for (const [name, g] of Object.entries(meta.groups)) {
   const out = groups[name] = { count: g.count, index: new Uint32Array(bytes, g.index, g.triangles * 3) };

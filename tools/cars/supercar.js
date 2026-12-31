@@ -107,8 +107,8 @@ export async function build(car = new Shell()) {
   kit.plate([...lead, [0.95, 1.82], [-0.95, 1.82]], 0.012, (u, v, w) => [u, -0.258 + w, v], FINISH.satin);
   kit.plate([[0, 0], [0.085, -0.05], [0.09, -0.24], [0, -0.25]], 0.007, (u, v, w) => [0.905 + u + (v < -0.1 ? 0.05 : 0), -0.075 + w - v * 0.30, 1.98 + v], FINISH.carbon, { both: true });
   kit.plate([[0.80, 0.95], [1.02, 0.92], [0.975, 0.10], [1.04, -0.92], [0.80, -0.95]], 0.014, (u, v, w) => [u, -0.258 + w, v], FINISH.satin, { both: true });
-  const ramp = (z) => -0.258 + 0.235 * ease(-1.45, -2.48, z);
-  diffuser(kit, { half: 0.72, from: -1.55, to: -2.32, ramp, low: -0.268 });
+  const ramp = (z) => -0.258 + 0.245 * ease(-1.45, -2.38, z);
+  diffuser(kit, { half: 0.72, from: -1.55, to: -2.25, ramp, low: -0.268 });
   exhaust(kit, 0.056, 0.14, { at: [0.085, 0.205, -2.305], both: true }, { deep: 0.045 }); kit.add(ring(0.056, 0.007), FINISH.dark, { at: [0.085, 0.205, -2.305], both: true });
 
   // Wing: low and wide, on two short legs, with turned-down tips.

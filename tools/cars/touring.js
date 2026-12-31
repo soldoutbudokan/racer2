@@ -112,7 +112,7 @@ export async function build(car = new Shell()) {
   kit.plate([...Array.from({ length: 21 }, (_, i) => { const x = mix(-0.985, 0.985, i / 20); return [x, front2(Math.min(Math.abs(x), 0.93), -0.2) + 0.075 - 0.03 * Math.abs(x) ** 8]; }), [0.985, 1.76], [-0.985, 1.76]], 0.014, (u, v, w) => [u, -0.272 + w, v], FINISH.satin);
   for (const x of [0.46]) kit.rod(0.005, 0.15, FINISH.steel, { at: [x, -0.205, front2(x, -0.2) + 0.035], turn: [0.35, 0, 0], both: true }, 8);
   kit.plate([[0.80, 0.94], [0.955, 0.90], [0.940, 0.4], [0.940, -0.5], [0.960, -0.95], [0.80, -0.98]], 0.012, (u, v, w) => [u, -0.272 + w, v], FINISH.satin, { both: true });
-  for (const at of [[0.62, 0.100, -2.31], [-0.50, 0.050, 2.275]]) kit.add(ring(0.032, 0.007), FINISH.red, { at, turn: [0, Math.PI / 2, 0] });
+  for (const at of [[0.62, 0.100, -2.31], [-0.50, 0.050, 2.260]]) kit.add(ring(0.032, 0.007), FINISH.red, { at, turn: [0, Math.PI / 2, 0] });
 
   // The wing: a deep plane between tall end posts that curl in from the boot, a
   // flap above its tail, and a small spoiler along the top of the rear window.

@@ -150,7 +150,7 @@ export async function build(car = new Shell()) {
   car.mirrors([0.945, 0.655, 0.56], [0.79, 0.580, 0.60], { solid: base, size: [0.085, 0.062, 0.055], square: 0.42 });
   fitWiper(car, asSkin(screen, 'screen'), 'screen', { feet: [0.48, -0.04], y: 0.566, reach: 0.52, inner: 0.12, from: 173, to: 84 });
   kit.rod(0.004, 0.32, FINISH.black, { at: [0.0, 1.10, -1.05], turn: [-0.6, 0, 0] }, 5);
-  for (const at of [[0.40, 0.125, -1.985], [-0.60, 0.115, 2.010]]) kit.add(ring(0.030, 0.007), FINISH.red, { at, turn: [0, Math.PI / 2, 0] });
+  for (const at of [[0.40, 0.125, -1.985], [-0.60, 0.115, 1.985]]) kit.add(ring(0.030, 0.007), FINISH.red, { at, turn: [0, Math.PI / 2, 0] });
   exhaust(kit, 0.050, 0.16, { at: [0.0, -0.090, -2.01] });
   kit.plate([[-0.58, -1.45], [0.58, -1.45], [0.56, -2.0], [-0.56, -2.0]], 0.01, (u, v, w) => [u, -0.225 + 0.085 * ease(-1.45, -2.0, v) + w, v], FINISH.satin);
   for (const x of [0.18, 0.38, 0.56]) kit.plate([[-1.50, -0.225], [-1.62, -0.205], [-2.0, -0.135], [-2.03, -0.235], [-1.75, -0.245]], 0.009, (u, v, w) => [x + w, v, u], FINISH.carbon, { both: true });

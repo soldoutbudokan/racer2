@@ -37,12 +37,13 @@ const n1 = (v) => v.toFixed(3), spot = (name) => `vec2( ${VIEWS[name].map(n1).jo
  * the body turns through 45 degrees, however the triangles lie.
  */
 export const SHEET_GLSL = /* glsl */`
+// Higher up than a view reaches, its top row carries on.
 vec2 sheetAt( const in int face, const in vec3 p ) {
-	if ( face == 0 ) return vec2( ${n1(LONG)} - p.z, ${n1(UP)} - p.y ) * ${n1(S)} + ${spot('left')};
-	if ( face == 1 ) return vec2( ${n1(LONG)} + p.z, ${n1(UP)} - p.y ) * ${n1(S)} + ${spot('right')};
+	if ( face == 0 ) return vec2( ${n1(LONG)} - p.z, ${n1(UP)} - min( p.y, ${n1(UP - 0.01)} ) ) * ${n1(S)} + ${spot('left')};
+	if ( face == 1 ) return vec2( ${n1(LONG)} + p.z, ${n1(UP)} - min( p.y, ${n1(UP - 0.01)} ) ) * ${n1(S)} + ${spot('right')};
 	if ( face == 2 ) return vec2( ${n1(LONG)} - p.z, ${n1(WIDE)} + p.x ) * ${n1(S)} + ${spot('top')};
-	if ( face == 3 ) return vec2( ${n1(WIDE)} + p.x, ${n1(HIGH)} - p.y ) * ${n1(S)} + ${spot('front')};
-	return vec2( ${n1(WIDE)} - p.x, ${n1(HIGH)} - p.y ) * ${n1(S)} + ${spot('rear')};
+	if ( face == 3 ) return vec2( ${n1(WIDE)} + p.x, ${n1(HIGH)} - min( p.y, ${n1(HIGH - 0.01)} ) ) * ${n1(S)} + ${spot('front')};
+	return vec2( ${n1(WIDE)} - p.x, ${n1(HIGH)} - min( p.y, ${n1(HIGH - 0.01)} ) ) * ${n1(S)} + ${spot('rear')};
 }
 vec4 sheetInk( const in int face, const in vec3 p, const in vec3 px, const in vec3 py ) {
 	const vec2 size = vec2( 1.0, - 1.0 ) / ${n1(SHEET)}; vec2 zero = sheetAt( face, vec3( 0.0 ) );

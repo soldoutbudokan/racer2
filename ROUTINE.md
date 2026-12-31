@@ -463,6 +463,22 @@ typeface on."
 
 ## Changelog (accepted to `main`)
 
+- **2026-12-30** (preview, pending review; branch `claude/project-thread-oqexyu`)
+  — **Ten cars, modelled as solids and shaded in Blender.** The six old bodies
+  are thrown out and built again, and a touring car, a Le Mans prototype, a
+  flat-six coupe and a drift coupe join them. Each car is a solid
+  (`tools/cars/<car>.js`: panels with creases, openings cut out and lined)
+  turned into triangles along its creases, simplified, given corners back where
+  light would run wrong across it (`refine.js`), shaded by Blender's Cycles
+  (`bake.py`) and packed with two coarser versions and a shadow caster into
+  `src/carModels/built/<car>.car`. Paint lives in `src/carModels/<car>.js` and
+  needs no rebuild. The chosen car is fetched first, the rest while the menu is
+  up. All ten were tuned by simulated laps of every track (`car-balance-test`);
+  the garage shows them in two rows of five. `tools/d3d` tries every shader the
+  game links on Direct3D 11, under Wine. Lessons: teeth along a panel's edge are
+  normals stretched over long triangles, not shading; a failed bake used to pass
+  unseen, so `pack.mjs` now refuses a shade file that is of another model; what
+  a livery view does not reach must repeat its last row, not read the next view.
 - **2026-12-23** (after the owner's "stuck for a couple mins" on "Booting
   renderer") — **The game says so when it cannot be drawn** (`src/trouble.js`).
   After a few crashes of its graphics process Chrome refuses WebGL until it is

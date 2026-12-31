@@ -1,6 +1,7 @@
 import { FINISH } from '../../src/carModels/kit.js';
 import { ON_SHEET } from '../../src/carModels/livery.js';
 import { mesh, Solid } from './kernel.js';
+import { refine } from './refine.js';
 import { mirrored, simplify } from './simplify.js';
 
 export const quality = { h: Number(process.env.CELL ?? 0.006), error: Number(process.env.ERROR ?? 0.0009) };
@@ -23,11 +24,11 @@ export function pour(mould, m, dress) {
  * `linings[its name]`, a finish, 'paint', or null for nothing at all.
  */
 export async function bodywork(car, solid, box, linings, { h = quality.h, error = quality.error, ...more } = {}) {
-  const t = Date.now(), dense = car.crew ? await car.crew.mesh('body', box, h) : mesh(solid, box, h), m = mirrored(await simplify(dense, { error, ...more }));
+  const t = Date.now(), dense = car.crew ? await car.crew.mesh('body', box, h) : mesh(solid, box, h), less = await simplify(dense, { error, ...more }), m = mirrored(refine(less, solid));
   const look = solid.names.map((name, i) => (i === 0 ? 'paint' : name in linings ? linings[name] : FINISH.hole));
   pour(car.paint, m, (z) => (look[z] === 'paint' ? ON_SHEET : null));
   pour(car.kit, m, (z) => (look[z] === 'paint' ? null : look[z]));
-  console.log(`  body ${dense.zone.length * 2} -> ${m.zone.length} triangles, ${Date.now() - t} ms`);
+  console.log(`  body ${dense.zone.length * 2} -> ${less.zone.length * 2} -> ${m.zone.length} triangles, ${Date.now() - t} ms`);
   return m;
 }
 

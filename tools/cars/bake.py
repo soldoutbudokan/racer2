@@ -33,20 +33,22 @@ def probes(p, n, idx, reach):
     k = np.minimum(0.6, reach / np.maximum(d, 1e-6)); at = q + (mid - q) * k; way = m + (m.mean(1, keepdims=True) - m) * k
     way /= np.maximum(np.linalg.norm(way, axis=2, keepdims=True), 1e-6); area = np.linalg.norm(np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]), axis=1)
     return (at + way * 0.001).reshape(-1, 3).astype(np.float32), way.reshape(-1, 3).astype(np.float32), np.repeat(np.minimum(area, 0.002) + 1e-9, 3)
-def evened(v, p, n, idx, rounds=5, near=0.10):
-    """Long thin triangles run along every crease, and one corner that came out a little darker than the next would
-    be a scuff mark there: each corner takes on some of what the ones beside it on the same sheet have."""
+def evened(v, p, n, idx, rounds=5, near=0.10, step=0.07):
+    """Long thin triangles run along every crease, and one corner that came out darker than the next would be a scuff
+    mark there: each corner takes on some of what the ones beside it on the same sheet have, and is never more than
+    `step` darker than they are together. What is dark all over, as under a wing, stays so."""
     t = idx.reshape(-1, 3); e = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]); e = np.concatenate([e, e[:, ::-1]]); a, b = e[:, 0], e[:, 1]
-    w = np.clip((np.sum(n[a] * n[b], 1) - 0.75) * 4, 0, 1) * np.clip(1 - np.linalg.norm(p[a] - p[b], axis=1) / near, 0, 1)
-    total = np.bincount(a, w, len(v))
-    for _ in range(rounds): v = np.where(total > 1e-6, v * 0.4 + 0.6 * np.bincount(a, w * v[b], len(v)) / np.maximum(total, 1e-6), v)
+    same, d = np.clip((np.sum(n[a] * n[b], 1) - 0.75) * 4, 0, 1), np.linalg.norm(p[a] - p[b], axis=1)
+    mean = lambda w, v, total: np.where(total > 1e-6, np.bincount(a, w * v[b], len(v)) / np.maximum(total, 1e-6), v)
+    long, close = same * np.minimum(d, 0.3), same * np.clip(1 - d / near, 0, 1); L, C = np.bincount(a, long, len(v)), np.bincount(a, close, len(v))
+    for _ in range(rounds): v = v * 0.4 + 0.6 * mean(close, v, C); v = np.maximum(v, mean(long, v, L) - step)
     return v.astype(np.float32)
 out = []
 for g, G in meta['groups'].items():
     v = np.ones(G['count'], np.float32)
     if g in ('paint', 'kit'):
         f = lambda k: np.frombuffer(raw, np.float32, G['count'] * 3, G['arrays'][k][0]).reshape(-1, 3)
-        idx = np.frombuffer(raw, np.uint32, G['triangles'] * 3, G['index']).astype(np.int32); p, n, w = probes(f('position'), f('normal'), idx)
+        idx = np.frombuffer(raw, np.uint32, G['triangles'] * 3, G['index']).astype(np.int32); p, n, w = probes(f('position'), f('normal'), idx, 0.030 if g == 'paint' else 0.014)
         o = add(g + '-probe', p, n, np.arange(len(p), dtype=np.int32))
         o.visible_diffuse = o.visible_shadow = o.visible_glossy = o.visible_transmission = False
         a = o.data.color_attributes.new('shade', 'FLOAT_COLOR', 'POINT'); o.data.color_attributes.active_color = a
@@ -55,7 +57,7 @@ for g, G in meta['groups'].items():
         bpy.ops.object.bake(type='AO', target='VERTEX_COLORS')
         c = np.empty(len(a.data) * 4, np.float32); a.data.foreach_get('color', c)
         total, weight = np.zeros(G['count']), np.zeros(G['count']); np.add.at(total, idx, c[::4] * w); np.add.at(weight, idx, w)
-        v = np.where(weight > 0, total / np.maximum(weight, 1e-12), 1).astype(np.float32); v = evened(v, f('position'), f('normal'), idx) if g == 'paint' else v; bpy.data.objects.remove(o)
+        v = np.where(weight > 0, total / np.maximum(weight, 1e-12), 1).astype(np.float32); v = evened(v, f('position'), f('normal'), idx); bpy.data.objects.remove(o)
     out.append(v); print(g, 'shade', v.min().round(3), v.mean().round(3), v.max().round(3))
 open(src[:-5] + '.shade', 'wb').write(np.concatenate(out).tobytes())
 if len(sys.argv) > 3: bpy.ops.wm.save_as_mainfile(filepath=sys.argv[3])

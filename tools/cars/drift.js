@@ -120,7 +120,7 @@ export async function build(car = new Shell()) {
   for (const [y, z, l] of [[-0.100, 1.98, 1], [0.040, 1.92, 0.8]]) kit.plate([[0, 0.02], [0.080, -0.04], [0.090, -0.23 * l], [0, -0.24 * l]], 0.006, (u, v, w) => [sideOf(base)(y, z + v) - 0.012 + u, y + w - v * 0.34, z + v], FINISH.carbon, { both: true });
   kit.plate([[0.78, 0.88], [1.040, 0.84], [0.985, 0.5], [0.985, -0.5], [1.040, -0.84], [0.78, -0.88]], 0.013, (u, v, w) => [u, -0.268 + w, v], FINISH.carbon, { both: true });
   kit.plate([[-0.52, -0.262], [-0.60, -0.150], [-0.78, -0.105], [-0.82, -0.262]], 0.007, (u, v, w) => [1.000 + w, v, u], FINISH.carbon, { both: true });
-  diffuser(kit, { half: 0.56, from: -1.62, to: -2.28, ramp: (z) => -0.258 + 0.150 * ease(-1.58, -2.36, z), low: -0.275, strakes: 4 });
+  diffuser(kit, { half: 0.47, from: -1.62, to: -2.25, ramp: (z) => -0.258 + 0.150 * ease(-1.58, -2.36, z), low: -0.275, strakes: 4 });
   exhaust(kit, 0.060, 0.22, { at: [0.60, -0.110, -2.27], turn: [0.14, -0.10, 0] }, { look: { color: [0.36, 0.33, 0.40], surface: [0.25, 1] } });
   for (const at of [[-0.52, 0.090, -2.215], [0.42, 0.090, 2.165]]) kit.add(ring(0.032, 0.007), FINISH.yellow, { at, turn: [0, Math.PI / 2, 0] });
 

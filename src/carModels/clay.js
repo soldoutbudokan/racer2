@@ -99,7 +99,9 @@ export function tucked(floor, rise, [x0, x1], [z0, z1]) {
 export function heightOf(solid, none = 0) {
   return (x, z) => {
     let lo = none, hi = 1.4;
-    if (solid(x, lo, z) >= 0) return none;
+    // Behind the rear wheels the underside may lie above that.
+    while (lo < hi && solid(x, lo, z) >= 0) lo += 0.04;
+    if (lo >= hi) return none;
     for (let i = 0; i < 15; i++) { const m = (lo + hi) / 2; if (solid(x, m, z) < 0) lo = m; else hi = m; }
     return lo;
   };
