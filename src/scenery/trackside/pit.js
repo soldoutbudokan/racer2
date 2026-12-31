@@ -21,11 +21,13 @@ export const PITS = {
   gp: { side: 1, middle: 27, long: 146, over: 'terrace', high: 12.4, trim: 0x22384f, units: 2 },
   sprint: { side: 1, middle: 27, long: 146, over: 'deck', high: 6.05, trim: 0x7c1d1a, units: 3 },
   parco: { side: 1, middle: 27, long: 134, over: 'galleries', high: 11.2, trim: 0x1f4a38, wall: 0xe8d9b4, units: 3 },
+  brands: { side: 1, middle: 18, long: 122, over: 'deck', high: 6.05, trim: 0x23402f, units: 2 },
+  zee: { side: 1, middle: 20, long: 134, over: 'terrace', high: 12.4, trim: 0x24506b, units: 2 },
   downtown: { side: -1, middle: -54, long: 146, over: 'terrace', high: 12.4, trim: 0x2b3338, units: 5 },
 };
 
 /** Tyres stacked in their blankets, a cabinet on wheels, a jack leaning on it. */
-function clutter(f, r, x, z, colour) {
+export function clutter(f, r, x, z, colour) {
   const kind = r();
   if (kind < 0.55) { const high = 0.36 * (2 + Math.floor(r() * 3)); for (const [dx, dz] of r() < 0.5 ? [[0, 0], [0.74, 0.05]] : [[0, 0]]) { f.post(x + dx, z + dz, 0.345, 0, high, 'plaster', { colour: 0x1b1b1d, sides: 10, cap: true }); f.post(x + dx, z + dz, 0.2, high, high + 0.012, 'metal', { colour: 0x8b8f92, sides: 8, cap: true }); } }
   else if (kind < 0.85) { f.box(x - 0.55, 0.12, z - 0.32, x + 0.55, 1.02, z + 0.32, 'metal', { colour }); f.box(x - 0.58, 1.02, z - 0.35, x + 0.58, 1.07, z + 0.35, 'metal', { colour: 0x35383b }); }
@@ -33,7 +35,7 @@ function clutter(f, r, x, z, colour) {
 }
 
 /** One team's stand on the wall: a desk of screens under a canopy, its people facing the track. */
-function perch(f, out, r, x, z, team, row) {
+export function perch(f, out, r, x, z, team, row) {
   const [colour, shirt] = team, w = 1.75;
   f.box(x - w, 0, z - 1.35, x + w, 0.5, z - 0.2, 'metal', { colour: 0x7c8184 }); f.box(x - w, 0.5, z - 0.62, x + w, 1.42, z - 0.34, 'metal', { colour }); { const e = 1.55, h = e * 2 / 5.333; out.sign([x - e, 1.38 - h, z - 0.325], [x + e, 1.38 - h, z - 0.325], [x + e, 1.38, z - 0.325], [x - e, 1.38, z - 0.325], wordSign(row, 0)); }
   f.box(x - w + 0.12, 1.42, z - 0.55, x + w - 0.12, 2.02, z - 0.47, 'metal', { colour: 0x111315 });                      // screens, seen from behind

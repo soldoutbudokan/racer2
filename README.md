@@ -6,10 +6,11 @@ Inspired by the look of GT Racing 2: warm afternoon light, rubbered-in racing
 groove, kerbs and gravel traps, a pit complex and grandstands, glossy
 clear-coated bodywork.
 
-Pick from **six circuits** — five of them the real layouts of F1 venues
-(Interlagos, Marina Bay, Spa-Francorchamps, Sakhir and Monza) brought down to a
-scale the GT car laps in about 70-80 s, plus a near-circular speedway oval —
-then choose a mode. Each circuit has its own layout, surfaces and scenery.
+Pick from **nine circuits** — seven of them the real layouts of F1 venues
+(Interlagos, Marina Bay, Spa-Francorchamps, Sakhir, Monza, Brands Hatch and
+Zandvoort) brought down to a scale the GT car laps in about 70-90 s, the street
+circuit at Exhibition Place in Toronto at its full size, and a near-circular
+speedway oval — then choose a mode. Each circuit has its own layout, surfaces and scenery.
 
 **Play it:** <https://soldoutbudokan.github.io/racer2/>
 
@@ -167,10 +168,19 @@ the track, scenery and minimap on the fly.
 | **Col du Pin** | Spa-Francorchamps, 2.9 km | Medium-Hard | La Source, Eau Rouge, Kemmel, Pouhon, Blanchimont and the Bus Stop, through dense pine forest under near peaks. |
 | **Red Mesa** | Sakhir, 2.7 km | Medium | The T1 hard stop, the esses, the double-left and long straights, among mesas, buttes and hoodoos. |
 | **Parco Veloce** | Monza, 2.9 km | Medium | The Rettifilo, Curva Grande, both Lesmos, Ascari and the Parabolica, in a park of dense woodland. |
+| **Exhibition Place** | Toronto street circuit, 2.8 km | Medium-Hard | The Indy cars' lap at full size on its real roads: from under the Princes' Gates with the CN Tower ahead, down Lake Shore Boulevard beside Lake Ontario, and back round BMO Field. |
+| **Beechwood** | Brands Hatch, 2.6 km | Medium | Paddock Hill, Druids, Surtees and out into the woods in October, with the leaves turning, lying and coming down. |
+| **Noordzee** | Zandvoort, 2.8 km | Medium | Tarzan, the Hugenholtz and the Scheivlak among dunes of marram grass, with the North Sea beside the straight. |
 
 Each circuit is pure data in `src/tracks.js` — a centreline plus a `theme` that
 selects the surface, barrier style and scenery — so new tracks are easy to add.
-The five road circuits were traced from the real centrelines (scaled, with any
+Exhibition Place is built from the map: its roads, buildings, trees and shore are
+**© [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors**, under the
+Open Database Licence, picked out by `scripts/toronto-map.mjs` into
+`src/scenery/toronto/map.js`, which is available under the same licence. Beechwood
+and Noordzee follow centrelines from TUM's
+[racetrack-database](https://github.com/TUMFTM/racetrack-database).
+The other road circuits were traced from the real centrelines (scaled, with any
 corner tighter than 20 m opened out for the car's steering lock, and sections
 eased apart where barriers would otherwise overlap); `scripts/track-geometry.mjs`
 validates a layout's corner radii, section gaps and start straight.
@@ -396,6 +406,9 @@ src/
     crowd/        spectators
     trackside/    pits, posts, bridges, landmarks, tents, vehicles, tyre walls, flags
     city/         Downtown: plan, buildings, facades, streets, bay, boats, wheel
+    toronto/      Exhibition Place: the map, the Gates, the halls, the stadium, the tower, the lake
+    coast/        Noordzee: dunes, sea and surf, marram, beach, town, wind farm
+  scenery/autumn.js  Beechwood's turned leaves, on the trees, the ground and in the air
   racingLine.js perfect-line aid: the car's line as chevrons, speed profile, live colours
   physics.js    Cannon world & contact materials
   controls.js   keyboard input with smoothing
@@ -434,7 +447,7 @@ game were made with `CELL=0.0055`.
 
 ## Verification
 
-`node scripts/world-audit.mjs` builds all six worlds and checks road winding,
+`node scripts/world-audit.mjs` builds every world and checks road winding,
 finite geometry, scenery clearance, resource budgets and complete disposal.
 The visual CI job captures every circuit before and after the change, plus
 all ten car bodies from matching cameras. See `docs/VISUAL_AUDIT.md` for

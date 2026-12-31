@@ -201,7 +201,7 @@ export function buildRoadGeometry(frames, width, lineOffset, arcLens) {
  * round. What it looks like is the paint's business (ground/lines.js); this
  * lays the strip and tells it, at each point, which way is across.
  */
-export function buildEdgeLineGeometry(frames, offset, width) {
+export function buildEdgeLineGeometry(frames, offset, width, { colour = LINE_WHITE, rubbed = 0.18, painted = null } = {}) {
   const cuts = sections(frames), n = cuts.length, sign = offset >= 0 ? 1 : -1, mid = Math.abs(offset), rows = n + 1;      // the first row again, to close the ring
   const positions = new Float32Array(rows * 6), normals = new Float32Array(rows * 6), lay = new Float32Array(rows * 8), axis = new Float32Array(rows * 8), colors = new Float32Array(rows * 6);
   let along = 0;
@@ -216,12 +216,13 @@ export function buildEdgeLineGeometry(frames, offset, width) {
       const fall = (roadCrownY(lat + 0.1) - roadCrownY(lat - 0.1)) / 0.2;
       normals.set([-f.left.x * fall, 1, -f.left.z * fall], v * 3);
       lay.set([across, along, width / 2, 1e6], v * 4);
-      axis.set([f.left.x, f.left.z, 0, 0.18], v * 4);
-      colors.set(LINE_WHITE, v * 3);
+      axis.set([f.left.x, f.left.z, 0, rubbed], v * 4);
+      colors.set(colour, v * 3);
     }
   }
   const indices = [];
-  for (let i = 0; i < rows - 1; i++) { const a = i * 2, b = a + 2; indices.push(a, b, a + 1, a + 1, b, b + 1); }
+  // `painted(metres round the lap, 0 to 1 round it)`: where there is any, for lines that are broken or stop.
+  for (let i = 0; i < rows - 1; i++) { if (painted && !painted(lay[i * 8 + 1], i / n)) continue; const a = i * 2, b = a + 2; indices.push(a, b, a + 1, a + 1, b, b + 1); }
 
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(positions, 3));

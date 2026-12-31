@@ -66,7 +66,17 @@ function launch() {
   return s.geometry();
 }
 
-const KINDS = [motorYacht, sailingYacht, launch];
+/** The same yacht with her sails up. Far out they are all there is of her, so nothing thinner is drawn. */
+function underSail() {
+  const s = shell(); hull(s, { long: 11.8, wide: 3.5, stern: 0.95, bow: 1.3, rake: 1.1, full: 2.4 });
+  s.block([0.9, 1.05, -1.6, 2.9], [1.42, 0.86, -1.5, 2.3], WHITE); s.block([1.08, 1.03, -1.2, 2.1], [1.28, 0.94, -1.2, 2.0], GLASS);
+  // Each sail from its leading edge, full in the middle, in panels a shade apart.
+  const sail = (foot, head, clew, belly) => { const N = 7, M = 5, at = (u, v) => { const w = v * (1 - u), full = belly * Math.sin(Math.PI * Math.min(1, v * 1.15)) * Math.sin(Math.PI * (0.12 + 0.88 * u)), p = [0, 1, 2].map((k) => foot[k] + (head[k] - foot[k]) * u + (clew[k] - foot[k]) * w); p[0] += full; p[2] -= 0.55 * Math.sin(Math.PI * u) * v * v; return p; }; for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) s.face([at(i / N, j / M), at(i / N, (j + 1) / M), at((i + 1) / N, (j + 1) / M), at((i + 1) / N, j / M)], [0.80, 0.79, 0.75].map((c) => c * (i % 2 ? 1 : 0.95))); };
+  sail([0, 2.1, 1.0], [0, 15.9, 1.0], [1.5, 2.0, -3.9], 0.75); sail([0, 1.6, 5.4], [0.05, 13.6, 1.3], [1.25, 2.0, 0.2], 0.7);
+  return s.geometry();
+}
+
+const KINDS = [motorYacht, sailingYacht, launch, underSail];
 /** @param {Array} berths [{ kind, x, z, yaw, size }] */
 export function addBoats(group, berths, level) {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0, envMapIntensity: 0.6, side: THREE.DoubleSide });

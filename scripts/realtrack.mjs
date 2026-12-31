@@ -74,6 +74,8 @@ if (startShift) {
   const hx = p1[0] - pm[0], hz = p1[1] - pm[1];
   const ang = Math.atan2(hx, hz);     // current heading angle from +z
   const c = Math.cos(ang), s = Math.sin(ang);
+  // What the scenery needs to stand on the same map (see scripts/toronto-map.mjs).
+  console.log(`  turned about (${p0[0].toFixed(3)}, ${p0[1].toFixed(3)}) by ${ang.toFixed(6)} rad`);
   pts = pts.map(([x, z]) => {
     const dx = x - p0[0], dz = z - p0[1];
     return [dx * c - dz * s, dx * s + dz * c];

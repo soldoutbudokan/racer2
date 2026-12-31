@@ -21,6 +21,7 @@ import { storm, wet } from '../../rain/shared.js';
 import { rainNoise, GRAIN_GLSL } from '../../rain/noise.js';
 import { thin } from '../thin.js';
 import { makeCover, makeDriftTexture, makeGritTexture } from './textures.js';
+import { LITTER_GLSL } from '../autumn.js';
 import { MAP_GLSL } from './map.js';
 
 // Linear colours. Two tints for the cover, moist and dry, that fields drift
@@ -28,6 +29,7 @@ import { MAP_GLSL } from './map.js';
 const KINDS = {
   grass: { moist: [1.2, 1.32, 1.12], dry: [1.86, 1.6, 1.24], earth: [0.25, 0.175, 0.105], stone: [0.62, 0.54, 0.45], wander: 1 },
   alpine: { moist: [1.08, 1.28, 1.14], dry: [1.62, 1.5, 1.24], earth: [0.235, 0.2, 0.155], stone: [0.5, 0.5, 0.48], wander: 0.8 },
+  dune: { moist: [1.34, 1.24, 1.16], dry: [2.05, 1.7, 1.36], earth: [0.50, 0.385, 0.245], stone: [0.62, 0.54, 0.45], wander: 1 },
   sand: { moist: [1.0, 0.86, 0.7], dry: [1.16, 1.0, 0.82], earth: [0.40, 0.295, 0.185], stone: [0.6, 0.5, 0.38], wander: 0.7 },
 };
 
@@ -60,25 +62,26 @@ const vec = (v) => new THREE.Vector3(...v);
  * @returns {{ material, uniforms, lay(map) }}  `lay` gives it the circuit map,
  *   which can only be drawn once the kerbs and the racing line are known.
  */
-export function makeLand(kind) {
-  const look = KINDS[kind] ?? KINDS.grass, cover = makeCover(kind), grit = makeGritTexture(), drift = makeDriftTexture();
+export function makeLand(kind, { litter = false, sea = null } = {}) {
+  const look = KINDS[kind] ?? KINDS.grass, cover = makeCover(kind), strand = sea === null ? null : makeCover('sand'), grit = makeGritTexture(), drift = makeDriftTexture();
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: 0.96, metalness: 0, envMapIntensity: 0.3,
     polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2,
   });
   // Own properties, so taking the circuit down finds and frees them.
-  material.coverMap = cover.texture; material.gritMap = grit; material.driftMap = drift;
+  material.coverMap = cover.texture; material.gritMap = grit; material.driftMap = drift; material.strandMap = strand?.texture ?? null;
   const uniforms = {
     uSunWorld: forest.uSunWorld, uDeep: { value: turfDepth.value.clone() }, uWet: wet.uWet, uStormLow: storm.uStormLow, coverMap: { value: cover.texture }, gritMap: { value: grit }, driftMap: { value: drift }, uMean: { value: vec(cover.mean) },
     tipMap: { value: rainNoise() }, uPixel: thin.uPixel,
     uMoist: { value: vec(look.moist) }, uDry: { value: vec(look.dry) }, uWander: { value: look.wander }, uEarth: { value: vec(look.earth) }, uStone: { value: vec(look.stone) },
+    ...(strand ? { strandMap: { value: strand.texture } } : {}),
     tGround: { value: null }, uGround: { value: new THREE.Vector4() },
   };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vLand;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvLand = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+      .replace('#include <common>', `#include <common>\nvarying vec3 vLand;${strand ? '\nattribute float bare; varying float vBare;' : ''}`)
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvLand = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;' + (strand ? '\nvBare = bare;' : ''));
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', /* glsl */`#include <common>
 varying vec3 vLand;
@@ -88,6 +91,8 @@ uniform vec3 uDeep;
 ${MAP_GLSL}
 ${TINT_GLSL}
 ${kind === 'sand' ? 'uniform vec3 uStormLow;' : `uniform sampler2D tipMap;\n${GRAIN_GLSL}`}
+${litter ? LITTER_GLSL : ''}
+${strand ? 'uniform sampler2D strandMap; varying float vBare;' : ''}
 float landGrown = 1.0, landLit = 1.0, sidelong = 0.0, landPool = 0.0;
 `)
       .replace('#include <map_fragment>', /* glsl */`{
@@ -158,6 +163,18 @@ float landGrown = 1.0, landLit = 1.0, sidelong = 0.0, landPool = 0.0;
 	float rank = max( leftLong( p, at.a ), unmown( at ) );
 	colour *= mix( vec3( 1.0 ), vec3( 0.86, 0.84, 0.8 ) * ( 0.7 + 0.6 * grit.a ), rank );`}
 
+	${strand ? /* glsl */`
+	// Sand between the grass: hardly any on the verge, all of it on the beach,
+	// and on the dunes wherever the wind has got under the turf.
+	float blown = vBare + ( field.b - 0.5 ) * 0.75 + ( drift.b - 0.5 ) * 0.42 + ( grit.a - 0.5 ) * 0.22, open_ = smoothstep( 0.44, 0.60, blown );
+	vec4 sand = texture2D( strandMap, p / ${strand.metres.toFixed(2)} );
+	vec3 dune = sand.rgb * vec3( 1.24, 1.27, 1.30 ) * ( 0.90 + 0.22 * drift.a ) * ( 1.0 + ( sand.a - 0.5 ) * 0.30 * smoothstep( 0.35, 0.7, field.a ) );
+	// The tide has been over the lower part of it, and it is still dark and flat.
+	float tide = vLand.y - ( ${(sea ?? 0).toFixed(2)} ) + ( drift.a - 0.5 ) * 0.35 + ( field.b - 0.5 ) * 0.5, damp = 1.0 - smoothstep( 0.35, 0.85, tide );
+	dune *= mix( vec3( 1.0 ), vec3( 0.50, 0.49, 0.50 ), max( damp, uWet ) );
+	// Out on the dunes it is moss and dry grass, not lawn.
+	colour *= mix( vec3( 1.0 ), vec3( 1.32, 1.10, 1.32 ) * ( 0.86 + 0.3 * grit.a ), smoothstep( 0.2, 4.0, at.a ) );
+	colour = mix( colour, dune, open_ );` : ''}
 	float ragged = ( drift.b - 0.5 ) * 0.8 + ( grit.a - 0.5 ) * 0.5;
 	// Here grass grows up to the tarmac and over its lip, there wheels have kept half a metre bare.
 	float kept = smoothstep( 0.38, 0.66, field.a * 0.55 + drift.a * 0.45 ), lip = 1.0 - smoothstep( 0.02, 0.34, at.r - mix( - 0.12, 0.42, kept ) - ragged * 0.7 );
@@ -177,6 +194,7 @@ float landGrown = 1.0, landLit = 1.0, sidelong = 0.0, landPool = 0.0;
 	vec3 soil = uEarth * ( 0.55 + 0.75 * grit.r ) * ( 0.8 + 0.4 * drift.a );`}
 	colour = mix( colour, soil, earth );
 
+	${strand ? 'earth = max( earth * ( 1.0 - open_ ), open_ );' : ''}
 	float bed = at.g + ragged * 1.1, stones = smoothstep( -0.05, 0.12, bed - smoothstep( 1.0, 2.0, tall ) * 0.25 );
 	stones = max( stones, smoothstep( -1.1, 0.0, bed ) * step( 0.74, grit.g ) );
 	vec2 far = p / 0.62, fx = dFdx( far ), fy = dFdy( far );
@@ -185,6 +203,11 @@ float landGrown = 1.0, landLit = 1.0, sidelong = 0.0, landPool = 0.0;
 		colour = mix( colour, gravel, stones );
 	}
 
+	${litter ? /* glsl */`
+	// Under the trees they lie deep, on the grass here and there, and the wind sweeps them up against the barrier.
+	float lie = clamp( 0.10 + 0.55 * smoothstep( 0.36, 0.66, field.b * 0.6 + drift.b * 0.4 ) + 1.1 * smoothstep( 0.25, 0.85, at.b ) * step( 1.0, at.r ) + 0.95 * exp( - abs( at.a + 0.25 ) * 1.1 ) * ( 0.4 + field.a ) + 0.30 * smoothstep( 0.0, 5.0, at.a ), 0.0, 0.94 ) * ( 1.0 - stones * 0.75 );
+	vec4 leaves = fallen( p, lie, sqrt( length( dFdx( p ) ) * length( dFdy( p ) ) ) );
+	colour = mix( colour, leaves.rgb, leaves.a ); earth = max( earth, leaves.a * 0.8 );` : ''}
 	// Close in under the barrier it is dark, and nothing keeps it clear.
 	diffuseColor.rgb *= colour * ( 1.0 - 0.42 * exp( - abs( at.a + 0.06 ) * 7.0 ) );
 	landGrown = ( 1.0 - earth ) * ( 1.0 - stones );
@@ -207,7 +230,7 @@ float landGrown = 1.0, landLit = 1.0, sidelong = 0.0, landPool = 0.0;
 		reflectedLight.directSpecular *= mix( 1.0, 0.30, landGrown );
 	}`}`);
   };
-  material.customProgramCacheKey = () => `land:${kind}`;
+  material.customProgramCacheKey = () => `land:${kind}:${litter}:${sea}`;
   return {
     material, uniforms, mean: cover.mean,
     lay(map) { material.groundMap = map.texture; uniforms.tGround.value = map.texture; uniforms.uGround.value.copy(map.uniforms.uGround.value); },

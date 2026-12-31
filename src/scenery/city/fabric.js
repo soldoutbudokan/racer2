@@ -59,14 +59,14 @@ export function inset(poly, d) {
   });
 }
 
-export function makeFabric(material) {
+export function makeFabric(material, { square = SQUARE } = {}) {
   const squares = new Map();
   let heap = null, cos = 1, sin = 0, ox = 0, oy = 0, oz = 0, number = 0, tint = 0xffffff, dim = 0;
 
   /** Start a building: where the middle of its front stands, and which way that faces. `y` is the ground there. */
   function begin(x, z, yaw, id = 0, y = 0) {
     // By where its bulk stands, a little behind the front.
-    const key = `${Math.floor((x - Math.sin(yaw) * 12) / SQUARE)},${Math.floor((z - Math.cos(yaw) * 12) / SQUARE)}`;
+    const key = `${Math.floor((x - Math.sin(yaw) * 12) / square)},${Math.floor((z - Math.cos(yaw) * 12) / square)}`;
     if (!squares.has(key)) squares.set(key, new Heap());
     heap = squares.get(key); cos = Math.cos(yaw); sin = Math.sin(yaw); ox = x; oy = y; oz = z; number = id; tint = 0xffffff; dim = 0;
   }
@@ -144,10 +144,11 @@ export function makeFabric(material) {
     }
   }
 
-  /** A flat roof, or with `up` false the underside of something. */
+  /** A flat roof, or with `up` false the underside of something. `y` may be a plane, (x, z) => height. */
   function lid(poly, y, look = 'roof', { colour = tint, up = true } = {}) {
-    const kind = lookIndex[look], paint = rootOf(colour), first = heap.count;
-    for (const [x, z] of poly) vertex(x, y, z, 0, up ? 1 : -1, 0, x, z, 3, 3, kind, paint);
+    const kind = lookIndex[look], paint = rootOf(colour), first = heap.count, high = typeof y === 'function' ? y : null, way = up ? 1 : -1;
+    const sx = high ? high(0, 0) - high(1, 0) : 0, sz = high ? high(0, 0) - high(0, 1) : 0, l = way / Math.hypot(sx, 1, sz);
+    for (const [x, z] of poly) vertex(x, high ? high(x, z) : y, z, sx * l, l, sz * l, x, z, 3, 3, kind, paint);
     const flat = THREE.ShapeUtils.triangulateShape(poly.map(([x, z]) => new THREE.Vector2(x, z)), []);
     for (const [a, b, c] of flat) {
       const [p, q, r] = [poly[a], poly[b], poly[c]], turn = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);

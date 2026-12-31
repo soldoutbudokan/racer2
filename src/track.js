@@ -16,12 +16,17 @@ import { scatterTrees } from './scenery/trees.js';
 import { addDesert } from './scenery/desert.js';
 import { addArmco } from './scenery/armco.js';
 import { dressCircuit } from './scenery/trackside/index.js';
+import { addFallenLeaves } from './scenery/autumn.js';
+import { BOOM } from './scenery/trackside/structures.js';
 import { clearVegetation } from './scenery/clearing.js';
 import { laneSites, resample } from './scenery/lanes.js';
 import { between, makeLap, roundness } from './scenery/lap.js';
 import { measurePixel } from './scenery/thin.js';
 import { planFields, addGroundCover } from './scenery/groundcover.js';
 import { addTown } from './scenery/city/index.js';
+import { addCoast } from './scenery/coast/index.js';
+import { LEVEL as SEA, makeCoast } from './scenery/coast/shore.js';
+import { addExhibition } from './scenery/toronto/index.js';
 import {
   buildRoadGeometry, buildEdgeLineGeometry, buildKerb3DGeometry,
   buildKerbCollision,
@@ -98,11 +103,14 @@ export function createTrack(scene, world, materials, def) {
   // scenery/terrain.js). `terrain.height(x, z)` is the seat every scenery
   // builder must use so nothing floats over a hollow or sinks into a rise.
   // A town lays its own ground (scenery/city/ground.js); the others stand on land.
-  const land = theme.town ? null : makeLand(theme.ground || 'grass');
+  const street = theme.town || theme.exhibition;
+  const land = street ? null : makeLand(theme.ground || 'grass', { litter: theme.autumn, sea: theme.coast ? SEA : null });
+  const lap = makeLap(frames, ARMCO_OFFSET), coast = theme.coast ? makeCoast(def.id, lap, ARMCO_OFFSET) : null;
   const terrain = makeTerrain(frames, {
     ground: theme.ground || 'grass',
     armco: ARMCO_OFFSET,
     seed: strSeed(def.id),
+    coast,
     material: land?.material,
     under: theme.mountains ? countryStart(theme.mountains) : null,
   });
@@ -203,21 +211,28 @@ export function createTrack(scene, world, materials, def) {
   };
   mark(roadMarkingGeometry(frames[0], ROAD_WIDTH - 0.1, 2 * SQUARE_M, ROAD_WIDTH / 2, 0, 0, { kind: CHEQUER, line: lineOffset[0] }), 'finish');
 
+  // A street keeps the lines it has the rest of the year, except across its junctions.
+  if (theme.exhibition) {
+    const n = frames.length, bend = (u) => { const k = Math.floor(u * n); let most = 0; for (let i = -9; i <= 9; i++) most = Math.max(most, curvature[(k + i + n) % n]); return most; };
+    const street = (offset, width, options) => mark(buildEdgeLineGeometry(frames, offset, width, options).translate(0, 0.016, 0), 'street');       // the asphalt is 1 cm up
+    for (const offset of [-0.13, 0.13]) street(offset, 0.1, { colour: LINE_YELLOW, rubbed: 0.8, painted: (s, u) => bend(u) < 0.022 });
+    for (const offset of [-3.35, 3.35]) street(offset, 0.1, { rubbed: 0.85, painted: (s, u) => s % 9 < 3 && bend(u) < 0.012 && s > 14 && s < arcLens[n - 1] - 80 });
+  }
+
   // Painted starting grid behind the line, seated on the same crown.
   addStartingGrid(mark, frames[0], ROAD_WIDTH);
 
   // The five columns of start lights; the gantry they hang from is trackside's.
-  const startLights = addStartLights(group, frames[0]);
+  const startLights = addStartLights(group, frames[0], theme.boom ? -BOOM : 0);
 
   // ---- Outer barrier (visual) — style varies by circuit ----
   beginStream('barrier');
   // A town brings walls of its own.
-  const lap = makeLap(frames, ARMCO_OFFSET);
-  if (!theme.town) addArmco(group, lap, { style: theme.barrier, height: (x, z) => terrain.height(x, z) });
+  if (!street) addArmco(group, lap, { style: theme.barrier, height: (x, z) => terrain.height(x, z) });
 
   // ---- What people have put up for the race ----
   const firstBuilding = group.children.length;
-  const trackside = theme.town ? null : dressCircuit(group, lap, theme, D);
+  const trackside = street ? null : dressCircuit(group, lap, theme, D);
   const footprints = trackside?.footprints ?? [], venues = trackside?.venues ?? [];
   D.lanes = (trackside?.lanes ?? []).map((points) => resample(points.map(([x, z]) => new THREE.Vector3(x, 0, z)), 4));
   D.built = [...footprints, ...venues, ...laneSites(D.lanes)];
@@ -228,7 +243,7 @@ export function createTrack(scene, world, materials, def) {
   const fields = planFields(frames, D, theme.ground || 'grass');
   const shade = (cover) => { terrain.shade(cover); map?.wood(cover); }, leave = (x, z, r) => map?.leave(x, z, r);
   for (const [x, z, r] of trackside?.feet ?? []) leave(x, z, r);
-  let forest = theme.trees ? scatterTrees(group, frames, { ...theme.trees, hedges: fields.hedges, terrain: { ...terrain, shade, leave }, built: D.built }) : null;
+  let forest = theme.trees ? scatterTrees(group, frames, { ...theme.trees, hedges: fields.hedges, terrain: { ...terrain, shade, leave }, built: D.built, grows: coast?.grows, scrub: coast && { count: 420, where: (x, z) => coast.sea(x, z) > 66 } }) : null;
   const meadow = land && theme.ground !== 'sand' ? makeMeadow(group, { land, terrain }) : null;
   let country = null;
   const standing = scene.userData.shade;             // standingShade.js
@@ -237,9 +252,12 @@ export function createTrack(scene, world, materials, def) {
   // are put in place before each view. What the GPU draws for itself once, it
   // draws before the first. How wide a pixel is comes last: those pictures have
   // their own.
-  scene.onBeforeRender = (renderer, _scene, camera) => { country?.show(renderer); forest?.show(renderer, camera); meadow?.show(camera); standing?.show(renderer); mirrored?.show(renderer); trackside?.show(renderer, camera); town?.show(renderer, camera); measurePixel(renderer, camera); };
-  const town = theme.town ? addTown(group, frames, D, lap, theme) : null;
+  scene.onBeforeRender = (renderer, _scene, camera) => { country?.show(renderer); forest?.show(renderer, camera); meadow?.show(camera); standing?.show(renderer); mirrored?.show(renderer); trackside?.show(renderer, camera); shore?.show(renderer, camera); town?.show(renderer, camera); measurePixel(renderer, camera); };
+  const town = street ? (theme.exhibition ? addExhibition : addTown)(group, frames, D, lap, theme) : null;
   if (town) forest = town.forest;
+  const shore = coast ? addCoast(group, frames, D, coast) : null;
+  coast?.done();
+  if (theme.autumn) addFallenLeaves(group, { frames, half: ROAD_WIDTH / 2, armco: ARMCO_OFFSET });
   if (theme.crosswalks) addCrosswalks(mark, frames, curvature, lineOffset, ROAD_WIDTH);
   if (theme.mountains) { beginStream('mountains'); country = addDistantMountains(group, theme.mountains, terrain); }
   if (theme.desert) forest = addDesert(group, frames, D);
@@ -547,7 +565,8 @@ function addStartingGrid(mark, startFrame, roadWidth) {
   }
 }
 
-function addStartLights(scene, startFrame) {
+/** @param {number} aside  metres to the left of the middle that they hang */
+function addStartLights(scene, startFrame, aside = 0) {
   const yaw = Math.atan2(startFrame.tan.x, startFrame.tan.z);
   const center = startFrame.pos.clone().add(startFrame.tan.clone().multiplyScalar(8));
 
@@ -576,7 +595,7 @@ function addStartLights(scene, startFrame) {
     const boxW = COLS * COL_STEP - 0.45;
     const housing = new THREE.Mesh(
       new THREE.BoxGeometry(boxW, rigH, 0.34), dark);
-    housing.position.set(0, rigY, rigZ);
+    housing.position.set(aside, rigY, rigZ);
     housing.castShadow = true;
     housing.name = 'startLightPanel';
     group.add(housing);
@@ -587,7 +606,7 @@ function addStartLights(scene, startFrame) {
       const bot = rigY + rigH / 2;
       const drop = new THREE.Mesh(
         new THREE.BoxGeometry(0.1, top - bot, 0.1), steel);
-      drop.position.set(sx * 1.6, (top + bot) / 2, rigZ);
+      drop.position.set(aside + sx * 1.6, (top + bot) / 2, rigZ);
       group.add(drop);
     }
 
@@ -641,7 +660,7 @@ function addStartLights(scene, startFrame) {
       // from the grid. The camera looks down +Z at the rig's −Z face, which
       // mirrors local x: laying columns out in +x order lights them
       // right-to-left on screen, which is backwards.
-      const x = ((COLS - 1) / 2 - i) * COL_STEP;
+      const x = aside + ((COLS - 1) / 2 - i) * COL_STEP;
       const lenses = [];
       for (const oy of [0.33, -0.33]) {
         const y = rigY + oy;

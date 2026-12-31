@@ -238,11 +238,11 @@ void main() {
   cast.customProgramCacheKey = () => 'crowd-shadow';
   const grounded = [];
 
-  function add({ x, y, z, yaw, standing = false, marshal = false, shade = 1, figure = null, shirt = null, size = null }) {
+  function add({ x, y, z, yaw, standing = false, marshal = false, shade = 1, figure = null, shirt = null, size = null, keen = 0 }) {
     figure ??= marshal ? (r() < 0.75 ? 14 : 12) : standing ? SEATED + Math.floor(r() * (FIGURES.length - SEATED)) : Math.floor(r() * SEATED);
     if (figure === CLAPS + 1) figure = CLAPS;
     const { hair } = FIGURES[figure], hat = hair === 'cap' || hair === 'hat', orange = DYES.length - 1;
-    const top = marshal ? orange : FROM.shirt + (shirt ?? choose.shirt(r)), low = marshal ? orange : FROM.legs + choose.legs(r), head = hat ? FROM.hat + (marshal ? 1 : choose.hat(r)) : FROM.hair + choose.hair(r), skin = FROM.skin + choose.skin(r);
+    const top = marshal || (keen && shirt === null && r() < keen) ? orange : FROM.shirt + (shirt ?? choose.shirt(r)), low = marshal ? orange : FROM.legs + choose.legs(r), head = hat ? FROM.hat + (marshal ? 1 : choose.hat(r)) : FROM.hair + choose.hair(r), skin = FROM.skin + choose.skin(r);
     const own = marshal ? 1 : r() * 0.984, flip = r() < 0.5 ? 1 : 0; let held = 0;
     // Those under the open sky who brought an umbrella: more of them on the banks than in the stands.
     if (!marshal && shirt === null && shade > 0.72 && q() < (standing ? 0.42 : 0.13)) {

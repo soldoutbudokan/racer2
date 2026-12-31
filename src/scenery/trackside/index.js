@@ -29,7 +29,7 @@ import { STANDS } from '../stands/plan.js';
 
 const { rect } = outline;
 /** Footbridges: metres round the lap, and whose name hangs on them. */
-const BRIDGES = { gp: [{ s: 806, row: 1 }], parco: [{ s: 1806, row: 3 }] };
+const BRIDGES = { zee: [{ s: 1180, row: 4 }], brands: [{ s: 1120, row: 2 }], gp: [{ s: 806, row: 1 }], parco: [{ s: 1806, row: 3 }] };
 const CLOTH = [[0xb3201f, 0xf1efe8], [0x18335a, 0xe2a72c], [0x0d5f52, 0xf1efe8], [0xe0a51d, 0x1c1d20], [0xf1efe8, 0x3f8fc4], [0x1c1d20, 0xf1efe8]];
 
 /** Stretches of the lap [from, to] in metres, joined where they overlap or nearly meet. */
@@ -75,7 +75,7 @@ export function dressCircuit(group, lap, theme, D) {
  */
 export function addTrackside(group, lap, theme, id, { fabric: f, signs, crowd }, D) {
   const r = makeRandom(`trackside ${id}`), { armco } = D, corners = cornersOf(lap), flags = makeFlags(group), { site, footprints } = makeSites({ lap, f, signs, crowd, group }), fences = { 1: [], [-1]: [] }, busy = { 1: [], [-1]: [] };
-  const town = !!theme.town;
+  const town = !!(theme.town || theme.exhibition);
   const between = (a, b) => a + r() * (b - a), free = (side, a, b) => !busy[side].some(([c, d]) => { for (const k of [-lap.length, 0, lap.length]) if (a < d + k && b > c + k) return true; return false; });
   /** A strip of tarmac on the grass through points of the map, with a line along each edge. */
   function paved(points, here, half, number) {
@@ -126,10 +126,12 @@ export function addTrackside(group, lap, theme, id, { fabric: f, signs, crowd },
   const cars = makeCars(group), places = addPlaces(id, { f, r, cars, site, lap, D, busy, fences }); cars.finish(); footprints.push(...places.taken);
 
   // ---- marshals ----
+  const posts = [];
   if (theme.marshals || town) corners.slice(0, 9).forEach((corner, i) => {
     const s = corner.s - 12, side = corner.outside; if (!free(side, s - 4, s + 4) || (town && corner.peak < 0.011)) return;
     const here = site(s, side, town ? 1.1 : 1.5); if (lap.clear(...here.to(0, -1.5)) < armco + 1) return;
-    marshalPost(f, here, r, i); busy[side].push([s - 5, s + 5]); fences[side].push([s - 16, s + 16]);
+    if (theme.exhibition && posts.some(([x, z]) => Math.hypot(x - here.at[0], z - here.at[1]) < 45)) return; posts.push(here.at);
+    marshalPost(f, here, r, i); if (theme.exhibition) here.print(-2.6, -3, 3.4, 0, 3.8); busy[side].push([s - 5, s + 5]); fences[side].push([s - 16, s + 16]);
   });
 
   // ---- boards that count down to a corner ----
@@ -169,7 +171,7 @@ export function addTrackside(group, lap, theme, id, { fabric: f, signs, crowd },
     }
   }
 
-  gantry(f, signs, site, D.road, armco);
+  gantry(f, signs, site, D.road, armco, theme.boom);
 
   // ---- tyres against the barrier, round the outside of the tight corners ----
   if (theme.tyreWalls) addTyreWalls(f, { site, lap, corners, r: makeRandom(`tyres ${id}`), colours: theme.tyreWalls });

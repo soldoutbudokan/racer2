@@ -371,9 +371,10 @@ const DIFFICULTY_PIPS = { EASY: 1, MEDIUM: 2, 'MEDIUM-HARD': 3, HARD: 4 };
 function buildTrackSelector(container, ctx, rebuildTrack) {
   const descriptions = { gp: 'Interlagos · Brazil', sprint: 'Sunset Speedway · Oval',
     downtown: 'Marina Bay · Singapore', alpine: 'Spa-Francorchamps · Belgium',
-    dunes: 'Sakhir · Bahrain', parco: 'Monza · Italy' };
+    dunes: 'Sakhir · Bahrain', parco: 'Monza · Italy', toronto: 'Exhibition Place · Toronto · © OpenStreetMap contributors',
+    brands: 'Brands Hatch · England', zee: 'Zandvoort · Netherlands' };
   const locations = { gp: 'BRAZIL', sprint: 'SPEEDWAY', downtown: 'SINGAPORE',
-    alpine: 'BELGIUM', dunes: 'BAHRAIN', parco: 'ITALY' };
+    alpine: 'BELGIUM', dunes: 'BAHRAIN', parco: 'ITALY', toronto: 'CANADA', brands: 'ENGLAND', zee: 'NETHERLANDS' };
   container.innerHTML = '';
   function updateDetail() {
     document.getElementById('circuit-description').textContent = descriptions[ctx.selectedTrackId] || ctx.track.name;

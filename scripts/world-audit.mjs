@@ -53,6 +53,19 @@ assert.equal(segmentRectangleDistance(-10, 0, 10, 0, 1, 1), 0, 'a segment can cr
 assert.equal(segmentRectangleDistance(-10, 3, 10, 3, 1, 1), 2, 'parallel segment separation');
 assert.equal(segmentRectangleDistance(4, 5, 4, 5, 1, 1), 5, 'corner and zero-length segment separation');
 
+/** From the middle of the road to the walls of a building whose plan is any polygon. */
+function outlineClearance(frames, outline) {
+  let closest = Infinity;
+  for (const { pos } of frames) for (let i = 0, inside = false; i < outline.length; i++) {
+    const [ax, az] = outline[i], [bx, bz] = outline[(i + 1) % outline.length], dx = bx - ax, dz = bz - az;
+    const t = Math.max(0, Math.min(1, ((pos.x - ax) * dx + (pos.z - az) * dz) / Math.max(1e-20, dx * dx + dz * dz)));
+    closest = Math.min(closest, Math.hypot(pos.x - ax - t * dx, pos.z - az - t * dz));
+    if ((az > pos.z) !== (bz > pos.z) && pos.x < dx * (pos.z - az) / dz + ax) inside = !inside;
+    if (i === outline.length - 1 && inside) return 0;
+  }
+  return closest;
+}
+
 function venueClearance(frames, site) {
   const co = Math.cos(site.yaw), si = Math.sin(site.yaw);
   let closest = Infinity;
@@ -109,7 +122,7 @@ for (const def of TRACKS) {
     marking.dispose();
   }
 }
-console.log('PASS: six tracks, upward road and edge triangles, finite road buffers and ground clearance');
+console.log('PASS: every track, upward road and edge triangles, finite road buffers and ground clearance');
 
 if (!process.argv.includes('--unit')) await auditWorlds();
 
@@ -214,7 +227,7 @@ async function auditWorlds() {
           for (const building of object.userData.cityBuildings || []) {
             result.cityBuildings++;
             finite(Object.values(building).filter(value => typeof value === 'number'), 'city footprint');
-            const gap = clearance(building.x, building.z, building.halfWidth, building.halfDepth, building.yaw);
+            const gap = building.outline ? outlineClearance(track.frames, building.outline) - track.armcoOffset : clearance(building.x, building.z, building.halfWidth, building.halfDepth, building.yaw);
             result.minBuildingClearance = Math.min(result.minBuildingClearance ?? Infinity, gap);
             if (gap < 0.5) failure.push(`city building intrudes into barrier clearance: ${gap.toFixed(2)}m at ${building.x},${building.z}`);
           }
@@ -312,7 +325,7 @@ async function auditWorlds() {
               if (vegetationBounds.intersectsBox(pit.bounds)) {
                 result.pitVegetationBoundsOverlaps++;
                 if (result.pitVegetationBoundsOverlaps <= 6)
-                  failure.push(`${object.name} instance ${i} intersects pit geometry bounds`);
+                  failure.push(`${object.name} instance ${i} intersects pit geometry bounds at ${transform.elements[12].toFixed(1)},${transform.elements[14].toFixed(1)} site ${pit.site.x.toFixed(1)},${pit.site.z.toFixed(1)} ${pit.site.width.toFixed(0)}x${pit.site.depth.toFixed(0)} ${pit.site.maxY}`);
               }
             }
           }
@@ -321,10 +334,11 @@ async function auditWorlds() {
           const image = texture.image;
           if (image?.width && image?.height) result.texturePixels += image.width * image.height;
         }
+        const street = def.theme.town || def.theme.exhibition;
         if (result.roadMarkings < 3) failure.push('finish line or starting grid paint missing');
         if (def.theme.brakeMarkers && !result.brakeMarkers) failure.push('braking boards missing');
-        if (id === 'downtown' && result.cityBuildings < 500) failure.push('city architecture missing');
-        if (id !== 'downtown' && !result.venueFootprints) failure.push('circuit-specific venue architecture missing');
+        if (street && result.cityBuildings < (def.theme.town ? 500 : 60)) failure.push('city architecture missing');
+        if (!street && !result.venueFootprints) failure.push('circuit-specific venue architecture missing');
         if (def.theme.pit && !result.pitFootprints) failure.push('pit structure footprint metadata missing');
         for (const body of world.bodies) {
           finite([body.position.x, body.position.y, body.position.z, body.quaternion.x, body.quaternion.y, body.quaternion.z, body.quaternion.w], 'physics body');

@@ -79,19 +79,22 @@ export function bridge(f, here, r, over, row) {
   return { deck, reach: half + 32 * 0.27 };
 }
 
-/** Lattice towers and a truss across the road; the lamps hang from it (track.js). */
-export function gantry(f, signs, site, road, armco) {
+/** Lattice towers and a truss across the road; the lamps hang from it (track.js). `boom`: one tower on the right, and an arm that stops short of the middle, where there is something to see past it. */
+export const BOOM = 3.7;               // how far right of the middle its board and lamps hang
+export function gantry(f, signs, site, road, armco, boom = false) {
   const here = site(8, -1, -armco), H = 8.6, half = road / 2 + 2.6, steel = 0xb4b8ba, t = 0.4, rod = (a, b) => f.rod(a, b, 0.045, 0.045, 'metal', { colour: steel, sides: 5 });
   // Across the road is z here, along it x; the cars come from the +x end.
   here.open(60);
-  for (const e of [-1, 1]) {
+  const from = boom ? 0.45 : -half - 0.5, first = boom ? 0.5 : -half;
+  for (const e of boom ? [1] : [-1, 1]) {
     for (const [dx, dz] of [[-t, -t], [t, -t], [t, t], [-t, t]]) f.box(dx - 0.06, 0, e * half + dz - 0.06, dx + 0.06, H + 0.45, e * half + dz + 0.06, 'metal', { colour: steel });
     f.box(-0.8, 0, e * half - 0.8, 0.8, 0.24, e * half + 0.8, 'concrete', { colour: 0xc6c3b9 });
     for (let y = 0.4, k = 0; y < H - 0.6; y += 1.15, k++) { const q = k & 1 ? 1 : -1; rod([-t * q, y, e * half - t], [t * q, y + 1.15, e * half - t]); rod([-t * q, y, e * half + t], [t * q, y + 1.15, e * half + t]); rod([-t, y, e * half - t * q], [-t, y + 1.15, e * half + t * q]); rod([t, y, e * half - t * q], [t, y + 1.15, e * half + t * q]); }
   }
-  for (const x of [-t, t]) for (const y of [H - 0.4, H + 0.45]) f.beam([x, y + 0.06, -half - 0.5], [x, y + 0.06, half + 0.5], 0.12, 0.12, 0.12, 'metal', { colour: steel });
-  const n = 14; for (let i = 0; i < n; i++) { const a = -half + 2 * half * i / n, b = a + 2 * half / n, up = i & 1; for (const x of [-t, t]) rod([x, up ? H + 0.42 : H - 0.36, a], [x, up ? H - 0.36 : H + 0.42, b]); rod([up ? -t : t, H + 0.45, a], [up ? t : -t, H + 0.45, b]); }
+  for (const x of [-t, t]) for (const y of [H - 0.4, H + 0.45]) f.beam([x, y + 0.06, from], [x, y + 0.06, half + 0.5], 0.12, 0.12, 0.12, 'metal', { colour: steel });
+  const n = boom ? 7 : 14; for (let i = 0; i < n; i++) { const a = first + (half - first) * i / n, b = a + (half - first) / n, up = i & 1; for (const x of [-t, t]) rod([x, up ? H + 0.42 : H - 0.36, a], [x, up ? H - 0.36 : H + 0.42, b]); rod([up ? -t : t, H + 0.45, a], [up ? t : -t, H + 0.45, b]); }
   // The board: the race's name between chequers, both sides.
+  if (boom) { for (const z of [first]) for (const x of [-t, t]) rod([x, H - 0.36, z], [x, H + 0.42, z]); for (const e of [1, -1]) { const x = e * 0.03, y1 = H - 0.42, y0 = y1 - 0.82, w = 3.05; signs.board([x, y0, BOOM + e * w], [x, y0, BOOM - e * w], [x, y1, BOOM - e * w], [x, y1, BOOM + e * w], eventSign.name); } return; }
   const y0 = H - 1.62, y1 = H - 0.42; for (const e of [1, -1]) { const x = e * 0.03, put = (a, b, spot) => signs.board([x, y0, a], [x, y0, b], [x, y1, b], [x, y1, a], spot), w = 4.4; put(e * w, -e * w, eventSign.name); for (const k of [1, -1]) { const a = k * w, b = k * (half - 0.7), [z0, z1] = e > 0 ? [Math.max(a, b), Math.min(a, b)] : [Math.min(a, b), Math.max(a, b)]; put(z0, z1, eventSign.chequer(Math.abs(b - a) / (y1 - y0))); } }
 }
 

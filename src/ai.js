@@ -125,7 +125,7 @@ export function createAIDriver(track, options = {}) {
   }
   // Backing straight out from behind a stopped car the swerve no longer
   // fits behind: metres still to go, seconds left, and where it started.
-  const backOut = { metres: 0, t: 0, x: 0, z: 0, heldT: 0 };
+  const backOut = { metres: 0, t: 0, x: 0, z: 0, heldT: 0, queuedT: 0 };
 
   // Deceleration the car gets with no pedal at all: drag, rolling resistance,
   // the body's damping and engine braking in the gear it is in. The brake
@@ -181,6 +181,7 @@ export function createAIDriver(track, options = {}) {
   const MISALIGN_DOT = 0.64;     // ≈50° off the track direction — spun, not driving
   const REVERSE_S = 1.5;         // cap on one recovery
   const FREE_BACK_M = 1.6;       // backed out this far and clear → drive again
+  const QUEUE_PATIENCE_S = 4;    // s queued against a spun car before the last in line backs off
   const BEHIND_M = 7.0;          // never reverse into a car this close behind (origin to origin: ~2.5 m of bumper gap)
 
   // Lateral distance from the centreline at which the barriers stand.
@@ -220,7 +221,7 @@ export function createAIDriver(track, options = {}) {
     const fz = 1 - 2 * (q.x * q.x + q.y * q.y);
     tmpFwd.set(fx, 0, fz).normalize();
 
-    let carBehind = false;
+    let carBehind = false, spunNear = false;
     const traffic = [];
     for (const other of others ?? []) {
       if (!other || other === car) continue;
@@ -240,6 +241,7 @@ export function createAIDriver(track, options = {}) {
       const ofx = 2 * (oq.x * oq.z + oq.w * oq.y), ofz = 1 - 2 * (oq.x * oq.x + oq.y * oq.y);
       const cosA = Math.min(1, Math.abs(ofx * location.frame.tan.x + ofz * location.frame.tan.z) / Math.max(1e-6, Math.hypot(ofx, ofz)));
       const sinA = Math.sqrt(1 - cosA * cosA);
+      if (cosA < MISALIGN_DOT && dx * dx + dz * dz < 12 * 12) spunNear = true;
       const half = other.spec?.chassisHalf ?? { x: 0.92, z: 2.18 };
       traffic.push({ car: other, gap, lat: location.lat,
         reach: half.x * cosA + half.z * sinA, along: half.z * cosA + half.x * sinA,
@@ -595,7 +597,8 @@ export function createAIDriver(track, options = {}) {
       ctrl.throttle = 0;
       ctrl.brake = 0;
       ctrl.handbrake = true;
-    }
+      backOut.queuedT += dt;
+    } else if (backOut.metres <= 0) backOut.queuedT = 0;
 
     // --- Stuck recovery (see the constants above for the reasoning) ---
     // Evidence that there is something to be stuck on, sampled every frame so
@@ -653,6 +656,12 @@ export function createAIDriver(track, options = {}) {
     backOut.heldT = shortBy > 0 && speed < 0.5 ? backOut.heldT + dt : 0;
     if (backOut.heldT > 1 && !carBehind && recovery.reverseT <= 0) {
       Object.assign(backOut, { metres: Math.min(4, shortBy + 1), t: 3, x: pos.x, z: pos.z, heldT: 0 });
+    }
+    // Queued against a car that has spun and has no room to turn, held there by
+    // the very noses that wait for it: nothing in that knot ever moves.
+    // The last car in the line gives way, then the one that was in front of it.
+    if (spunNear && backOut.queuedT > QUEUE_PATIENCE_S && !carBehind && recovery.reverseT <= 0 && backOut.metres <= 0) {
+      Object.assign(backOut, { metres: 5, t: 4, x: pos.x, z: pos.z, heldT: 0, queuedT: 0 });
     }
 
     if (recovery.reverseT > 0) {

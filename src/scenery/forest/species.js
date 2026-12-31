@@ -332,6 +332,15 @@ const SPECIES = {
   ],
 };
 
+// By a lake in Ontario: the northern woods' own, and the maple among them.
+SPECIES.lakeside = [...['oak', 'lime', 'ash', 'birch', 'thorn', 'hazel'].map((name) => SPECIES.broadleaf.find((s) => s.name === name)), SPECIES.pine.find((s) => s.name === 'maple')];
+
+// The same woods in October (autumn.js has the colours), beech and maple among them.
+{ const of = (name) => SPECIES.broadleaf.find((s) => s.name === name); SPECIES.autumn = [{ ...of('oak'), share: 1.2 }, { ...of('lime'), name: 'beech', share: 1.9 }, { ...of('ash'), share: 0.7 }, of('poplar'), { ...of('birch'), share: 0.9 }, of('thorn'), of('hazel'), { ...SPECIES.pine.find((s) => s.name === 'maple'), share: 1.1 }]; }
+
+// What grows in the dunes: scrub, and behind them low woods of birch, oak and pine.
+{ const of = (name) => SPECIES.broadleaf.find((s) => s.name === name); SPECIES.dune = [{ ...of('oak'), share: 0.6 }, { ...of('birch'), share: 1.5 }, { ...of('ash'), share: 0.35 }, { ...of('poplar'), share: 0.2 }, { ...SPECIES.pine.find((s) => s.name === 'arolla'), share: 1.6, alone: 0.6 }, { ...of('thorn'), share: 1.6 }, of('hazel')]; }
+
 export function buildSpecies(type) {
   return SPECIES[type].map(({ name, share, under = false, build }) => {
     const { plant, body, grid } = build(), geometry = plant.geometry(grid), box = geometry.boundingBox;

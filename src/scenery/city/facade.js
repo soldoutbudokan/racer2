@@ -83,6 +83,20 @@ export const LOOKS = {
   chalet: { ...plain, hole: [0.72, 0.72, 0.9, 0.5], depth: 0.16, frame: 0.075, panes: [2, 2], wall: 0xffffff, rough: 0.92, trim: 0xe4dcc8, joints: [2.9, 0.19], joint: 0.4, dirt: 0.6, blinds: 0.5 },
   // Decks of a car park: a parapet, and the dark behind it.
   decks: { ...plain, hole: [0.2, 0.2, 1.05, 0.45], depth: 3.2, frame: 0, wall: 0xb5b1a6, glass: 0x141513, mirror: 0, trim: 0x141513, blinds: 0, lit: 0, dirt: 0.8, joints: [2.7, 0], joint: 0.2 },
+  // Rows of seats, seen from where nobody can count them.
+  seats: solid({ wall: 0xffffff, rough: 0.7, joints: [0.55, 0.85], joint: 0.5, dirt: 0.3 }),
+  // Exhibition Place, Toronto: tall windows in green bronze between stone
+  // piers; a hall's curtain wall, white bars before dark green glass; the
+  // factory sash of its older halls; and a hotel's pale panels.
+  pavilion: { ...plain, hole: [1.15, 1.15, 1.5, 1.7], depth: 0.55, frame: 0.09, panes: [3, 7], wall: 0xcfc6b2, glass: 0x16241f, mirror: 0.08, joints: [1.25, 0.62], joint: 0.14, trim: 0x3f7f6f, dirt: 0.5, blinds: 0, lit: 0.05 },
+  hall: { ...plain, hole: [0.045, 0.045, 0.045, 0.045], depth: 0.12, frame: 0.05, wall: 0xc9d2cd, rough: 0.4, glass: 0x0b332c, mirror: 0.2, trim: 0xa9b8b0, warp: 0.003, blinds: 0, lit: 0.1, dirt: 0.12, suite: 6 },
+  sash: { ...plain, hole: [0.55, 0.55, 1.5, 0.9], depth: 0.2, frame: 0.06, panes: [5, 4], wall: 0xaa977b, rough: 0.93, joints: [0.225, 0.075], joint: 0.22, glass: 0x1c2726, mirror: 0.06, trim: 0x6a6f68, dirt: 0.7, blinds: 0, lit: 0.05 },
+  doors: { ...plain, hole: [0.07, 0.07, 0.1, 0.3], depth: 0.24, frame: 0.06, panes: [2, 2], wall: 0xa9acaa, rough: 0.5, glass: 0x141d20, mirror: 0.12, trim: 0x5e6668, blinds: 0.12, lit: 0.12, suite: 4 },
+  suites: { ...plain, hole: [0.85, 0.85, 0.62, 0.55], depth: 0.16, frame: 0.06, panes: [2, 1], wall: 0xc9c2b2, rough: 0.7, joints: [3.2, 3.2], joint: 0.16, glass: 0x1a262b, mirror: 0.13, trim: 0x3a4144, dirt: 0.35, blinds: 0.4 },
+  // Toronto's flats: a deep pale rib to every bay and glass from floor to
+  // floor, a slab's edge showing at each; and the same without the ribs.
+  condo: { ...plain, hole: [0.55, 0.55, 0.12, 0.12], depth: 0.75, frame: 0.05, panes: [2, 1], wall: 0xcfc8b8, rough: 0.8, band: 0x5d7377, high: 0.7, glass: 0x1b2f36, mirror: 0.17, trim: 0x59656a, dirt: 0.35, blinds: 0.3, suite: 3 },
+  curve: { ...plain, hole: [0.05, 0.05, 0.16, 0.12], depth: 0.35, frame: 0.05, panes: [2, 1], wall: 0xc3cac8, rough: 0.5, band: 0x54787a, high: 0.95, glass: 0x1a3a3f, mirror: 0.2, trim: 0x7f8f90, warp: 0.004, dirt: 0.2, blinds: 0.24, suite: 3 },
 };
 const NAMES = Object.keys(LOOKS);
 export const lookIndex = Object.fromEntries(NAMES.map((name, i) => [name, i]));
