@@ -5,7 +5,7 @@
  * side is not what its two ends make of it, a corner goes in at the worst spot.
  * `most` in degrees; sides shorter than `least` metres are left be.
  */
-export function refine(m, solid, { most = 3, least = 0.010, rounds = 6 } = {}) {
+export function refine(m, solid, { most = 2.5, least = 0.010, rounds = 6 } = {}) {
   const f = solid.at ?? solid, e = 0.0008, P = m.position, N = m.normal, limit = Math.cos(most * Math.PI / 180);
   const grad = (p) => { const [x, y, z] = p, a = f(x + e, y, z) - f(x - e, y, z), b = f(x, y + e, z) - f(x, y - e, z), c = f(x, y, z + e) - f(x, y, z - e), l = Math.hypot(a, b, c) || 1; return [a / l, b / l, c / l, l / 2 / e]; };
   const at = (list, i) => [list[i * 3], list[i * 3 + 1], list[i * 3 + 2]], known = new Map();
